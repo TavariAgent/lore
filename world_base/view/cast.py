@@ -92,7 +92,7 @@ class Cast:
         self._actors: dict[int, Actor] = {}
         self._own = Actor()
         self._lying: dict[int, tuple[int, int, float]] = {}  # where bodies are drawn, on their way to where they are
-        self._speed = 0.0
+        self._pace, self._was = poses.Pace(), (0, 0, 0, 0)
         self.burning: list[tuple[int, int, int, int]] = []  # what is on fire, and how large it is
         self.famed: list[Famed] = []  # those with a name, this frame
         self.sparks: list[Spark] = []  # sprites, which are drawn last: see sparks.py
@@ -330,28 +330,34 @@ class Cast:
         seen = seen_from(face_of(body.x), x, y)
         return ((dx - eye[0] + body.x) / M, (dy - eye[1] + body.y) / M, -(seen[2] if seen else 0) * math.pi / 2)
 
-    def draw_me(self, feet: Place, heading: float, pitch: float, time: float, passed: float, moves: "Moves",
+    def draw_me(self, eye: tuple[int, int, int], feet: Place, heading: float, pitch: float, time: float, passed: float, moves: "Moves",
                 within: bool) -> None:
-        """The player: whole from outside, or from `within` just the arms."""
+        """The player: whole from outside. From `within` there are the arms, and whoever looks down sees the rest of themselves. `eye` is our own, wherever the camera is."""
         me, own = self._me, self._own
         body, life = me.body, me.life
         figure = dressed(life.species, life.held, *in_arms(life), life.worn, self.colours)
-        moved = math.hypot(*apart(own.x, own.y, body.x, body.y)) / M
-        if moved > 0:
-            own.x, own.y = body.x, body.y
-        self._speed += ((min(moved / max(passed, 1e-3), 12.0) if moved < 5 else 0.0) - self._speed) * min(1.0, passed * 8)
-        own.stride = (own.stride + self._speed * passed / 2.4) % 1.0
+        # Not from the body: that moves 64 times a second, and most frames of a fast screen would see it stand still.
+        now, was = (body.x, body.y, eye[0] - body.x, eye[1] - body.y), self._was
+        east, north = apart(*was[:2], *now[:2])
+        self._pace.go((east + now[2] - was[2]) / M, (north + now[3] - was[3]) / M, passed)
+        self._was = now
+        stride, speed = self._pace.stride, self._pace.speed
         if time - own.checked > 0.25:
             own.checked, own.light = time, light_at(me.ground, body.x, body.y, body.z)
-        walking = self._speed if body.grounded and not life.riding else 0.0
-        pose = poses.person(own.stride, walking, time, moves.guard, moves.blade, moves.asking(time),
-                            not body.grounded, me.tick < me.life.gliding, moves.sitting, me.life.held, moves.ward(time))
+        walking = speed if body.grounded and not life.riding else 0.0
+        pose = poses.person(stride, walking, time, moves.guard, moves.blade, moves.asking(time),
+                            not body.grounded, me.tick < me.life.gliding, moves.sitting, me.life.held, moves.ward(time), self._pace.way(heading))
         if not within:
             self.bodies.draw(figure, pose, standing(figure, *feet, heading), own.light, moves.flash(time))
             return
+        if not life.down:
+            # Upright, however fast we go, and a little behind the eye, or our own chest would be in the way.
+            below, back = _below(figure), 0.17 + 0.05 * moves.sitting
+            root = standing(below, feet[0] - math.sin(heading) * back, feet[1] - math.cos(heading) * back, feet[2] - 0.04, heading)
+            self.bodies.draw(below, {**poses.upright(pose, pose["body"].pitch), "body": Turn(push=pose["body"].push)}, root, own.light, moves.flash(time))
         arms = _arms(figure)
         held = dict(pose)
-        sway = math.sin(own.stride * math.tau) * min(walking, 9) * 0.5
+        sway = math.sin(stride * math.tau) * min(walking, 9) * 0.5
         held["arm_right"] = Turn(pitch=-60 + sway, yaw=6)
         held["sword"] = Turn(pitch=2, yaw=10)
         if moves.blade is not None:
@@ -410,6 +416,14 @@ def _pale(figure: Figure, old: int) -> Figure:
     """How a body looks after a while."""
     keep = (0.8, 0.45)[min(old, 1)]
     return replace(figure, palette=tuple((r * keep + 0.30 * (1 - keep), g * keep + 0.33 * (1 - keep), b * keep + 0.24 * (1 - keep)) for r, g, b in figure.palette))
+
+
+def _below(figure: Figure) -> Figure:
+    """What one sees of oneself: everything but the head, the arms, wings, and what hangs from those."""
+    gone, kept = {"head", "arm_left", "arm_right", "wing_left", "wing_right"}, figure.parts
+    while any(part.on in gone and part.name not in gone for part in kept):
+        gone |= {part.name for part in kept if part.on in gone}
+    return replace(figure, parts=tuple(part for part in kept if part.name not in gone))
 
 
 def _arms(figure: Figure) -> Figure:

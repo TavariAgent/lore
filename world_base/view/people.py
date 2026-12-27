@@ -2,7 +2,7 @@
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final, NamedTuple
 
 import numpy as np
@@ -45,8 +45,7 @@ class Tag:
 class _Actor:
     x: int = 0
     y: int = 0
-    stride: float = 0.0
-    speed: float = 0.0
+    pace: poses.Pace = field(default_factory=poses.Pace)
     checked: float = -9.0
     light: tuple[float, float] = (1.0, 1.0)
     sitting: float = 0.0
@@ -136,18 +135,17 @@ class People:
                 mine = self._now.get(now.host)
                 sits = (ridden(mine.now) if mine else self._me.life.riding) == ON_ENGINE
         actor = self._actors.setdefault(now.number, _Actor(x=x, y=y))
-        moved = math.hypot(*apart(actor.x, actor.y, x, y)) / M
+        dx, dy = apart(actor.x, actor.y, x, y)
+        actor.pace.go(dx / M, dy / M, passed)
         actor.x, actor.y = x, y
-        actor.speed += ((min(moved / max(passed, 1e-3), 12.0) if moved < 5 else 0.0) - actor.speed) * min(1.0, passed * 8)
-        actor.stride = (actor.stride + actor.speed * passed / 2.4) % 1.0
         actor.sitting += (float(sits) - actor.sitting) * min(1.0, passed * 6)
         if time - actor.checked > 0.25:
             actor.checked, actor.light = time, self._cast.light_on(x, y, round(z))
         who: Intro | None = self._link.known.get(now.number)
         figure = dressed(who.species if who else 0, now.held, now.tier, now.shield, now.worn, who.colours if who else ())
         up = now.doing & COUNTERS_NOW
-        pose = poses.person(actor.stride, 0.0 if now.host or now.doing & (FLOATS | SAILS | DRIVES | HANGS) else actor.speed, time + now.number, float(bool(now.doing & GUARDS)), None, 1.0,
-                            bool(now.doing & FLOATS), bool(now.doing & GLIDES), actor.sitting, now.held, (1.0, 1.0) if up else (0.0, 1.0))
+        pose = poses.person(actor.pace.stride, 0.0 if now.host or now.doing & (FLOATS | SAILS | DRIVES | HANGS) else actor.pace.speed, time + now.number, float(bool(now.doing & GUARDS)), None, 1.0,
+                            bool(now.doing & FLOATS), bool(now.doing & GLIDES), actor.sitting, now.held, (1.0, 1.0) if up else (0.0, 1.0), actor.pace.way(heading))
         east, north, turn = self._cast.from_eye(x, y, eye)
         place = east, north, (z - eye[2]) / M
         if now.doing & SLEEPS and not now.host and not now.doing & (SAILS | DRIVES | HANGS):  # on their back, breathing

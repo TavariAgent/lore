@@ -109,9 +109,9 @@ def test_every_page_can_be_painted(tmp_path):
     game = SimpleNamespace(me=who, kit=Kit(tmp_path / "none"), name="Ann", breeze=lambda: "3 m/s to the N", hud=SimpleNamespace(plain=lambda words: words), ground=who.ground,
                            link=who.link, body=who.body, over=weather.Sky(200, 60, 80), snows=False,
                            body_colours=lambda: [(0.5, 0.5, 0.5)] * 8, plan=lambda kind: None, leave=lambda: None,
-                           sound=SimpleNamespace(play=lambda *_, **__: said.append(1)), shut=lambda: None)
+                           sound=SimpleNamespace(play=lambda *_, **__: said.append(1), on=True, both=True, own=False, choose=lambda own: None), shut=lambda: None)
     menu = Menu(game)
-    for page in ("Yourself", "Condition", "Bag", "Craft", "Build", "Quests", "Looks", "Keys", "Help"):
+    for page in ("Yourself", "Condition", "Bag", "Craft", "Build", "Quests", "Looks", "Settings", "Help"):
         menu.show(page) if page != menu.open else None
         menu.paint((-1.0, -1.0), 1.0)
         assert menu.board.image and menu.board.image.getbbox()

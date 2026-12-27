@@ -76,7 +76,7 @@ class Menu:
         self.by = 1  # so many at a click
         self.columns: dict[str, Callable[[], tuple[Column, ...]]] = {
             "Yourself": self._self, "Condition": self._condition, "Bag": self._bag, "Craft": self._craft, "Smithy": self._smithy, "Build": self._build, "Map": self._map, "Quests": self._quests,
-            "Looks": self._looks, "Keys": self._keys, "Help": self._help, "Chest": self._chest, "Lock": self._lock}
+            "Looks": self._looks, "Settings": self._settings, "Help": self._help, "Chest": self._chest, "Lock": self._lock}
 
     def show(self, page: str) -> None:
         self.open = "" if page == self.open else page
@@ -637,16 +637,24 @@ class Menu:
         keep_looks(self.style)
         self.game.cast.colours = self.style.colours
 
-    # ---- keys and help
+    # ---- settings and help
 
-    def _keys(self) -> tuple[Column, ...]:
+    def _settings(self) -> tuple[Column, ...]:
         rows = [Entry(about, "press a key" if name == self.wants_key else KEYS.spell(name), do=partial(self._ask, name), on=name == self.wants_key)
                 for name, (about, _) in DOES.items() if self.game.me.admin or not about.startswith("Admin")]
+        sound = self.game.sound
+        sounds = [Entry("On" if sound.on else "Off", KEYS.spell("sound"), do=self._hush, on=sound.on)]
+        if sound.both:
+            sounds += [Entry("The HoaKit sounds", do=partial(sound.choose, False), on=not sound.own), Entry("Our own, simple ones", do=partial(sound.choose, True), on=sound.own)]
         return (Column("Click one, then press its new key", 2.4, tuple(rows), 2),
                 Column("The mouse", 1.0, (
                     Entry("Left click: hold back, swipe, let go. With a wand, a staff or a bow: hold to gather, let go to throw.", size=14),
                     Entry("Right click: the shield, while a hand is free for it.", size=14),
-                    Entry("Wheel, or 1 to 0: what you hold.", size=14), Entry(""), Entry("Put them all back", do=KEYS.reset))))
+                    Entry("Wheel, or 1 to 0: what you hold.", size=14), Entry(""), Entry("Put all keys back", do=KEYS.reset),
+                    Entry(""), Entry("Sound", ink=GOLD, size=17), *sounds)))
+
+    def _hush(self) -> None:
+        self.game.sound.on = not self.game.sound.on
 
     def _ask(self, name: str) -> None:
         self.wants_key = name

@@ -2,6 +2,15 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next.
 
+## 0.3.1, sound and a body
+
+It plays together with 0.3.0: a server and its players may have either.
+
+- **Sound in the browser,** and for whoever runs the game from the source: a sound of our own for everything that happens. N turns it off and on.
+- **Two sets of sounds on a desktop.** The page of the keys is called Settings now, and there you can switch between the HoaKit sounds and our own while you play.
+- **Your own body.** Look down in first person and you see yourself: chest, legs, boots and whatever armour you wear.
+- **A proper walk.** Legs have knees, take turns, and go the way you go, sideways and backwards too. On a fast screen they hardly moved before, seen from outside.
+
 ## 0.3.0, the first release
 
 Everything there is so far. The [README](README.md) shows it, and the [system guide](documents/system-guide.md) explains it. In short:

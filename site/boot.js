@@ -1,4 +1,6 @@
 // The page around the game: it brings Python, hears the keys, and holds the line to the server. All that is the game itself is in lore.zip, the same files a desktop runs.
+import { sound, wake as listen } from "./sound.js";
+
 export const PYTHON = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
 const $ = (id) => document.getElementById(id);
 const canvas = $("world"), state = $("state"), over = $("over");
@@ -52,7 +54,7 @@ setInterval(() => {
 }, 2000);
 
 const lore = globalThis.lore = {
-  canvas, hands: 0,
+  canvas, sound, hands: 0,
   say: (text) => { state.textContent = text; },
   title: (text) => { document.title = text; },
   take: () => events.splice(0),
@@ -157,6 +159,7 @@ $("form").addEventListener("submit", (e) => {
   if (!game || playing) return;
   const name = $("name").value.trim();
   try { localStorage.setItem("lore name", name); } catch { /* then not */ }
+  listen();  // now, while it counts as a click
   events.length = 0; playing = true; $("play").disabled = true;
   dial(); fit();
   game.begin(name, $("password").value, Number($("start").value));

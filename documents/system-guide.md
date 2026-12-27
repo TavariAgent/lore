@@ -25,7 +25,7 @@ What follows the command skips that page:
 
 ## Keys
 
-All of these can be changed on the Keys page (Tab).
+All of these can be changed on the Settings page (Tab).
 
 | Key | Does |
 |---|---|
@@ -53,9 +53,9 @@ All of these can be changed on the Keys page (Tab).
 | **G** | call another of your legends, or none |
 | **Tab, I, K** | the menus, your bag, crafting |
 | Enter or Y | say something to everyone |
-| V | see yourself from outside |
+| V | see yourself from outside. From within, look down to see your body |
 | T | lantern |
-| N | sound on or off |
+| N | sound on or off. The Settings page has it too, and on a desktop with the installer it has two sets of sounds to choose from |
 | O | depth in the ground near you and half of the grass, on or off. Off is easier on the graphics card |
 | Esc | close what is open. With nothing open: help, and the way out |
 

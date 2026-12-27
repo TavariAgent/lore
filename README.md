@@ -71,10 +71,10 @@ The first page asks where to go:
 - **Where to begin**: a new world asks you to choose one of six starts on a map of the planet, and shows how hard the land round it is.
 - **Find a server**, join a friend by address, or **host** a world yourself.
 
-**Tab** opens the menus: yourself, your bag, crafting, building, quests, looks, keys and help. Every key can be changed there.
+**Tab** opens the menus: yourself, your bag, crafting, building, quests, looks, settings and help. Every key can be changed there.
 How everything works is in the [system guide](documents/system-guide.md).
 
-This repository has no sounds in it, and its ground textures are our own simple ones. The ones we play with are bought, so they stay out. Everything runs
+The sounds and ground textures in this repository are our own simple ones, made in code. The ones in the installer are bought, so they stay out. Its players can switch between both sets of sounds, under Settings. Everything runs
 without them. The pictures here were taken without them too.
 
 There is a release every week or two. Worlds carry over, but **a server and everyone on it need the same release:** the game says so if they do not. What is new stands in [CHANGES.md](CHANGES.md).
@@ -151,7 +151,7 @@ Python 3.14 without the GIL (`python3.14t`) lets land grow on all cores while yo
 ## Licence
 
 The code, the textures and the pictures are under the [MIT licence](LICENSE). The sounds, icons and ground textures we play with are from the HoaKit packs, by Hoa Pham. The two typefaces of the first page, Grenze Gotisch and Alegreya Sans, are under the Open Font License, which lies beside them.
-They are not in here, only in the installer. Without them the game has no sounds, and uses ground textures of our own.
+They are not in here, only in the installer. Without them, and in a browser, the game uses sounds and ground textures of our own.
 
 lore is made by Tavari.
 

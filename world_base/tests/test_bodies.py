@@ -106,3 +106,53 @@ def test_quests_turn_up_and_go():
     life.laid, life.staked, life.winged, life.famed = 5, 2, 8, 1
     assert current(life) == [] and all(quest.done(life) for quest in QUESTS)
     assert len(BODIES) == len(SPECIES)
+
+
+def test_a_walk_is_the_same_at_any_number_of_frames():
+    """Our body moves 64 times a second and is drawn between two of those, so a fast screen must not see it stand still."""
+    from world_base.view.poses import Pace
+    for speed in (5.0, 9.0):
+        ways = []
+        for frames in (30, 60, 144, 240, 1000):
+            pace, turned = Pace(), 0.0
+            for _ in range(frames * 3):
+                before = pace.stride
+                pace.go(speed / frames, 0.0, 1 / frames)
+                turned += (pace.stride - before) % 1.0
+            assert pace.speed == pytest.approx(speed, rel=0.01)
+            ways.append(turned)
+        assert max(ways) - min(ways) < 0.25  # of a stride, after three seconds
+    pace.go(5000.0, 0.0, 0.01)  # moved across the planet: nobody ran there
+    assert pace.speed < 9.1
+    assert pace.way(math.pi / 2) == pytest.approx(0) and abs(pace.way(-math.pi / 2)) == pytest.approx(math.pi)
+
+
+def test_legs_take_turns_and_feet_stay_on_the_ground():
+    from world_base.world.figures import dressed
+    figure = dressed(0, 0, 0, -1, ())
+    names = [part.name for part in figure.parts]
+    left, right = names.index("shin_left"), names.index("shin_right")
+    for speed in (2.0, 5.0, 9.0):
+        ahead = []
+        for way in (0.0, math.pi / 2, math.pi):
+            for i in range(24):
+                placed = pose_matrices(figure, poses.person(i / 24, speed, 0.0, way=way), np.eye(4))
+                a, b = (placed[leg] @ (side * 2, 0, 0, 1) for leg, side in ((left, -1), (right, 1)))  # the soles
+                assert -1.2 < min(a[2], b[2]) < 1.2, (speed, way, i)
+                if way == 0.0:
+                    ahead.append(a[1] - b[1])
+        assert max(ahead) > speed / 2 and min(ahead) < -speed / 2  # first one, then the other
+    still = poses.person(0.3, 0.0, 0.0)
+    assert still["leg_left"].pitch == still["leg_right"].pitch == still["shin_left"].pitch == 0
+
+
+def test_what_one_sees_of_oneself():
+    from world_base.view.cast import _below
+    from world_base.world import things
+    from world_base.world.figures import dressed
+    for species in range(3):
+        whole = dressed(species, 0, 3, 3, tuple(things.gear(family, 3) for family in things.ARMOUR))
+        seen = {part.name for part in _below(whole).parts}
+        assert {"body", "leg_left", "shin_right", "boot_left", "coat", "skirt"} <= seen
+        assert not seen & {"head", "helm", "arm_left", "sword", "shield", "plate_left", "plate_right", "wing_left"}
+        pose_matrices(_below(whole), poses.person(0.2, 5, 1.0), np.eye(4))  # nothing hangs from what is not there

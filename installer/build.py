@@ -81,7 +81,7 @@ def put_game(there: Path) -> None:
     if bought.exists():
         shutil.copyfile(bought, there / "world_assets" / "hoakit.bin")
     else:
-        print("There is no world_assets/hoakit.bin, so this one has no sounds")
+        print("There is no world_assets/hoakit.bin, so this one has our own sounds only")
 
 
 def nsis() -> str:

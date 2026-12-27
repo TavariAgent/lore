@@ -1,22 +1,29 @@
-"""What it sounds like. Our own small mixer, in NumPy, over whatever miniaudio can play to.
+"""What it sounds like. Our own small mixer, in NumPy, over whatever miniaudio can play to. In a browser the page does the mixing: see `browser/speaker.py`.
+
+The bought sounds are played if they are here, and our own (`made.py`) where they are not. Whoever has both may choose, and `world_saves/sound.json` remembers it.
 
 Sounds come from somewhere: fainter with distance, and to one side. Each is pitched a little
 differently every time, so that ten slimes do not sound like one.
 """
 
 import io
+import json
 import math
 import random
 import threading
 import wave
 from collections.abc import Generator
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Final
 
 import numpy as np
 import numpy.typing as npt
 
+from ..world.runner import BROWSER
+from ..world.store import SAVES
 from .kit import SOUNDS, Kit
+from .made import made
 
 type F32 = npt.NDArray[np.float32]
 
@@ -117,20 +124,45 @@ def thunder() -> F32:
 
 
 class Sound:
-    """Every method does nothing if there are no sounds, or nothing to play them on."""
+    """Every method does nothing if there is nothing to play on."""
 
-    def __init__(self, kit: Kit, device: bool = True) -> None:
-        self._waves = {name: [read(file) for file in kit.sounds(name)] for name in SOUNDS}
-        self._waves["thunder"] = [thunder()]
+    def __init__(self, kit: Kit, device: bool = True, where: Path = SAVES) -> None:
+        self._kit, self._file, self._thunder = kit, where / "sound.json", thunder()
+        self.both = any(kit.sounds(name) for name in SOUNDS)  # there is something to choose from
+        self.own = not self.both or self._chosen()
+        self._waves = self._set()
         self._rain = rain()
         self._turn: dict[str, int] = {}
         self.mixer = Mixer()
         self.on = True
         self._device: Any = None
-        if device:
-            self._open(bool(kit))
+        self._page: Any = None  # who plays it in a browser
+        if BROWSER:
+            from ..browser.speaker import Speaker
 
-    def _open(self, asked: bool) -> None:
+            self._page = Speaker({**self._waves, "rain": [self._rain]})
+        elif device:
+            self._open()
+
+    def _chosen(self) -> bool:
+        try:
+            return json.loads(self._file.read_text(encoding="utf-8"))["own"] is True
+        except (OSError, ValueError, KeyError, TypeError):
+            return False  # nothing kept, or nothing one can read
+
+    def _set(self) -> dict[str, list[F32]]:
+        return {name: (not self.own and [read(file) for file in self._kit.sounds(name)]) or made(name) for name in SOUNDS} | {"thunder": [self._thunder]}
+
+    def choose(self, own: bool) -> None:
+        """Our own sounds or the bought ones, from the next one on."""
+        if self.both and own != self.own:
+            self.own = own
+            self._waves = self._set()
+            self._file.parent.mkdir(parents=True, exist_ok=True)
+            self._file.write_text(json.dumps({"own": own}), encoding="utf-8")
+        self.play("level", 0.7)  # so that one hears what one gets
+
+    def _open(self) -> None:
         try:
             import miniaudio  # type: ignore[import-untyped]
 
@@ -140,8 +172,7 @@ class Sound:
             next(feed)
             self._device.start(feed)
         except Exception as error:  # no library, no card, someone else has it: the game goes on without
-            if asked:
-                print(f"[lore] No sound: {error}. It needs `pip install miniaudio`, and something to play on.")
+            print(f"[lore] No sound: {error}. It needs `pip install miniaudio`, and something to play on.")
             self._device = None
 
     def _feed(self) -> Generator[bytes, int]:
@@ -156,17 +187,26 @@ class Sound:
             return
         self._turn[name] = turn = (self._turn.get(name, -1) + 1) % len(waves)
         whole = waves[turn]
-        # Played a little faster or slower, which is also a little higher or lower.
-        steps = np.arange(0, len(whole) - 1, 2 ** (pitch / 12) if pitch else random.uniform(0.94, 1.06), dtype=np.float32)
+        pace = 2 ** (pitch / 12) if pitch else random.uniform(0.94, 1.06)  # a little faster or slower, which is also a little higher or lower
+        if self._page is not None:
+            self._page.play(name, turn, ears[0] * loud * LOUD, ears[1] * loud * LOUD, pace)
+            return
+        steps = np.arange(0, len(whole) - 1, pace, dtype=np.float32)
         voice: F32 = np.interp(steps, np.arange(len(whole)), whole).astype(np.float32)
         self.mixer.start(Voice(voice, ears[0] * loud * LOUD, ears[1] * loud * LOUD))
 
     def hum(self, name: str, loud: float) -> None:
         """Keep on: only rain so far."""
-        if name == "rain":
+        if name != "rain":
+            return
+        if self._page is not None:
+            self._page.hum(name, loud * LOUD if self.on else 0.0)
+        else:
             self.mixer.hum(name, self._rain, loud * LOUD if self.on else 0.0)
 
     def close(self) -> None:
+        if self._page is not None:
+            self._page.close()
         if self._device is not None:
             self._device.close()
             self._device = None

@@ -514,7 +514,7 @@ It is the whole game already. Still to come, in this order:
 - **Trees by workers.** They are the one large job that is still done in between, and now and then a frame takes 40 ms for it.
 - **A code to carry a name** to another browser or to a desktop, since the key is lost with the browser's data.
 - **The list of servers on the page.** Community servers with a name on the web get on the list of the main one by themselves already, and a desktop shows them. The page should too. If there are many, a server should first be let on by whoever keeps the list, and a list could be kept apart from any server, for somebody else to look after.
-- **Sound.** We have none of our own but rain and thunder.
+- **Better sounds.** We have one of our own for everything (`view/made.py`), and they are simple. Music is missing altogether.
 - **Fingers.** It wants a keyboard and a mouse now.
 
 ## Whenever they fit

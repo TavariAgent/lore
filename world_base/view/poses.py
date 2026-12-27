@@ -1,6 +1,7 @@
 """How bodies move. Each function turns a moment into a pose; none of them keeps anything."""
 
 import math
+from dataclasses import replace
 from typing import Final
 
 from .bodies import Pose, Turn
@@ -107,15 +108,69 @@ def ward_with(held: int, up: float, thrown: float, arm: Turn, sword: Turn) -> tu
     return between(arm, block), between(sword, across)
 
 
+THIGH: Final = 7  # cells
+SHIN: Final = 6
+
+
+def gait(stride: float, speed: float, way: float = 0.0) -> tuple[Pose, float]:
+    """The legs of somebody who walks, and how far their body comes down, in cells, for their feet to stay on the ground.
+
+    One leg goes back, straight, while the other comes forward with its knee bent. `way` is where they are going, against where they look: 0 is ahead, half a turn is backwards.
+    """
+    quick, turn = min(speed / 5, 1.0) + max(min(speed / 5, 1.8) - 1, 0) * 0.35, stride * math.tau
+    along, aside, reach = math.cos(way), math.sin(way), 34 * quick
+    held: dict[str, Turn] = {}
+    low = 0.0
+    for name, side in (("left", 1), ("right", -1)):
+        thigh, knee = -side * math.sin(turn) * reach, (max(0.0, side * math.cos(turn)) ** 1.5 * 58 + 5) * quick
+        # The one in the air is carried a little further forward, so that its foot clears the ground.
+        lifted = thigh * along - max(0.0, side * math.cos(turn)) * 14 * quick
+        held[f"leg_{name}"], held[f"shin_{name}"] = Turn(pitch=lifted, roll=-thigh * aside * 0.6), Turn(pitch=knee)
+        low = max(low, (THIGH * math.cos(math.radians(lifted)) + SHIN * math.cos(math.radians(lifted + knee))) * math.cos(math.radians(thigh * aside * 0.6)))
+    return held, max(THIGH + SHIN - low, 0.0)
+
+
+def upright(legs: Pose, more: float) -> dict[str, Turn]:
+    """The same legs, turned that much further at the hips."""
+    return {name: replace(turn, pitch=turn.pitch + more) if name in ("leg_left", "leg_right") else turn for name, turn in legs.items()}
+
+
+class Pace:
+    """How fast somebody goes and which way, out of where they are drawn in each frame. It is the same at any number of frames a second."""
+
+    __slots__ = ("east", "north", "stride")
+
+    def __init__(self) -> None:
+        self.east = self.north = self.stride = 0.0
+
+    def go(self, east: float, north: float, passed: float) -> None:
+        """So many metres since the last frame."""
+        if math.hypot(east, north) > 5:  # nobody walks that far in a moment
+            east = north = 0.0
+        soon, passed = min(1.0, passed * 8), max(passed, 1e-4)
+        self.east += (east / passed - self.east) * soon
+        self.north += (north / passed - self.north) * soon
+        self.stride = (self.stride + min(self.speed, 12.0) * passed / 2.4) % 1.0
+
+    @property
+    def speed(self) -> float:
+        return math.hypot(self.east, self.north)
+
+    def way(self, heading: float) -> float:
+        """Where they go, against where they look."""
+        return math.atan2(self.east, self.north) - heading if self.speed > 0.05 else 0.0
+
+
 def person(stride: float, speed: float, time: float, guard: float = 0.0, blade: Blade | None = None, asking: float = 1.0,
-           aloft: bool = False, gliding: bool = False, sitting: float = 0.0, held: int = 0, ward: tuple[float, float] = (0.0, 1.0)) -> Pose:
+           aloft: bool = False, gliding: bool = False, sitting: float = 0.0, held: int = 0, ward: tuple[float, float] = (0.0, 1.0), way: float = 0.0) -> Pose:
     """`asking` runs from 0 to 1 over a rite, and rests at 1. `ward` is a counter: how far it is up, and how far
-    thrown."""
-    step = _swing(stride, 38 * min(speed / 5, 1.3))
+    thrown. `way` is where they walk, against where they look."""
+    legs, low = gait(stride, 0.0 if aloft else speed, way)
+    step = _swing(stride, 38 * min(speed / 5, 1.3)) * math.cos(way)
     breath = math.sin(time * 1.8)
     right = Turn(pitch=-step * 0.7 - 12)
     left = Turn(pitch=step * 0.7)
-    body = Turn(pitch=min(speed, 9) * 1.2)
+    body = Turn(pitch=min(speed, 9) * 1.2 * math.cos(way))
     sword = Turn(pitch=25)
     if blade is not None:
         right, sword = arm_with(blade, right, sword)
@@ -142,11 +197,13 @@ def person(stride: float, speed: float, time: float, guard: float = 0.0, blade: 
             "wing_left": Turn(roll=-12 - breath * 2), "wing_right": Turn(roll=12 + breath * 2),
         }
     wings = 78 if gliding else 8 + breath * 3
-    legs = 24 if aloft else 0
+    if aloft:
+        legs = {"leg_left": Turn(pitch=20), "shin_left": Turn(pitch=34), "leg_right": Turn(pitch=-30), "shin_right": Turn(pitch=48)}
+    legs = upright(legs, -body.pitch)  # the hips stay where they are, however far the body leans
     return {
-        "body": body, "head": Turn(pitch=-body.pitch + breath),
+        **legs, "body": replace(body, push=(0, 0, -low)), "head": Turn(pitch=-body.pitch + breath),
         "arm_left": left, "arm_right": right, "sword": sword,
-        "shield": sword if held == 4 else Turn(pitch=70 * guard), "leg_left": Turn(pitch=-step + legs), "leg_right": Turn(pitch=step - legs / 2),
+        "shield": sword if held == 4 else Turn(pitch=70 * guard),
         "wing_left": Turn(roll=-wings, yaw=0), "wing_right": Turn(roll=wings), "tail": Turn(yaw=_swing(time * 0.3, 8)),
     }
 

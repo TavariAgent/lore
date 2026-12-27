@@ -1,6 +1,6 @@
 """python -m world_base.view : live in the world.
 
-Without anything after it, a page asks where to go. Every key is on the Keys page (Tab), and can be changed there.
+Without anything after it, a page asks where to go. Every key is on the Settings page (Tab), and can be changed there.
 What follows skips that page:
 
 --survival               our own world, with nothing given
@@ -189,7 +189,7 @@ class Game:
         self.people = People(self.cast, self.me, self.link)
         self.company = Company(self.cast.bodies, self.me)
         if not self.kit:
-            print("[lore] No world_assets/hoakit.bin, so no sounds. Everything else works.")
+            print("[lore] No world_assets/hoakit.bin, so it plays with our own sounds and ground.")
         self.hud, self.moves = Hud(self.ctx, self.kit), Moves()
         self.sound, self.sprites, self.water = Sound(self.kit), Sprites(self.ctx, self.kit), Water(self.ctx)
         self.flood = Flood(self.ctx)
@@ -1558,7 +1558,7 @@ class Game:
         self.company.draw(self.ctx, eye, now)
         feet = ((own[0] - eye[0]) / STEPS_PER_M, (own[1] - eye[1]) / STEPS_PER_M, (own[2] - EYE - eye[2]) / STEPS_PER_M + self.moves.sitting * 0.7)
         if self.outside or not self.fly:
-            self.cast.draw_me(feet, self.heading, self.pitch, now, passed, self.moves, not self.outside)
+            self.cast.draw_me(own, feet, self.heading, self.pitch, now, passed, self.moves, not self.outside)
         aim(self.fire.program, target, *eye, self.heading, self.pitch)
         self.fire.draw(eye)
         up, thrown = self.moves.ward(now)

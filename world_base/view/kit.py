@@ -2,7 +2,7 @@
 
 They are CC0. Even so the packs themselves do not belong in a public repository, so what the
 game uses is packed into one file, `world_assets/hoakit.bin`, which git leaves alone. Without
-that file everything still runs, only silent and plain.
+that file everything still runs, with sounds (`made.py`) and ground of our own, only plainer.
 
 To use something new, name it below and pack again:
 

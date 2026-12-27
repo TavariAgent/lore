@@ -175,7 +175,7 @@ frame, and everything is put on the land **as it is drawn there**, coarse or fin
 
 ## The view
 
-Keys are in `view/keys.py`, and on the Keys page. With `--dev`, `/` types an order, F flies or walks, P blasts where you look, P and the
+Keys are in `view/keys.py`, and on the Settings page. With `--dev`, `/` types an order, F flies or walks, P blasts where you look, P and the
 wheel set how hard, and L shows the LODs (colour per level, thin lines per quad, thick per segment).
 
 - Flight speed follows height, so one control covers jogging pace to continents.
@@ -528,6 +528,9 @@ was missed is worked out when someone comes back. No more than 40 are out of one
 `quests.py` reads the tutorial straight off a life, so there is nothing to send and nothing to
 claim. Quests turn up at the side of the screen when they fit.
 
+**People walk** by `poses.gait`: one leg straight on the ground, the other forward with its knee bent, and the body as low as that takes. `poses.Pace` measures how fast and which way from where somebody is
+drawn, never from the body itself, which moves 64 times a second and seems to stand still in most frames of a fast screen. In first person `cast._below` is the same body without head and arms, a little behind the eye.
+
 **To add a creature:** a `Kind` in `creatures.py`, a figure in `figures.py`, a pose in `poses.py`.
 
 ## Bodies
@@ -543,7 +546,7 @@ Sounds, pixel effects, icons and the richer ground textures are from the HoaKit 
 used, changed and shared, in a repository too. He asks only that nobody uploads or sells an unchanged pack as an asset pack. We keep them out of the repository all the same. So `python -m
 world_base.pack` takes only the files named in `view/kit.py` out of the bought zips in Downloads and
 puts them in `world_assets/hoakit.bin`, about 10 MB, which `.gitignore` leaves out. Ship that file with
-a build. Without it the game runs silent and plain.
+a build. Without it the game runs with sounds and ground of our own, and plainer effects.
 
 **To use another:** name it in `SOUNDS`, `SHEETS` or `ICONS`, and pack again.
 
@@ -555,6 +558,12 @@ for the stricter language of browsers: a test puts every one of them into it. Th
 ### Sound
 
 `view/sound.py` mixes in NumPy and plays through miniaudio, which leaves the GIL off.
+
+`view/made.py` has a sound of our own for every name in `SOUNDS`: sums of sines and sifted noise, made in half a second at the start, the same every time. They play wherever the bought
+file is missing, and wherever a player has chosen them on the Settings page (`Sound.choose`, kept in `world_saves/sound.json`). To change one, change its function. The last number in `_EACH` is how loud it is over its loudest twentieth of a second. A new name in `SOUNDS` needs one here too, and a test says so.
+
+In a browser the page mixes. `browser/speaker.py` hands every sound to `site/sound.js` once, and after that only says which one, how loud in each ear and how fast. So a slow frame never makes it
+stutter. Browsers are silent until somebody clicks, and pressing Play is that click. A tab nobody looks at is silent too.
 
 ## Collision
 

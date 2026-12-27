@@ -109,14 +109,15 @@ SHIELD: Final = Part("shield", (-5.5, 0, 13), (
 
 def _person(palette: tuple[Colour, ...], legs: int = CLOTH, feet: int = LEATHER, sleeves: int = CLOTH) -> Figure:
     """The build all species share, so that what fits one fits all."""
-    leg = Part("leg_left", (-2, 0, 13), (Box(-4, -2, 0, 0, 2, 13, legs), Box(-4, -2, 0, 0, 3, 3, feet)), "body")
+    leg = Part("leg_left", (-2, 0, 13), (Box(-4, -2, 6, 0, 2, 13, legs),), "body")
+    shin = Part("shin_left", (-2, 2, 6), (Box(-4, -2, 0, 0, 2, 6, legs), Box(-4, -2, 0, 0, 3, 3, feet)), "leg_left")  # it hinges at the front, so a bent knee has no gap
     arm = Part("arm_left", (-5.5, 0, 21), (Box(-7, -2, 11, -4, 1, 22, sleeves), Box(-7, -2, 11, -4, 1, 14, SKIN)), "body")
     return Figure(64, (
         Part("body", (0, 0, 13), (Box(-4, -2, 13, 4, 2, 22, CLOTH), Box(-4, -2, 13, 4, 2, 14, LEATHER))),
         Part("head", (0, 0, 22), (
             Box(-3, -3, 22, 3, 3, 29, SKIN), Box(-3, -3, 27, 3, 3, 29, HAIR), Box(-3, -3, 23, 3, -2, 29, HAIR),
             Box(-2, 2, 25, -1, 3, 26, EYE), Box(1, 2, 25, 2, 3, 26, EYE)), "body"),
-        arm, arm.mirrored("arm_right"), leg, leg.mirrored("leg_right"), SWORD, SHIELD,
+        arm, arm.mirrored("arm_right"), leg, leg.mirrored("leg_right"), shin, shin.mirrored("shin_right", "leg_right"), SWORD, SHIELD,
     ), palette)
 
 
@@ -183,12 +184,12 @@ SHIELD_PART: Final = Part("shield", (-5.5, 0, 13), (
     Box(-10, 2, 8, -1, 3, 19, LEATHER), Box(-9, 2, 7, -2, 3, 20, LEATHER), Box(-10, 2, 8, -9, 4, 19, PLATE),
     Box(-2, 2, 8, -1, 4, 19, PLATE), Box(-7, 3, 12, -4, 4, 15, PLATE)), "arm_left")
 _SLEEVE: Final = Part("plate_left", (-5.5, 0, 21), (Box(-8, -3, 18, -3, 2, 23, PLATE),), "arm_left")
-_SHOE: Final = Part("boot_left", (-2, 0, 13), (Box(-5, -3, 0, 0, 4, 4, PLATE),), "leg_left")
+_SHOE: Final = Part("boot_left", (-2, 0, 13), (Box(-5, -3, 0, 0, 4, 4, PLATE),), "shin_left")
 WORN_PARTS: Final = {  # by family, over whatever body there is
     13: (Part("helm", (0, 0, 22), (Box(-4, -4, 26, 4, 4, 30, PLATE), Box(-4, -4, 23, 4, -3, 27, PLATE), Box(-1, 3, 24, 1, 4, 27, PLATE)), "head"),),
     14: (Part("coat", (0, 0, 13), (Box(-5, -3, 14, 5, 3, 23, PLATE),), "body"), _SLEEVE, _SLEEVE.mirrored("plate_right", "arm_right")),
     15: (Part("skirt", (0, 0, 13), (Box(-5, -3, 10, 5, 3, 14, PLATE),), "body"),),
-    16: (_SHOE, _SHOE.mirrored("boot_right", "leg_right"))}
+    16: (_SHOE, _SHOE.mirrored("boot_right", "shin_right"))}
 STUFFS: Final[tuple[Colour, ...]] = (  # wood, stone or leather, bronze, iron, steel, mithril
     (0.55, 0.38, 0.22), (0.48, 0.47, 0.46), (0.78, 0.52, 0.26), (0.60, 0.60, 0.63), (0.78, 0.82, 0.88), (0.52, 0.86, 0.94))
 GEMS: Final[dict[int, Colour]] = {5: (1.0, 0.42, 0.12), 6: (0.25, 0.60, 1.0), 7: (0.45, 0.95, 0.35)}
