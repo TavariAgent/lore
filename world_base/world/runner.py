@@ -1,0 +1,94 @@
+"""The threading seam. The world hands out pure jobs; anything may run them.
+
+Jobs share no state and never touch the streamer. `SisterRunner` runs them on
+Type Sister's <I> pool; `InlineRunner` runs them on the spot. In a browser, which has no threads, browser/elsewhere.py stands in for the first.
+"""
+
+import os
+import sys
+from collections.abc import Callable
+from concurrent.futures import Future
+from typing import TYPE_CHECKING, Final, Protocol
+
+BROWSER: Final = sys.platform == "emscripten"
+if TYPE_CHECKING or not BROWSER:
+    from engine_tools.type_sis import IdempotentPool, JobEntry, PoolRegistry, PoolTag
+
+OWNER: Final = "World"  # the name these jobs carry in Type Sister's timers
+
+
+class Runner[T](Protocol):
+    @property
+    def room(self) -> int:
+        """How many jobs it is worth having under way at once. More would only wait in line,
+        and whoever waits in line cannot change their mind."""
+        ...
+
+    def submit(self, job: Callable[[], T]) -> None:
+        """Queue a job. Must not block the caller."""
+        ...
+
+    def drain(self) -> list[T]:
+        """Take every finished result. Must re-raise a failed job's error."""
+        ...
+
+
+class InlineRunner[T]:
+    """Runs on the calling thread. For tests and for debugging."""
+
+    def __init__(self) -> None:
+        self._done: list[T] = []
+        self.room = 1 << 30  # a job is over before the next is thought of
+
+    def submit(self, job: Callable[[], T]) -> None:
+        self._done.append(job())
+
+    def drain(self) -> list[T]:
+        done, self._done = self._done, []
+        return done
+
+
+def ensure_pool(workers: int | None = None) -> None:
+    """Start Type Sister's <I> pool unless the game already registered one.
+
+    By default one core is left free for the main thread.
+    """
+    registry = PoolRegistry.instance()
+    if registry.get(PoolTag.I) is None:
+        pool = IdempotentPool(worker_limit=workers or max(1, (os.cpu_count() or 2) - 1))
+        pool.start()
+        registry.register_pool(pool)
+
+
+class SisterRunner[T]:
+    """Runs jobs on Type Sister's <I> pool, whose contract is ours: safe to re-run.
+
+    Entries are submitted directly, not through @certify(pool=...) or Boundary:
+    those wait for the result, and the frame must never wait for land. They carry
+    no group or order, so they pass the BusGraph without being held.
+    """
+
+    def __init__(self, name: str) -> None:
+        ensure_pool()
+        self._name = name
+        self._futures: list[Future[T]] = []
+        self.room = max(8, 2 * (os.cpu_count() or 2))
+
+    def submit(self, job: Callable[[], T]) -> None:
+        future: Future[T] = Future()
+        self._futures.append(future)
+        PoolRegistry.instance().submit(
+            JobEntry(fn=job, pool_tag=PoolTag.I, owner=OWNER, method=self._name, future=future)
+        )
+
+    def drain(self) -> list[T]:
+        done: list[Future[T]] = []
+        waiting: list[Future[T]] = []
+        for future in self._futures:
+            (done if future.done() else waiting).append(future)
+        self._futures = waiting
+        return [future.result() for future in done]
+
+
+if not TYPE_CHECKING and BROWSER:
+    from ..browser.elsewhere import Elsewhere as SisterRunner  # noqa: F811

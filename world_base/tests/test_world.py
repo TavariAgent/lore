@@ -1,0 +1,234 @@
+import dataclasses
+import time
+
+import numpy as np
+import pytest
+
+from world_base.world import planet, ring, segments, stream, surface, terrain
+from world_base.world.ground import Ground
+from world_base.world.runner import InlineRunner, SisterRunner
+
+SEED = 2026
+PINNED = [16599098166915416109, 568800227591464322]
+
+
+def heights_at(seed, x, y):
+    return terrain.grow(seed, x, y, wet=False).height
+
+
+def test_brick_round_trip_and_bounds():
+    top = (1 << 19) - 1
+    keys = set()
+    for b in [(0, 0, 0, 0), (5, ring.N - 1, ring.N - 1, top), (3, 7, 9, -(1 << 19)), (3, 9, 7, 0)]:
+        key = ring.pack_brick(*b)
+        assert 0 <= key < 2**63 and ring.unpack_brick(key) == b
+        keys.add(key)
+    assert len(keys) == 4
+    with pytest.raises(ValueError):
+        ring.pack_brick(0, ring.N, 0, 0)
+
+
+def test_spiral_visits_neighbours_in_turn():
+    g = np.arange(-6, 7)
+    dx, dy = (a.ravel() for a in np.meshgrid(g, g))
+    index = segments.spiral_index(dx, dy)
+    assert np.array_equal(np.sort(index), np.arange(169))
+    o = np.argsort(index)
+    assert np.all(np.abs(np.diff(dx[o])) + np.abs(np.diff(dy[o])) == 1)
+
+
+MID, END = ring.FACE_STEPS // 2, ring.FACE_STEPS - 1
+
+
+@pytest.mark.parametrize("altitude", [2, 200, 10_000, 100_000])
+@pytest.mark.parametrize("at", [(MID, 5), (END, MID), (2 * ring.FACE_STEPS * 4 + 9, 999), (END, END)])
+def test_every_visible_point_is_covered_exactly_once(altitude, at):
+    """Over edges too, and past a corner, where the sea keeps the name we see it by."""
+    reach = segments.horizon_m(altitude)
+    address = segments.plan(*at, reach).address
+    assert len(np.unique(address, axis=0)) == len(address)
+    have = {tuple(a) for a in address.tolist()}
+    rng = np.random.default_rng(1)
+    for r, t in zip(reach * np.sqrt(rng.random(1500)), rng.random(1500) * 2 * np.pi):
+        x, y = at[0] + int(r * np.cos(t) * 1024), at[1] + int(r * np.sin(t) * 1024)
+        if not planet.past_a_corner(x, y, ring.FACE_STEPS):
+            x, y, _ = planet.home(x, y)
+        x, y = x >> 12, y >> 12
+        hits = [lv for lv, s in enumerate(segments.STRIDES) if (lv, x // (31 * s), y // (31 * s)) in have]
+        assert len(hits) == 1
+
+
+def test_neighbours_share_corners_and_slopes():
+    last, far = segments.COUNT[0] - 1, 2 * segments.COUNT[0]
+    mid = far // 4
+    p = surface.generate(SEED, np.array([[0, 4, 4], [0, 5, 4], [0, last, mid], [0, far, mid]]))
+    for left, right in ((0, 1), (2, 3)):  # the second pair meets over the edge of face 0
+        assert np.array_equal(p.heights[left][:, -3:], p.heights[right][:, :3])
+
+
+def test_collision_ground_is_the_finest_mesh():
+    p = surface.generate(SEED, np.array([[0, 9, 9]])).heights[0]
+    ground = Ground(SEED)
+    for row in range(32):
+        for col in range(32):
+            assert ground.height((279 + col) << 12, (279 + row) << 12) == p[row + 1, col + 1]
+
+
+def test_land_stays_under_the_open_air():
+    rng = np.random.default_rng(5)
+    x, y = rng.integers(0, ring.FACE_QUADS, (2, 300_000))
+    h = heights_at(SEED, x, y) / 1024
+    assert -terrain.DEEPEST_M < h.min() and h.max() < terrain.HIGHEST_M
+
+
+def test_signature_notices_height_seed_and_version(monkeypatch):
+    a = np.array([[0, 1, 2], [0, 2, 1], [1, 1, 2]])
+    base = surface.generate(SEED, a).signature
+    real = terrain.grow
+    assert len(set(base.tolist())) == 3
+    assert not np.any(base == surface.generate(SEED + 1, a).signature)
+    with monkeypatch.context() as m:
+        m.setattr(surface, "GENERATOR_VERSION", surface.GENERATOR_VERSION + 1)
+        assert not np.any(base == surface.generate(SEED, a).signature)
+
+    def one_step(seed, x, y, stride=1):
+        land = real(seed, x, y, stride)
+        return dataclasses.replace(land, height=land.height + ((x == 40) & (y == 70)))
+
+    def wetter(seed, x, y, stride=1):
+        land = real(seed, x, y, stride)
+        return dataclasses.replace(land, humidity=np.minimum(land.humidity + 600, 65536))
+
+    monkeypatch.setattr(terrain, "grow", one_step)
+    assert (surface.generate(SEED, a).signature != base).tolist() == [True, False, False]
+    monkeypatch.setattr(terrain, "grow", wetter)
+    assert np.all(surface.generate(SEED, a).signature != base)
+
+
+def test_signature_is_pinned():
+    """If this fails, clients and servers of different builds will disagree."""
+    got = surface.generate(SEED, np.array([[0, 270600, 270600], [6, 4 * 82 + 20, 20]])).signature.tolist()
+    assert got == PINNED
+
+
+def test_streamer_props_far_first_and_retires_last():
+    s = stream.Streamer(SEED, InlineRunner(), stream.local_server(SEED))
+    assert s.update(0, 0, 10_000)
+    assert not s.update(5, 5, 10_000)
+    first = s.pump(limit=10)
+    rest = s.pump()
+    levels = [p.key[0] for p in first.props + rest.props]
+    assert levels == sorted(levels, reverse=True) and levels[0] > levels[-1]
+    old = set(s.live)
+    s.update(0, 0, 2)
+    gone = set(s.pump(limit=1).retired)
+    due = s._rank.keys() - s.live
+    assert not gone & {up for key in due for up in stream._over(key)}  # nothing leaves while its replacement is due
+    assert gone | set(s.pump().retired) == old - s.live and s.settled
+
+
+def test_disagreement_is_refused():
+    s = stream.Streamer(SEED, InlineRunner(), stream.local_server(SEED + 1))
+    s.update(0, 0, 2)
+    change = s.pump()
+    assert not change.props and change.refused and not s.live
+
+
+def test_sister_surfaces_worker_errors():
+    r = SisterRunner("test")
+    r.submit(lambda: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        while True:
+            r.drain()
+
+
+def test_camera_offsets_over_an_edge():
+    last, far = segments.COUNT[0] - 1, 2 * segments.COUNT[0]
+    out, turn = stream.camera_offsets(np.array([[0, far * 3 + last, 0], [0, 0, 0], [0, far * 2, 9]]), 1024, 0)
+    assert out[:2].tolist() == [[-125.0, 0.0, 4.0], [-1.0, 0.0, 4.0]]
+    assert turn.tolist() == [0, 0, -1]  # the far side of the planet is out of sight
+
+
+def test_sister_grows_the_same_land_as_inline():
+    inline = stream.Streamer(SEED, InlineRunner(), stream.local_server(SEED))
+    sister = stream.Streamer(SEED, SisterRunner("test"), stream.local_server(SEED))
+    for s in (inline, sister):
+        s.update(0, 0, 10_000)
+    inline.pump()
+    deadline = time.monotonic() + 60
+    while not sister.settled and time.monotonic() < deadline:
+        assert not sister.pump().refused
+        time.sleep(0.001)
+    assert sister.live == inline.live
+
+
+class Slow(InlineRunner):
+    """Has room for few jobs, and finishes none until it is asked again."""
+
+    def __init__(self, room):
+        super().__init__()
+        self.room, self.under_way, self.begun = room, [], 0
+
+    def submit(self, job):
+        self.under_way.append(job)
+        self.begun += 1
+
+    def drain(self):
+        done, self.under_way = [job() for job in self.under_way], []
+        return done
+
+
+def _covered(live, plan):
+    """Every piece of the plan stands, or something larger does, or all that is smaller."""
+    above = {up for key in live for up in stream._over(key)}
+    return all(key in live or key in above or any(up in live for up in stream._over(key)) for key in plan)
+
+
+def test_work_for_land_left_behind_is_never_begun():
+    r = Slow(2)
+    s = stream.Streamer(SEED, r, None)
+    here = 30_000_000 * ring.STEPS_PER_M
+    for step in range(40):  # 2 km between two looks: far more land than two jobs can make
+        s.update(here + step * 2000 * ring.STEPS_PER_M, here, 300, speed_m=100)
+        s.pump()
+        assert len(s._pending) <= 2 * stream.BATCH
+    assert r.begun <= 82
+    for _ in range(2000):
+        s.pump()
+        if s.settled:
+            break
+    assert s.settled and not s._pending
+
+
+def test_land_never_opens_up_on_the_move():
+    r = Slow(6)
+    s = stream.Streamer(SEED, r, None)
+    x = y = 30_000_000 * ring.STEPS_PER_M
+    s.update(x, y, 200)
+    while not s.settled:
+        s.pump()
+    near = 0
+    for step in range(60):
+        x += 40 * ring.STEPS_PER_M
+        s.update(x, y, 200 + 10 * step)
+        s.pump(limit=24)
+        mine = [key for key in s._rank if key[0] < 3 and stream.WIDTH_M[key[0]] and s._rank[key] < 60]
+        near += len(mine)
+        assert _covered(s.live, mine)
+    assert near
+
+
+def test_bobbing_at_any_height_changes_nothing():
+    for middle in range(20, 4000, 37):
+        s = stream.Streamer(SEED, Slow(0), None)
+        s.update(0, 0, middle)
+        assert not any(s.update(0, 0, middle * part) for part in (0.9, 1.1, 0.95, 1.05, 1.0))
+
+
+def test_someone_fast_is_not_given_the_finest_land():
+    r = Slow(0)
+    s = stream.Streamer(SEED, r, None)
+    s.update(0, 0, 60, speed_m=5000)
+    assert min(key[0] for key in s._rank) >= 1
+    s.update(0, 0, 60, speed_m=0)
+    assert min(key[0] for key in s._rank) == 0

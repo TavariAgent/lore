@@ -1,0 +1,1564 @@
+"""confirm: is this true? One question, asked about everything a player does.
+
+An action is one plain function that works it out from the player's request and says
+whether it happened:
+
+    @confirm
+    def dig(who: Person, east: int, north: int, up: int) -> bool:
+        ...
+
+Calling it is all there is to do. The player's own machine runs it at once, so nothing
+waits. The call is then packed with the next few, sealed with a hash of what came of
+them, and sent. The server runs the same function on its own copy of the world, and
+`Server.confirm(packet)` says True or False:
+
+    True    it is now part of the world, and everyone near hears of it
+    False   it never happened: that player, and nobody else, goes back to the last truth
+
+A request never says what came of it, only what was tried. So there is no outcome to lie
+about: the seal shows whether both sides saw the same thing, and the server's own answer
+is the one that stands.
+
+What an action must keep to:
+- Its arguments are whole numbers, and so is everything it works with.
+- It reads and changes only `who`: their body, their life, their ground, their time.
+- False means nothing was changed.
+"""
+
+import math
+import time
+from collections import deque
+from collections.abc import Callable, Sequence
+from dataclasses import astuple, dataclass, field, replace
+from functools import wraps
+from hashlib import blake2b
+from random import Random
+from secrets import randbelow, randbits
+from typing import Any, Concatenate, Final, Protocol
+
+from .body import TICKS, Body
+from .cells import Removal
+from .combat import WARNING, Blow, Calm, Coming, Felt, Gift, Keen, Key, Lesson, Reading, Rite, Threat, Turned, struck
+from .creatures import BEAT, KEEP, KINDS, Glimpse, Wild, Mark as Seen
+from .elites import ELITE, name_of, prize as prize_of
+from .energy import BLAST, COLD, FORCE, HEAT, SHOCK, harm
+from .ground import Ground
+from .heavens import MORNING, until
+from .guardians import LEGEND, TOP, Oath, answer, legend, low, settle
+from .guardians import guardians as guardians_of
+from .life import KEPT, Life, POINT, born
+from .magic import Burst, Cast
+from .planet import apart
+from .plants import GROWN
+from .pools import PoolSeen
+from .ring import STEPS_PER_M
+from .spirits import NEAR, Deal, Harmony, next_rate
+from .store import Store
+from . import fiends, gems, guardians, herds, mods, runes, things, wards
+from .runes import Sheet
+from .things import in_arms
+from .fluids import Fluids, Wet
+from .clouds import BALM, DAMP, GASES, STEAM, Mist
+from .damp import MEETS, SPARK, Damp, Flash
+from .flow import FULL, MAGMA, WATER, Stepper, step
+from .weather import Omen
+from .works import GHOST, PASSING, Deed, Mark, Taken, Work, mark
+
+BUNDLE: Final = 8  # calls under one seal: an eighth of a second of walking
+STANDS: Final = 60.0  # seconds a ghost step does
+LEAST_SLAB: Final = 2.0  # and a slab at least
+MOST: Final = 64  # calls a server will look at in one packet
+BANK: Final = 4 * TICKS  # time a player may be behind by and still catch up
+NOTED: Final = 5.0  # seconds between writing down where a player stands
+NEARBY: Final = 128 * STEPS_PER_M  # a change this close can honestly upset a player's guess
+
+type Call = tuple[str, tuple[int, ...]]
+type State = tuple[Any, ...]  # whole numbers, and rows of them
+_TICK: Final = 6  # where the tick stands in a state
+
+RULES: Final[dict[str, Callable[..., bool]]] = {}
+LYING: Final = ("walk", "order")  # what somebody who is down can still do
+
+
+@dataclass(slots=True)
+class Person:
+    """One player, as one side knows them."""
+
+    body: Body
+    ground: Ground
+    tick: int = 0  # how much time they have used
+    ready: int = 0  # the tick their hands are free again
+    admin: bool = False  # as the server has it: see admin.py
+    pvp: bool = True  # may players hurt each other here?
+    mark: int = 0  # their name, as a number: see works.py
+    made: list[Removal] = field(default_factory=list[Removal])  # holes no seal covers yet
+    deeds: list[Deed] = field(default_factory=list[Deed])  # and what else they changed
+    life: Life = field(default_factory=Life)
+    blows: list[Blow] = field(default_factory=list[Blow])  # and blows
+    threats: dict[int, Threat] = field(default_factory=dict[int, Threat])  # attacks on their way, by news number
+    lessons: dict[int, Lesson] = field(default_factory=dict[int, Lesson])  # and what is about to be learned
+    calms: dict[int, Calm] = field(default_factory=dict[int, Calm])  # attackers that are no more
+    harmonies: dict[int, Harmony] = field(default_factory=dict[int, Harmony])
+    oaths: dict[int, Oath] = field(default_factory=dict[int, Oath])  # guardians on their way
+    deals: dict[int, Deal] = field(default_factory=dict[int, Deal])  # rounds of the spirits' game
+    gifts: dict[int, Gift] = field(default_factory=dict[int, Gift])  # what is on its way to their bag
+    keys: dict[int, Key] = field(default_factory=dict[int, Key])  # what locks have answered
+    turnings: dict[int, Turned] = field(default_factory=dict[int, Turned])  # gear that is about to become something else
+    readings: dict[int, Reading] = field(default_factory=dict[int, Reading])  # of the air
+    sheets: dict[int, Sheet] = field(default_factory=dict[int, Sheet])  # of metal, on an anvil
+    rites: list[Rite] = field(default_factory=list[Rite])
+    casts: list[Cast] = field(default_factory=list[Cast])  # flames no seal covers yet
+    lit: list[Cast] = field(default_factory=list[Cast])  # the same, for whoever draws them
+    sights: dict[int, tuple[Glimpse, ...]] = field(default_factory=dict[int, tuple[Glimpse, ...]])  # by beat
+    crowds: "dict[int, tuple[Passer, ...]]" = field(default_factory=lambda: dict[int, tuple[Passer, ...]]())  # other players, by beat
+    felt: list[Felt] = field(default_factory=list[Felt])  # what just happened, for the screen to show
+    link: "Link | None" = None  # where their calls go; the server's copy has none
+    number: int = 0  # by which the others see them
+    asleep: bool = False  # they are not playing: see sleepers.py. Only ever so on the server, and no rule both sides run may ask
+
+    def carve(self, hole: Removal) -> None:
+        self.ground.field.remove(hole)
+        self.made.append(hole)
+
+    def do(self, deed: Deed) -> None:
+        """Change something in the world other than the ground."""
+        self.ground.apply(deed)
+        self.deeds.append(deed)
+
+    def state(self) -> State:
+        """Everything about them that a seal covers."""
+        b = self.body
+        return b.x, b.y, b.z, b.rise, int(b.grounded), b.turn, self.tick, self.ready, *astuple(self.life)
+
+    def restore(self, state: State, holes: Sequence[Removal], deeds: Sequence[Deed]) -> None:
+        """Put them back, fill in what they dug since, and undo the rest."""
+        for deed in reversed(deeds):
+            self.ground.undo(deed)
+        self.deeds.clear()
+        x, y, z, rise, grounded, self.body.turn, self.tick, self.ready, *life = state
+        self.body.x, self.body.y, self.body.z = x, y, z
+        self.body.rise, self.body.grounded = rise, bool(grounded)
+        for hole in holes:
+            self.ground.field.restore(hole)
+        self.made.clear()
+        self.blows.clear()
+        self.casts.clear()
+        self.rites.clear()
+        self.life = Life(*life)
+
+    def warn(self, number: int, coming: Coming) -> None:
+        match coming:
+            case Threat():
+                self.threats[number] = coming
+            case Lesson():
+                self.lessons[number] = coming
+            case Calm():
+                self.calms[number] = coming
+            case Harmony():
+                self.harmonies[number] = coming
+            case Oath():
+                self.oaths[number] = coming
+            case Deal():
+                self.deals[number] = coming
+            case Key():
+                self.keys[number] = coming
+            case Gift():
+                self.gifts[number] = coming
+            case Turned():
+                self.turnings[number] = coming
+            case Reading():
+                self.readings[number] = coming
+            case Sheet():
+                self.sheets[number] = coming
+
+    def see(self, beat: int, glimpses: tuple[Glimpse, ...], people: "tuple[Passer, ...]" = ()) -> None:
+        self.sights[beat], self.crowds[beat] = glimpses, people
+        self.sights.pop(beat - KEEP, None)
+        self.crowds.pop(beat - KEEP, None)
+
+    def forget(self, tick: int) -> None:
+        """Attacks and lessons that both sides agree are over."""
+        self.threats = {number: threat for number, threat in self.threats.items() if threat.at > tick}
+        self.lessons = {number: lesson for number, lesson in self.lessons.items() if lesson.at > tick}
+        self.harmonies = {number: each for number, each in self.harmonies.items() if each.at > tick}
+        self.oaths = {number: each for number, each in self.oaths.items() if each.at > tick}
+        self.deals = {number: each for number, each in self.deals.items() if each.at > tick}
+        self.gifts = {number: each for number, each in self.gifts.items() if each.at > tick}
+        self.keys = {number: each for number, each in self.keys.items() if each.at > tick}
+        self.turnings = {number: each for number, each in self.turnings.items() if each.at > tick}
+        self.sheets = {number: each for number, each in self.sheets.items() if each.at > tick}
+        self.readings = {number: each for number, each in self.readings.items() if each.at > tick}
+        attackers = {threat.creature for threat in self.threats.values()}
+        self.calms = {number: calm for number, calm in self.calms.items() if calm.at > tick or calm.creature in attackers}
+
+
+def confirm[**P](rule: Callable[Concatenate[Person, P], bool]) -> Callable[Concatenate[Person, P], bool]:
+    """Make a function an action. Its name is what goes in the packet."""
+    name = rule.__name__
+    if name in RULES:
+        raise ValueError(f"there is already an action called {name}")
+
+    really: Callable[..., bool] = rule
+
+    def able(who: Person, /, *args: Any) -> bool:
+        """Whoever lies where they fell can only wait."""
+        return (not who.life.down or name in LYING) and really(who, *args)
+
+    RULES[name] = able
+
+    @wraps(rule)
+    def act(who: Person, /, *args: P.args, **kwargs: P.kwargs) -> bool:
+        if kwargs:
+            raise TypeError(f"{name}: give arguments in order, that is how they are sent")
+        if not all(isinstance(a, int) for a in args):
+            raise TypeError(f"{name}: whole numbers only, or the two sides could round differently")
+        happened = able(who, *args)
+        if happened and who.link is not None:
+            who.link.note((name, tuple(int(a) for a in args if isinstance(a, int))))
+        return happened
+
+    return act
+
+
+def seal(after: int, calls: tuple[Call, ...], who: Person) -> int:
+    """What was tried, and what came of it, in one number. It takes in the seal before it,
+    so agreeing on this one is agreeing on everything since the player arrived."""
+    story = (after, calls, who.state(), [astuple(hole) for hole in who.made], who.blows, who.casts, who.rites, who.deeds)
+    return int.from_bytes(blake2b(repr(story).encode(), digest_size=8).digest())
+
+
+@dataclass(frozen=True, slots=True)
+class Packet:
+    who: int
+    after: int  # the seal this one follows
+    seen: int  # how much of the news the player had when it began
+    calls: tuple[Call, ...]
+    seal: int
+
+
+@dataclass(frozen=True, slots=True)
+class Verdict:
+    """The server's answer to one packet."""
+
+    true: bool
+    seal: int  # the last one that holds
+    state: State  # where the player stands by it
+
+
+@dataclass(frozen=True, slots=True)
+class News:
+    """Something that happened to a player's world and that they did not do themselves.
+    Numbered for each player, so their packets can say how much of it they had heard."""
+
+    number: int
+    what: Removal | Coming | Burst | Keen | Deed
+
+
+@dataclass(frozen=True, slots=True)
+class Sight:
+    """The creatures near a player, as they are at one beat of the server's clock."""
+
+    beat: int
+    creatures: tuple[Glimpse, ...]
+    flames: tuple[tuple[int, int, int, int, int, int], ...] = ()  # who threw it, where it is, how strong, what kind
+    pools: tuple[PoolSeen, ...] = ()
+    people: "tuple[Passer, ...]" = ()
+    fires: tuple[tuple[int, int, int, int], ...] = ()  # what is burning near, and how tall
+
+
+@dataclass(frozen=True, slots=True)
+class Passer:
+    """Another player, as they are at one beat."""
+
+    number: int
+    x: int
+    y: int
+    z: int
+    heading: int  # clockwise from the grain's north, a full turn is 65536
+    pitch: int
+    held: int
+    doing: int  # a bit each for: shield up, sitting, gliding, in the air, countering, in a boat, on an engine
+    health: int  # of 256
+    tier: int = 2  # how good what they hold is
+    shield: int = -1  # and their shield, or none
+    worn: tuple[int, ...] = ()  # armour
+    host: int = 0  # whose ride they are in, if it is somebody else's
+    seat: int = 0
+    way: int = 0  # which way their ride points, as `heading`
+    beasts: tuple[int, ...] = ()  # the guardians that watch over them while they sleep, 1 + kind * 4 + rank
+
+
+@dataclass(frozen=True, slots=True)
+class Intro:
+    """Who somebody is and what they look like. Told once, and again when it changes."""
+
+    number: int
+    name: str
+    title: str
+    icon: str
+    species: int
+    colours: tuple[int, ...]
+    worn: tuple[int, ...]
+    asleep: bool = False  # they are not playing, and lie where they were
+
+
+@dataclass(frozen=True, slots=True)
+class Gone:
+    number: int
+
+
+@dataclass(frozen=True, slots=True)
+class Said:
+    """Words from someone, or from the server itself."""
+
+    number: int
+    name: str
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class Facing:
+    """Which way a player looks, for the others to see. Nothing depends on it, so nobody seals it."""
+
+    heading: int
+    pitch: int
+
+
+@dataclass(frozen=True, slots=True)
+class Say:
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class Style:
+    """What a player calls themselves, and the colours they wear. No rule ever reads it."""
+
+    title: str
+    icon: str
+    colours: tuple[int, ...] = ()
+
+
+GUARDS, SITS, GLIDES, FLOATS, COUNTERS_NOW, SAILS, DRIVES, HANGS, WINGS, SLEEPS = (1 << i for i in range(10))
+SEEN_FAR: Final = 400 * STEPS_PER_M  # how far off other players are seen
+HAVEN: Final = 100 * STEPS_PER_M
+MAGMA_BURNS: Final = 12 * POINT  # a second
+PVP_WINDUP, PVP_LEAP = 26, 10  # ticks between a swing and its landing, and how many of those are too late to step aside
+CHAT_MOST: Final = 200
+ICONS: Final = ("sword", "wand", "beads", "bow", "daggers", "staff", "greatsword", "shield", "hammer", "leaf", "flame", "drop", "moon", "sun", "skull", "star")
+
+type Message = Verdict | News | Sight | Intro | Gone | Said | Wet | Mist | Clock
+type Aside = Facing | Say | Style  # what a player says that is no action
+
+
+@dataclass(frozen=True, slots=True)
+class Clock:
+    """How old the world was when this server's count of beats began, and what weather was ordered. See heavens.py and weather.py."""
+
+    since: int
+    omen: Omen | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Welcome:
+    """What a player is told on arrival."""
+
+    number: int
+    seal: int  # the one their first packet follows
+    body: Body
+    life: Life
+    holes: tuple[Removal, ...]  # everything dug before they came
+    admin: bool
+    pvp: bool
+    mark: int
+    works: tuple[Work, ...]
+    taken: tuple[tuple[int, int, int], ...]  # what grew once and is not there now
+    clock: Clock = Clock(0)
+    commons: tuple[tuple[int, int], ...] = ()  # places that are everyone's: see Ground.shared
+
+
+class Post(Protocol):
+    """Carries packets to the server and messages back, in order. A network goes here."""
+
+    def send(self, packet: Packet) -> None:
+        ...
+
+    def tell(self, what: Aside) -> None:
+        ...
+
+    def collect(self) -> list[Message]:
+        """What has arrived. Must not block."""
+        ...
+
+
+class Link:
+    """A player's end. Calls go in by themselves; `listen` once a frame does the rest."""
+
+    def __init__(self, number: int, who: Person, post: Post, last: int, clock: Clock = Clock(0)) -> None:
+        self.number = number
+        self.confirmed = 0  # packets
+        self.refused = 0
+        self._who = who
+        self._post = post
+        self._last = last  # the seal the next packet follows
+        self._seen = self._seen_first = 0
+        self.beat = 0  # the latest sight
+        self.clock = clock
+        self.flames: tuple[tuple[int, int, int, int, int, int], ...] = ()  # in the air, thrown by anyone
+        self.pools: tuple[PoolSeen, ...] = ()
+        self.fires: tuple[tuple[int, int, int, int], ...] = ()
+        self.wet: dict[int, Wet] = {}  # what stands in every basin we know of
+        self.mist: dict[int, Mist] = {}  # and what hangs over them
+        self.poured: set[int] = set()  # and which of them changed
+        self.keen: list[Keen] = []  # critical hits, likewise
+        self.bursts: list[Burst] = []  # for the screen to show, and then clear
+        self.battered: list[Work] = []  # what somebody else is breaking, for the ear
+        self.known: dict[int, Intro] = {}  # other players
+        self.said: list[Said] = []  # for the screen, too
+        self._calls: list[Call] = []
+        self._waiting: list[Callable[[], None]] = []
+        # Sent and not yet answered: the seal, the holes it covers, who waits on it.
+        self._sent: deque[tuple[int, list[Removal], list[Callable[[], None]], list[Deed]]] = deque()
+        who.link = self
+
+    @property
+    def age(self) -> int:
+        """Of the world, in beats: what time it is, and what the weather does, follow from it."""
+        return self.clock.since + self.beat
+
+    def note(self, call: Call) -> None:
+        if not self._calls:
+            self._seen_first = self._seen
+        self._calls.append(call)
+        if len(self._calls) >= BUNDLE:
+            self.send()
+
+    def tell(self, what: Aside) -> None:
+        self._post.tell(what)
+
+    def when_true(self, then: Callable[[], None]) -> None:
+        """Run this once everything done so far is confirmed. If it is refused, never."""
+        if self._calls:
+            self._waiting.append(then)
+        elif self._sent:
+            self._sent[-1][2].append(then)
+        else:
+            then()
+
+    def send(self) -> None:
+        """Seal what is waiting and send it."""
+        if not self._calls:
+            return
+        calls = tuple(self._calls)
+        sealed = seal(self._last, calls, self._who)
+        self._sent.append((sealed, list(self._who.made), self._waiting, list(self._who.deeds)))
+        self._post.send(Packet(self.number, self._last, self._seen_first, calls, sealed))
+        self._last, self._waiting = sealed, []
+        self._calls.clear()
+        self._who.made.clear()
+        self._who.deeds.clear()
+        self._who.blows.clear()
+        self._who.casts.clear()
+        self._who.rites.clear()
+
+    def _settled(self, news: Deed) -> None:
+        """The server has spoken about something we may have changed too. If ours is refused, that is not to be undone any more."""
+        for deeds in (*(deeds for *_, deeds in self._sent), self._who.deeds):
+            deeds[:] = [deed for deed in deeds if not (
+                deed.number == news.number if isinstance(deed, Mark) and isinstance(news, Mark) else deed == news)]
+
+    def listen(self) -> bool:
+        """Take in what the server said. False if the player was put back."""
+        held = True
+        for message in self._post.collect():
+            if isinstance(message, Sight):
+                self._who.see(message.beat, message.creatures, message.people)
+                self.beat, self.flames, self.pools, self.fires = message.beat, message.flames, message.pools, message.fires
+            elif isinstance(message, News):
+                match message.what:
+                    case Removal():
+                        self._who.ground.field.remove(message.what)
+                    case Mark() | Taken():
+                        self._who.ground.apply(message.what)
+                        self._settled(message.what)
+                        if isinstance(message.what, Mark) and message.what.was and message.what.now and message.what.now.hurt > message.what.was.hurt:
+                            self.battered.append(message.what.now)
+                    case Keen():
+                        self.keen.append(message.what)
+                    case Burst():
+                        self.bursts.append(message.what)
+                    case _:
+                        self._who.warn(message.number, message.what)
+                self._seen = message.number
+            elif isinstance(message, Wet):
+                self.wet[message.number] = message
+                self.poured.add(message.number)
+            elif isinstance(message, Mist):
+                self.mist[message.number] = message
+            elif isinstance(message, Clock):
+                self.clock = message
+            elif isinstance(message, Intro):
+                self.known[message.number] = message
+            elif isinstance(message, Gone):
+                self.known.pop(message.number, None)
+            elif isinstance(message, Said):
+                self.said.append(message)
+            elif message.true:
+                sealed, _, waiting, _ = self._sent.popleft()
+                if sealed != message.seal:
+                    raise RuntimeError("the server answered a packet that was not next")
+                self.confirmed += 1
+                self._who.forget(message.state[_TICK])
+                for then in waiting:
+                    then()
+            else:
+                # What came after it stood on it, so that goes too.
+                undone = [hole for _, holes, _, _ in self._sent for hole in holes] + self._who.made
+                self._who.restore(message.state, undone, [deed for *_, deeds in self._sent for deed in deeds] + self._who.deeds)
+                self._sent.clear()
+                self._calls.clear()
+                self._waiting = []
+                self._last = message.seal
+                self.refused += 1
+                held = False
+        return held
+
+
+@dataclass(slots=True)
+class Guest:
+    """A player, and what the server remembers about trusting them."""
+
+    name: str
+    person: Person
+    last: int  # the last seal that holds
+    time: float  # ticks they may still use
+    heard: float
+    noted: float  # when their place was last written down
+    post: list[Message] = field(default_factory=list[Message])
+    told: list[News] = field(default_factory=list[News])
+    refused: int = 0
+    wet: dict[int, int] = field(default_factory=dict[int, int])  # what they know of each basin
+    mist: dict[int, int] = field(default_factory=dict[int, int])  # and of each cloud
+    air: Reading = Reading(0, 72, 100, ())  # what they last heard about it
+    aired: int = -99  # and the beat they did
+    scalded: int = -99  # the beat magma last had them
+    blown: int = -99  # and a blast
+    dozing: tuple[int, ...] = ()  # who sleeps near them
+    fates: list[int] = field(default_factory=list[int])  # where each legend waits, of a million. Nobody is told
+    dealt: tuple[float, int] = (0.0, 0)  # when the last round was, by our clock and by theirs
+    facing: Facing = Facing(0, 0)
+    style: Style = Style("", "")
+    spoke: float = -9.0
+    flags: list[str] = field(default_factory=list[str])  # things no honest player can send
+
+    def hear(self, what: Removal | Coming | Burst | Keen | Deed) -> None:
+        self.told.append(News(len(self.told) + 1, what))
+        self.post.append(self.told[-1])
+
+
+class Server:
+    """The world as it really is. Everything a player does is only a claim until it is here."""
+
+    def __init__(self, ground: Ground, clock: Callable[[], float] = time.perf_counter,
+                 store: Store | None = None, wild: Wild | None = None, dev: bool = False,
+                 admins: Sequence[str] = (), survival: bool = False, pvp: bool = True,
+                 stepper: Stepper = step) -> None:
+        """With `dev`, everyone who joins is an admin: see admin.py. Otherwise only those named are."""
+        self.wild, self._dev, self._admins = wild, dev, {name.lower() for name in admins}
+        self._survival, self.pvp = survival, pvp
+        self.fluids = Fluids(ground, stepper)
+        self.fluids.spares = self._spared
+        self.damp = Damp(ground, self.fluids)
+        self.charges = charges.Charges(ground)
+        self._flashes: deque[tuple[int, Flash]] = deque()  # to be shown at a beat
+        self._codes = store.codes() if store else {}  # what each lock wants to hear. Nobody is told
+        self._tries: dict[tuple[str, int], tuple[int, float]] = {}  # and who has been guessing
+        self.arrived = 0  # everyone who ever came in since we began
+        self.beat = 0
+        self._quiet_since = 0
+        self.since = int(store.fact("age", "0")) if store else 0  # how old the world was then
+        self.omen: Omen | None = None
+        self.dice = Random()  # what it rolls is nobody's to know
+        self._began = clock()
+        self.guests: dict[int, Guest] = {}
+        self.asleep = sleepers.Sleepers()  # everyone else who ever was here
+        self._ground = ground
+        self._clock = clock
+        self._store = store
+        old = store.holes() if store else []
+        ground.field.load(old)
+        self.news = old  # every hole there is
+        for work in store.works() if store else ():
+            ground.works.put(work.number, work)
+        self._taken = store.taken() if store else {}  # and when that was
+        ground.taken |= set(self._taken)
+        self._grown = clock()
+        self._ghosts: dict[int, float] = {}  # and when each ghost step goes
+        self._moved: set[int] = set()  # wagons and bodies whose place is not written down yet
+        self._undated: set[int] = {number for number, work in ground.works.all.items() if work.kind == wards.PILE and not work.fell}
+        self._swept = clock()
+        self._changes = 0
+        self.haven: tuple[tuple[int, int], ...] = ()  # round these places nobody can be hurt by another player
+        if wild and store:
+            wild.pools = {pool.cell: pool for pool in store.pools()}
+            wild.elites = {one.number: one for one in store.elites()}
+            turn, *quiet = store.fact("quiet", "0").split()
+            wild.quiet, self._quiet_since = set(map(int, quiet)), int(turn)
+        if store:
+            self._put_to_bed(store)
+
+    def _put_to_bed(self, store: Store) -> None:
+        """Everyone the save knows has a body in the world, where they left it."""
+        rows = store.everyone()
+        for name, body, life, _ in rows:
+            if 0 < store.gone_since(name) < time.time() - sleepers.FADES:
+                continue  # they are still known, but no longer to be seen: see `_fade`
+            self.arrived += 1
+            person = Person(body, self._ground, life=life, pvp=self.pvp, mark=mark(name), number=self.arrived, asleep=True)
+            title, icon, colours = store.style(name)
+            if not store.gone_since(name):  # from before that was written down
+                store.was_here(name)
+            self.asleep.all[self.arrived] = sleepers.Sleeper(name, person, title, icon, colours, since=store.gone_since(name) or time.time())
+        hosts = {name: host for name, _, _, host in rows}
+        for each in self.asleep.all.values():
+            life, host = each.person.life, hosts[each.name]
+            if life.riding == rides.ABOARD:  # they sat in somebody's ride, who has another number today
+                life.host = self.asleep.of(host) if host else 0
+        for name in store.broken:
+            print(f"[lore] the profile of {name} does not fit its seal: somebody has changed it outside the game")
+
+    def join(self, name: str, body: Body, species: int = 0) -> Welcome:
+        """Let a player in: where and who they last were, or here and new."""
+        number = self.asleep.of(name)
+        was = self.asleep.all.pop(number, None)
+        if was is not None:
+            body, life = was.person.body, Life(**{each: getattr(was.person.life, each) for each in KEPT})
+        else:
+            body, found = (self._store.find(name) if self._store else None) or (body, None)
+            life = found or born(species, (body.x, body.y, body.z), self._survival)
+            if life.riding == rides.ABOARD:  # numbers of another day
+                life.riding = life.host = life.seat = 0
+            self.arrived += 1
+            number = self.arrived
+        life.survival = int(self._survival)
+        if life.riding == rides.ABOARD and self._person(life.host) is None:
+            life.riding = life.host = life.seat = 0
+        settle(life)
+        if not self.since:  # the first who ever comes to a world finds it morning
+            self._turn_to(until(self.beat, body.x, body.y, MORNING) + 1)
+        admin = self._dev or name.lower() in self._admins
+        person = Person(Body(*astuple(body)), self._ground, life=Life(*astuple(life)), admin=admin, pvp=self.pvp, mark=mark(name), number=number)
+        first, now = seal(number, (), person), self._clock()
+        self.guests[number] = Guest(name, person, first, BANK, now, now)
+        self.guests[number].fates = self._store.fates(name) if self._store else [randbelow(TOP) for _ in range(6)]
+        self.guests[number].style = Style(*self._store.style(name)) if self._store else Style("", "")
+        for other in (*self.guests, *self.asleep.all):
+            if other != number:
+                self.guests[number].post.append(self._intro(other))
+        if was is not None and was.tale:
+            self.guests[number].post += [Said(0, "", line) for line in ("While you slept:", *was.tale[-6:])]
+        self._everyone(self._intro(number), but=number)
+        return Welcome(number, first, Body(*astuple(body)), life, tuple(self.news), admin, self.pvp, mark(name), tuple(self._ground.works.all.values()), tuple(self._ground.taken), Clock(self.since, self.omen), self._ground.commons)
+
+    @property
+    def age(self) -> int:
+        """Of the world, in beats."""
+        return self.since + self.beat
+
+    def _turn_to(self, since: int, omen: Omen | None = None) -> None:
+        self.since, self.omen, self.fluids.since = since, omen, since
+        self._everyone(Clock(since, omen))
+
+    def is_admin(self, name: str) -> bool:
+        return name.lower() in self._admins
+
+    def make_admin(self, name: str) -> bool:
+        """Somebody who is here may give orders, from the next time they come: both sides have to know it from the first step."""
+        guest = next((guest for guest in self.guests.values() if guest.name.lower() == name.lower()), None)
+        if guest is None:
+            return False
+        self._admins |= {name.lower()}
+        guest.post.append(Said(0, "", "You are an admin here now. Leave and come back, and / gives orders"))
+        return True
+
+    def is_here(self, name: str) -> bool:
+        return any(guest.name.lower() == name.lower() for guest in self.guests.values())
+
+    def leave(self, number: int) -> None:
+        """A player goes. Where they stand is written down."""
+        guest = self.guests.pop(number, None)
+        if guest is None:
+            return
+        self._note(guest.name, guest.person)
+        for each in self.guests.values():
+            each.dozing = ()
+        person, life = guest.person, guest.person.life
+        life.sitting = life.guarding = life.wings = life.gliding = life.dragging = 0
+        life.cocked = -1
+        if life.sheet:
+            runes.let_go(life)
+        person.link, person.asleep = None, True
+        self.asleep.all[number] = sleepers.Sleeper(guest.name, person, guest.style.title, guest.style.icon, guest.style.colours, guest.facing.heading, since=time.time())
+        if self._store:
+            self._store.was_here(guest.name)
+        self._everyone(self._intro(number))
+
+    def _person(self, number: int) -> Person | None:
+        """Whoever has this number, awake or asleep."""
+        guest, asleep = self.guests.get(number), self.asleep.all.get(number)
+        return guest.person if guest else asleep.person if asleep else None
+
+    def _note(self, name: str, person: Person) -> None:
+        """Write down where somebody is, and who."""
+        if self._store:
+            life = person.life
+            host = self.guests.get(life.host) or self.asleep.all.get(life.host) if life.riding == rides.ABOARD else None
+            self._store.leave(name, person.body, life, host.name if host else "")
+
+    def _everyone(self, what: Message, but: int = 0) -> None:
+        for number, guest in self.guests.items():
+            if number != but:
+                guest.post.append(what)
+
+    def _intro(self, number: int) -> Intro:
+        guest = self.guests.get(number)
+        if guest is None:
+            each = self.asleep.all[number]
+            return Intro(number, each.name, each.title, each.icon, each.person.life.species, each.colours, each.person.life.worn, True)
+        return Intro(number, guest.name, guest.style.title, guest.style.icon, guest.person.life.species, guest.style.colours, guest.person.life.worn)
+
+    def say(self, text: str) -> None:
+        """Words from the server itself."""
+        self._everyone(Said(0, "", text[:CHAT_MOST]))
+
+    def aside(self, number: int, what: Aside) -> None:
+        """Something a player says that is no action. None of it is believed, only passed on."""
+        guest = self.guests.get(number)
+        if guest is None:
+            return
+        match what:
+            case Facing():
+                if type(what.heading) is int and type(what.pitch) is int:
+                    guest.facing = Facing(what.heading % 65536, max(-16384, min(what.pitch, 16384)))
+            case Say():
+                now = self._clock()
+                text = _plain(what.text, CHAT_MOST)
+                if text and now - guest.spoke > 0.4:
+                    guest.spoke = now
+                    self._everyone(Said(number, guest.name, text))
+            case Style():
+                colours = what.colours if isinstance(what.colours, tuple) else ()
+                if len(colours) <= 8 and all(type(c) is int and 0 <= c < 1 << 24 for c in colours):
+                    guest.style = Style(_plain(what.title, 24), what.icon if what.icon in ICONS else "", colours)
+                    if self._store:
+                        self._store.dress(guest.name, guest.style.title, guest.style.icon, colours)
+                    self._everyone(self._intro(number), but=number)
+
+    def _crowd(self, number: int) -> tuple[Passer, ...]:
+        """The other players near this one."""
+        mine = self.guests[number].person.body
+        seen: list[Passer] = []
+        for other, guest in self.guests.items():
+            person, body = guest.person, guest.person.body
+            if other == number or max(map(abs, apart(mine.x, mine.y, body.x, body.y))) > SEEN_FAR:
+                continue
+            life = person.life
+            doing = (GUARDS * life.guarding | SITS * bool(life.sitting) | GLIDES * (bool(life.wings) or person.tick < life.gliding) | FLOATS * (not body.grounded)
+                     | COUNTERS_NOW * (person.tick - life.raised < 20) | SAILS * (life.riding == 1) | DRIVES * (life.riding == 2) | HANGS * (life.riding == 3)
+                     | WINGS * life.wings)
+            seen.append(Passer(other, body.x, body.y, body.z, guest.facing.heading, guest.facing.pitch, life.held, doing,
+                               max(life.vigour, 0) * 256 // max(life.most_vigour, 1), *in_arms(life), life.worn, life.host if life.riding == 4 else 0,
+                               life.seat, round(math.atan2(life.way_x, life.way_y) / math.tau * 65536) % 65536))
+        for other in self.guests[number].dozing:
+            each = self.asleep.all.get(other)
+            if each is None or max(map(abs, apart(mine.x, mine.y, each.person.body.x, each.person.body.y))) > SEEN_FAR:
+                continue
+            life, body = each.person.life, each.person.body
+            doing = SLEEPS | SAILS * (life.riding == 1) | DRIVES * (life.riding == 2) | HANGS * (life.riding == 3)
+            seen.append(Passer(other, body.x, body.y, body.z, each.heading, 0, 9, doing, max(life.vigour, 0) * 256 // max(life.most_vigour, 1), 0, -1, life.worn,
+                               life.host if life.riding == 4 else 0, life.seat, round(math.atan2(life.way_x, life.way_y) / math.tau * 65536) % 65536,
+                               tuple(1 + beast.kind * 4 + beast.rank for beast in guardians_of(life))))
+        return tuple(seen)
+
+    def _run_sleepers(self) -> None:
+        """Those who are not here fly on, if they had somewhere to go, and are there to be seen."""
+        asleep = self.asleep
+        if not asleep.all:
+            return
+        everyone = {number: each.person for number, each in asleep.all.items()} | {number: guest.person for number, guest in self.guests.items()}
+        asleep.fly(self.beat, ((guest.person.body.x, guest.person.body.y) for guest in self.guests.values()), BEAT, everyone)
+        for number, guest in self.guests.items():
+            if (self.beat + number) % 16 == 0:
+                guest.dozing = tuple(asleep.near(guest.person.body.x, guest.person.body.y, SEEN_FAR + 300 * STEPS_PER_M))
+        if self.wild:
+            self._guard_beds(self.wild)
+        if self.beat % (60 * 16) == 0:
+            for each in asleep.all.values():
+                if each.person.life.course == orbs.GOING or each.person.life.riding == rides.ABOARD:
+                    self._note(each.name, each.person)
+
+    def _guard_beds(self, wild: Wild) -> None:
+        """What hunts comes to those who sleep, and their guardians are up. Near somebody awake it is all there to be seen. Elsewhere it is asked now and then: see sleepers.py."""
+        for hit in wild.mauled:
+            if hit.number in self.asleep.all:
+                self._hit_asleep(hit.number, hit.damage, 0, hit.energy, KINDS[wild.creatures[hit.creature].kind].name if hit.creature in wild.creatures else "")
+        wild.mauled.clear()
+        for number, person in wild.abed.items():
+            if (self.beat + number) % 32 == 0 and (fangs := mods.mighty(person.life, guardians.fangs(person.life))):
+                near = [c for c in wild.creatures.values() if herds.hostile(c) and max(map(abs, (*apart(person.body.x, person.body.y, c.x, c.y), c.z - person.body.z))) < sleepers.WATCHES]
+                if near:
+                    wild.hurt(min(near, key=lambda c: max(map(abs, apart(person.body.x, person.body.y, c.x, c.y)))).number, fangs)
+        for number, each in list(self.asleep.all.items()):
+            if (self.beat + number) % (10 * 16) == 0:
+                guardians.mend(each.person.life, sleepers.HEALS)
+            if number in wild.abed:
+                continue
+            kind = sleepers.visitor(wild, each, self.beat, number, self.dice)
+            if not kind:
+                continue
+            strikes, harm_, beaten = sleepers.fight(wild, each, kind, self.dice)
+            falls, name = each.person.life.falls, KINDS[kind].name
+            for _ in range(strikes):
+                if each.person.life.falls == falls:
+                    self._hit_asleep(number, harm_, 0, KINDS[kind].energy, name)
+            if each.person.life.falls == falls:
+                each.tale.append(f"{things.an(name)} came in the night, and your guardians made an end of it" if beaten else f"{things.an(name)} found you, and lost interest")
+
+    def _fade(self) -> None:
+        """Nobody lies about for ever. Whoever has been away for two weeks is written down and no longer there, until they are back."""
+        for number, each in list(self.asleep.all.items()):
+            if time.time() - each.since > sleepers.FADES:
+                self._note(each.name, each.person)
+                del self.asleep.all[number]
+                self._everyone(Gone(number))
+
+    def _hit_asleep(self, number: int, damage: int, by: int, energy: int, what: str = "") -> None:
+        """Somebody hurts whoever sleeps, or something does. They cannot meet it. What becomes of them they find out when they wake."""
+        each = self.asleep.all[number]
+        person, life = each.person, each.person.life
+        if self._in_haven(person.body.x, person.body.y):
+            return
+        falls, cargo, at = life.falls, life.hitched, Body(*astuple(person.body))
+        beasts = {beast.axis: beast.name for beast in guardians_of(life)}
+        struck(person, damage, energy)
+        still = {beast.axis for beast in guardians_of(life)}
+        each.tale += [f"Your {beast} fell for you" for axis, beast in beasts.items() if axis not in still]
+        if life.falls > falls:
+            work = self._ground.works.all.get(cargo)
+            if work is not None and work.aboard:  # what they had aboard stays where they fell
+                life.hitched = 0
+                person.do(Mark(cargo, replace(work, x=at.x, y=at.y, z=self._ground.top(at.x, at.y), aboard=False), work))
+            life.down = 0
+            attacker = self.guests.get(by)
+            whom = f" by {attacker.name}" if attacker else f" by {things.an(what).lower()}" if what else ""
+            each.tale.append(f"You were knocked out in your sleep{whom}. What you had lies where you slept")
+            self._everyone(Said(0, "", f"{each.name} was knocked out in their sleep{whom}"))
+        self._pass_on(by if by in self.guests else 0, [])
+        self._pass_on(0, list(person.deeds))
+        person.deeds.clear()
+        person.made.clear()
+        person.felt.clear()
+        person.blows.clear()
+        person.rites.clear()
+        self._note(each.name, person)
+
+    def close(self) -> None:
+        """Write down where everyone stands, and shut the book."""
+        if self._store:
+            self._settle_down()
+            if self.wild:
+                for pool in self.wild.pools.values():
+                    self.wild.rest(pool)
+                self._store.keep(list(self.wild.pools.values()))
+            for guest in self.guests.values():
+                self._note(guest.name, guest.person)
+            for each in self.asleep.all.values():
+                if each.person.life.riding:
+                    self._note(each.name, each.person)
+            self._store.settle("age", str(self.age))
+            self._store.close()
+
+    def confirm(self, packet: Packet) -> bool:
+        """Did this happen? If so it now has. If not, nothing has changed."""
+        guest = self.guests.get(packet.who)
+        # A packet that follows a refused one was sent before the player could know. It
+        # never stood on anything, so there is nothing to answer.
+        if guest is None or packet.after != guest.last:
+            return False
+        person = guest.person
+        before, started, falls = person.state(), person.tick, person.life.falls
+        now = self._clock()
+        # One part in a hundred extra, or two honest clocks would drift apart.
+        guest.time = min(guest.time + (now - guest.heard) * TICKS * 1.01, BANK)
+        guest.heard = now
+
+        wrong = self._wrong(guest, packet, started)
+        if wrong is None:
+            guest.last = packet.seal
+            guest.time -= person.tick - started
+            self._tell(packet.who, person.made)
+            self._pass_on(packet.who, person.deeds)
+            if self._store:
+                if person.made:
+                    self._store.dig(guest.name, person.made)
+                if now - guest.noted > NOTED:
+                    self._note(guest.name, person)
+                    self._store.settle("age", str(self.age))
+                    guest.noted = now
+            person.made.clear()
+            person.deeds.clear()
+            if person.life.falls > falls and len(self.guests) > 1:
+                self._everyone(Said(0, "", f"{guest.name} was knocked out"))
+            for blow in person.blows:
+                worse = self._ruin(person)
+                damage, fire, cold, shock = (part * worse // 100 for part in (blow.damage, blow.fire, blow.cold, blow.shock))
+                if blow.creature < 0:
+                    self._fight(packet.who, -blow.creature, damage, (person.body.x, person.body.y, person.body.z))
+                elif self.wild:
+                    self.wild.hurt(blow.creature, damage, packet.who, bool(blow.sword), (blow.east, blow.north), parts=(fire, cold, shock), keen=worse > 100)
+                    self.wild.mark(blow.creature, damage, fire > 0, cold > 0, shock > 0)
+            if self.wild:
+                for cast in person.casts:
+                    worse = self._ruin(person)
+                    self.wild.launch(cast._replace(hurt=cast.hurt * worse // 100), packet.who, worse > 100)
+            for rite in person.rites:
+                self._carry_out(packet.who, rite)
+            person.blows.clear()
+            person.casts.clear()
+            person.rites.clear()
+            person.forget(person.tick)
+        else:
+            # The ground may have changed under them and the news not reached them yet.
+            # That is nobody's fault. Without it, their machine must have known better.
+            if not self._upset(packet, person.body):
+                guest.flags.append(wrong)
+            person.restore(before, person.made, list(person.deeds))
+            guest.refused += 1
+        person.felt.clear()  # a server feels nothing
+        person.lit.clear()
+        guest.post.append(Verdict(wrong is None, guest.last, person.state()))
+        return wrong is None
+
+    def _ruin(self, person: Person) -> int:
+        """Percent of its usual harm that a blow of theirs does: 100, or more if it is a critical one. Nobody can know before it is struck."""
+        found = mods.critical(person.life)
+        return found.harm if self.dice.randrange(100_000) < found.chance else 100
+
+    def _carry_out(self, by: int, rite: Rite) -> None:
+        mine = self.guests[by]
+        body = mine.person.body
+        if rite.what == "lure":
+            rank = LEGEND if legend(mine.person, rite.kind, mine.fates[rite.kind]) else answer(
+                mine.person, rite.kind, rite.amount, self.dice)
+            if rank is not None:
+                oath = Oath(mine.person.tick + WARNING, rite.kind, rank)
+                mine.person.warn(len(mine.told) + 1, oath)
+                mine.hear(oath)
+            return
+        if rite.what == "deal":
+            self._deal(mine)
+            return
+        if rite.what == "pour":
+            x, y, z = rite.at
+            if not (rite.kind == MAGMA and self._in_haven(x, y)):
+                self.fluids.pour(x, y, z, rite.kind, rite.amount, mine.person.mark, by)
+            return
+        if rite.what == "hurl":
+            east, north, up = rite.row
+            self.charges.throw(rite.kind, by, rite.at, (east, north, up))
+            return
+        if rite.what == "scoop":
+            x, y, z = rite.at
+            lava = any(self._ground.molten(x + dx, y + dy) for dx, dy in ((0, 0), (STEPS_PER_M, 0), (-STEPS_PER_M, 0), (0, STEPS_PER_M), (0, -STEPS_PER_M)))
+            gift = Gift(mine.person.tick + WARNING, rite.kind, int(lava and abs(z - self._ground.water(x, y)) < 2 * STEPS_PER_M or self.fluids.scoop(*rite.at)))
+            mine.person.warn(len(mine.told) + 1, gift)
+            mine.hear(gift)
+            return
+        if rite.what == "balm":
+            self.fluids.release(*rite.at, BALM, rite.amount, rite.kind)
+            return
+        if rite.what == "hour":
+            later, omen = until(self.age, body.x, body.y, rite.kind / 256), self.omen
+            self._turn_to(self.since + later, omen and replace(omen, begins=omen.begins + later, ends=omen.ends + later))
+            return
+        if rite.what == "omen":
+            self._turn_to(self.since, Omen(rite.kind, body.x, body.y, 6000 * STEPS_PER_M, self.age, self.age + 16 * rite.amount) if rite.amount else None)
+            return
+        if rite.what in ("forge", "inlay"):
+            was = rite.at[0]
+            if rite.what == "forge":
+                now = gems.forged(was, rite.amount, self.dice, rite.kind)
+            else:
+                piece = things.like(mine.person.life, was)
+                now = gems.inlaid(piece, rite.amount, self.dice) if piece and gems.free(piece) else was
+            if things.unworn(now) != things.unworn(was):
+                turned = Turned(mine.person.tick + WARNING, was, now)
+                mine.person.warn(len(mine.told) + 1, turned)
+                mine.hear(turned)
+            return
+        if rite.what == "infuse":
+            was = things.like(mine.person.life, rite.at[0])
+            if was:
+                self._hand(mine, Turned(mine.person.tick + WARNING, rite.at[0], things.unworn(mods.infused(was, rite.row, rite.amount, self.dice))))
+            return
+        if rite.what == "sheet":
+            self._hand(mine, Sheet(mine.person.tick + WARNING, randbits(62) | 1))
+            return
+        if rite.what == "rune":
+            self._hand(mine, Gift(mine.person.tick + WARNING, runes.made(rite.size, rite.kind, rite.amount, rite.at[0], self.dice), 1))
+            return
+        if rite.what in ("lock", "unlock"):
+            self._at_a_lock(mine, rite)
+            return
+        if rite.what == "ignite":
+            self.damp.light(*rite.at, by, rite.amount)
+            return
+        if rite.what == "elite":
+            if self.wild:
+                fiends.order_elite(self.wild, body, rite.kind, rite.amount, bool(rite.size))
+            return
+        if rite.what in ("spawn", "pool", "clear"):
+            if self.wild:
+                self.wild.ordered(body, rite.what, rite.amount, rite.kind, rite.size)
+            return
+        if rite.what != "touch":
+            if self.wild:
+                self.wild.at_a_pool(body, rite.what, rite.amount, by)
+            return
+        kind = mine.person.life.leaning - 1
+        if self._store and kind >= 0 and low(mine.person.life, kind) >= TOP:
+            self._store.review(mine.name, kind, mine.person.life)
+        for number, guest in self.guests.items():  # everyone sitting near is drawn in
+            other = guest.person
+            if number != by and other.life.sitting and max(
+                    map(abs, (*apart(body.x, body.y, other.body.x, other.body.y), body.z - other.body.z))) < NEAR * STEPS_PER_M:
+                harmony = Harmony(other.tick + WARNING, rite.amount)
+                other.warn(len(guest.told) + 1, harmony)
+                guest.hear(harmony)
+
+    def _hand(self, guest: Guest, coming: Coming) -> None:
+        """Tell somebody of something that is on its way to them."""
+        guest.person.warn(len(guest.told) + 1, coming)
+        guest.hear(coming)
+
+    def _in_haven(self, x: int, y: int) -> bool:
+        return any(max(map(abs, apart(*each, x, y))) < HAVEN for each in self.haven)
+
+    def _spared(self, x: int, y: int, owner: int, by: int) -> bool:
+        """Nothing burns near home, and where players leave each other in peace, nobody's work but one's own."""
+        return self._in_haven(x, y) or (not self.pvp and owner not in (0, by))
+
+    def _run_fluids(self) -> None:
+        """Let everything wet move a beat, do what it does to whoever stands in it, and tell those near."""
+        fluids = self.fluids
+        if not (fluids.basins or fluids.gone or fluids.clouds or fluids.cleared):
+            return
+        fluids.run(self.beat)
+        for work in fluids.made:
+            if work.number not in self._ground.works.all:
+                made = Mark(work.number, work, None)
+                self._ground.apply(made)
+                self._pass_on(0, [made])
+        fluids.made.clear()
+        for deed in fluids.burnt:
+            if isinstance(deed, Taken) or self._ground.works.all.get(deed.number) == deed.was:
+                self._ground.apply(deed)
+                self._pass_on(0, [deed])
+        fluids.burnt.clear()
+        if self.wild and self.beat % 4 == 0:
+            for creature in list(self.wild.creatures.values()):
+                kind, _, by = fluids.at(creature.x, creature.y, creature.z)
+                if kind == WATER:
+                    creature.burning = 0
+                elif kind == MAGMA:
+                    self.wild.hurt(creature.number, MAGMA_BURNS // 2, by, fire=True)
+        for number, guest in self.guests.items():
+            body = guest.person.body
+            kind, _, by = fluids.at(body.x, body.y, body.z)
+            if kind == MAGMA and self.beat - guest.scalded >= 8:
+                guest.scalded = self.beat
+                burn = Threat(-(by or number), guest.person.tick + PVP_WINDUP, body.x, body.y, body.z, MAGMA_BURNS, 0, PVP_LEAP, PVP_WINDUP, STEPS_PER_M,
+                              energy=HEAT)
+                guest.person.warn(len(guest.told) + 1, burn)
+                guest.hear(burn)
+            for basin in fluids.basins.values():
+                if guest.wet.get(basin.number) != basin.version and self.beat % 2 == 0:
+                    x, y, _ = basin.spot(32, 32, 0)
+                    if max(map(abs, apart(body.x, body.y, x, y))) < SEEN_FAR:
+                        guest.wet[basin.number] = basin.version
+                        guest.post.append(basin.sent())
+            for gone in fluids.gone:
+                if guest.wet.pop(gone, None):
+                    guest.post.append(Wet(gone, 0, 0, 0, b""))
+        fluids.gone.clear()
+        self._run_clouds()
+
+    def _run_charges(self, bursts: list[Burst]) -> None:
+        """Whatever somebody threw, and what lava does to those in it."""
+        if self.wild:
+            for x, y, z, kin in self.wild.fumes:
+                self.fluids.release(x, y, z, DAMP if kin == 3 else STEAM, 60_000 if kin == 3 else 30_000, 9 if kin == 3 else 0 if kin == 4 else 120)
+            self.wild.fumes.clear()
+        for each in self.charges.step():
+            home_ground = self._in_haven(each.x, each.y)
+            what = charges.CHARGES[each.thing]
+            bursts.append(Burst(each.x, each.y, each.z, 5 * STEPS_PER_M, 256, each.by, {COLD: 41, SHOCK: 43}.get(what.kind, 1), joules=0 if what.kind == COLD else what.joules // 100))
+            if self.wild:
+                self.wild.noises.append((each.x, each.y))
+            if home_ground:
+                continue  # a bang, and no more
+            self.damp.blasts.append(charges.burst(each))
+            made = charges.hole(self._ground, each)
+            if made is not None:
+                self.damp.holes.append(made)
+            charges.after(self.fluids, each)
+            if what.melts:
+                self._melt(each, what.melts)
+        if self.beat % 8 == 0:
+            for number, guest in self.guests.items():
+                body = guest.person.body
+                if self._ground.molten(body.x, body.y) and body.z < self._ground.water(body.x, body.y) + STEPS_PER_M // 4:
+                    burn = Threat(-number, guest.person.tick + PVP_WINDUP, body.x, body.y, body.z, MAGMA_BURNS, 0, PVP_LEAP, PVP_WINDUP, 3 * STEPS_PER_M, energy=HEAT)
+                    self._hand(guest, burn)
+
+    def _melt(self, each: "charges.Thrown", much: int) -> None:
+        """Thermite goes through whatever it lies against, metal first."""
+        near = [work for work in self._ground.works.near(each.x, each.y, 3 * STEPS_PER_M) if work.stands and abs(work.z - each.z) < 4 * STEPS_PER_M and work.piece.boxes]
+        if near:
+            work = min(near, key=lambda work: (not work.piece.metal, sum(map(abs, apart(each.x, each.y, work.x, work.y)))))
+            self._dent(work, much if work.piece.metal else much // 2, each.by)
+        self.fluids.pour(each.x, each.y, each.z + STEPS_PER_M // 4, MAGMA, 2 * FULL, 0, each.by)
+
+    def _dent(self, work: Work, much: int, by: int) -> None:
+        """Harm to something somebody built. What gives way is gone, and what was kept in it lies there."""
+        if self._spared(work.x, work.y, work.owner, self.guests[by].person.mark if by in self.guests else 0) or work.piece.wild and work.kind not in PASSING or work.aboard:
+            return
+        hurt = work.hurt + much
+        if hurt < work.piece.hale * 10:
+            self._become(work, replace(work, hurt=hurt))
+            return
+        self._become(work, None)
+        if work.bag:
+            spilled = wards.heap(work.bag, work.x, work.y, work.z, self.beat, 0)
+            self._ground.apply(spilled)
+            self._pass_on(0, [spilled])
+
+    def _run_damp(self, bursts: list[Burst]) -> None:
+        """Gas in the mines, and the fire that finds it."""
+        damp, ground = self.damp, self._ground
+        if self.beat % 8 == 0:
+            damp.look((body.x, body.y, body.z) for body in (guest.person.body for guest in self.guests.values()) if body.z < ground.height(body.x, body.y) - 2 * STEPS_PER_M)
+        gases = [cloud for cloud in self.fluids.clouds.values() if GASES[cloud.gas].burns]
+        if gases or damp.blasts:
+            if (now := ground.changes + len(self.news)) != self._changes:
+                self._changes = now
+                damp.changed()
+        if gases:
+            for burst in bursts:
+                if burst.joules:
+                    damp.light(burst.x, burst.y, burst.z, burst.by, burst.joules)
+            for by, x, y, z in self.wild.alight() if self.wild else ():
+                damp.light(x, y, z, by)
+        if gases and self.beat % 8 == 0:
+            for x, y, z, _ in self.fluids.fires:
+                damp.light(x, y, z, 0, 10 * SPARK)
+            for cloud in gases:
+                x, y, z = cloud.x + 16 * STEPS_PER_M, cloud.y + 16 * STEPS_PER_M, cloud.z + 11 * STEPS_PER_M
+                glows = [work for work in ground.works.near(x, y, 24 * STEPS_PER_M) if work.stands and work.piece.glow]
+                if any(damp.light(work.x, work.y, work.z + STEPS_PER_M // 2, 0) for work in glows):
+                    break
+                if self.fluids.shines(x, y, z) and damp.light(x, y, z, 0, 10 * SPARK):
+                    break
+        while self._flashes and self._flashes[0][0] <= self.beat:
+            at = self._flashes.popleft()[1]
+            force = min(harm(at.kind, at.joules // MEETS) // POINT, 400)
+            bursts.append(Burst(at.x, at.y, at.z, STEPS_PER_M * 3 // 2 + min(force, 120) * STEPS_PER_M // 50, 40 + min(force, 215), 0, {COLD: 41, SHOCK: 43}.get(at.kind, 1)))
+            if self.wild:
+                self.wild.noises.append((at.x, at.y))
+        if not damp.blasts:
+            return
+        damp.step(self._scorch)
+        self._flashes.extend((self.beat + 6, flash) for flash in damp.flashes)  # just as it can be felt
+        for vein in damp.blown:
+            gone = Taken(*vein.name)
+            if vein.name not in ground.taken:
+                ground.apply(gone)
+                self._pass_on(0, [gone])
+        damp.blown.clear()
+        for hole in damp.holes:
+            ground.field.remove(hole)
+        for by, met in damp.struck:
+            for number, much in met.items():
+                found = ground.works.all.get(number)
+                if found is not None and much // charges.DENTS:
+                    self._dent(found, much // charges.DENTS, by)
+        damp.struck.clear()
+        self._tell(0, damp.holes)
+        if self._store and damp.holes:
+            self._store.dig("the world", damp.holes)
+        damp.holes.clear()
+
+    def _scorch(self, by: int, kind: int, joules: dict[tuple[int, int, int], int]) -> None:
+        """The front of a blast is in these cells: tell whoever stands there how much of it goes into them."""
+        def felt(x: int, y: int, z: int, tall: int) -> int:
+            return harm(kind, max(joules.get((x // STEPS_PER_M, y // STEPS_PER_M, z // STEPS_PER_M + up), 0) for up in range(tall)))
+        for number, guest in self.guests.items():
+            body = guest.person.body
+            hurt = felt(body.x, body.y, body.z, 2)
+            if hurt >= POINT and self.beat - guest.blown > 24:
+                guest.blown = self.beat
+                blow = Threat(-(by or number), guest.person.tick + PVP_WINDUP, body.x, body.y, body.z, hurt, 0, PVP_LEAP, PVP_WINDUP, 8 * STEPS_PER_M, energy=kind,
+                              stuns=80 if kind == SHOCK else 0)
+                guest.person.warn(len(guest.told) + 1, blow)
+                guest.hear(blow)
+        for number in dict.fromkeys(n for guest in self.guests.values() for n in guest.dozing) if self.pvp else ():
+            person = self._person(number)
+            if person is not None and number in self.asleep.all and (hurt := felt(person.body.x, person.body.y, person.body.z, 2)) >= POINT:
+                self._hit_asleep(number, hurt, by, kind)
+        if self.wild:
+            for creature in list(self.wild.creatures.values()):
+                hurt = felt(creature.x, creature.y, creature.z, 1)
+                if hurt:
+                    self.wild.hurt(creature.number, hurt, by, fire=kind == BLAST, energy=kind)
+                    self.wild.mark(creature.number, hurt, False, kind == COLD, kind == SHOCK)
+
+    def _run_clouds(self) -> None:
+        """Tell those near what hangs in the air."""
+        clouds = self.fluids.clouds
+        for guest in self.guests.values():
+            body = guest.person.body
+            for cloud in clouds.values():
+                if self.beat % 4 == 0 and guest.mist.get(cloud.number) != cloud.version and max(map(abs, apart(
+                        body.x, body.y, cloud.x, cloud.y))) < SEEN_FAR:
+                    guest.mist[cloud.number] = cloud.version
+                    guest.post.append(cloud.sent())
+            for gone in self.fluids.cleared:
+                if guest.mist.pop(gone, None):
+                    guest.post.append(Mist(gone, 0, 0, 0, 0, b""))
+        self.fluids.cleared.clear()
+
+    def _read_air(self) -> None:
+        """Tell everyone what the air is like where they are, when it has changed enough to feel. See needs.py."""
+        for number, guest in self.guests.items():
+            if (self.beat + number) % 4 or self.beat - guest.aired < 6:
+                continue
+            now = Reading(guest.person.tick + WARNING * 3 // 4, *needs.read(self._ground, self.fluids, guest.person, self.age, self.omen))
+            if needs.differs(guest.air, now):
+                guest.air, guest.aired = now, self.beat
+                guest.person.warn(len(guest.told) + 1, now)
+                guest.hear(now)
+
+    def _fight(self, by: int, at: int, damage: int, where: tuple[int, int, int], energy: int = FORCE) -> None:
+        """One player's blow on its way to another. It is told ahead like any other, so it can be met, blocked or stepped out of."""
+        attacker, victim = self.guests.get(by), self.guests.get(at)
+        if self.pvp and at in self.asleep.all and damage > 0:
+            self._hit_asleep(at, damage, by, energy)
+            return
+        if not self.pvp or attacker is None or victim is None or by == at or damage <= 0:
+            return
+        body = victim.person.body
+        if self._in_haven(body.x, body.y):
+            return
+        threat = Threat(-by, victim.person.tick + PVP_WINDUP, *where, damage, attacker.person.life.level("defending"), PVP_LEAP, PVP_WINDUP,
+                        3 * STEPS_PER_M // 2, energy=energy)
+        victim.person.warn(len(victim.told) + 1, threat)
+        victim.hear(threat)
+
+    def _at_a_lock(self, guest: Guest, rite: Rite) -> None:
+        """Set a lock, or hear someone try one. Five wrong rows, and it is deaf to them for a while."""
+        number, code = rite.amount, rite.kind
+        if rite.what == "lock":
+            self._codes[number] = code
+            if self._store:
+                self._store.remember(number, code)
+            return
+        now = self._clock()
+        wrong, since = self._tries.get((guest.name, number), (0, 0.0))
+        if now - since > 300:
+            wrong = 0
+        right = wrong < 5 and self._codes.get(number) == code
+        self._tries[guest.name, number] = (0 if right else wrong + 1), now
+        said = Key(guest.person.tick + WARNING, number, right)
+        guest.person.warn(len(guest.told) + 1, said)
+        guest.hear(said)
+
+    def _pass_on(self, by: int, deeds: Sequence[Deed]) -> None:
+        """Tell the others what somebody changed, and write it down."""
+        for deed in deeds:
+            for number, guest in self.guests.items():
+                if number != by:
+                    guest.hear(deed)
+            match deed:
+                case Taken():
+                    name = deed.x, deed.y, deed.place
+                    if deed.back:
+                        self._taken.pop(name, None)
+                    else:
+                        self._taken[name] = time.time()
+                    if self._store:
+                        self._store.take(name, None if deed.back else self._taken[name])
+                case Mark():
+                    if deed.now and deed.was and deed.now.moves and deed.now == replace(deed.was, x=deed.now.x, y=deed.now.y, z=deed.now.z, turn=deed.now.turn):
+                        self._moved.add(deed.number)  # it only went somewhere, and does so ten times a second: see `_settle_down`
+                    elif self._store:
+                        self._store.build(deed.number, deed.now)
+                    if deed.now is None:
+                        self._codes.pop(deed.number, None)
+                        self._ghosts.pop(deed.number, None)
+                    elif deed.now.kind in PASSING:
+                        most = mods.unique(self.guests[by].person.life, "ghost slab") if by in self.guests else 0
+                        self._ghosts[deed.number] = self._clock() + (STANDS if deed.now.kind == GHOST else self.dice.uniform(LEAST_SLAB, max(most, LEAST_SLAB)))
+                    elif deed.now.kind == wards.PILE and not deed.now.fell:
+                        self._undated.add(deed.number)
+
+    def _regrow(self) -> None:
+        """What was taken long enough ago is there again, unless somebody built or stands there."""
+        now = time.time()
+        for name in [name for name, when in self._taken.items() if now - when > GROWN][:200]:
+            plant = self._ground.plant(*name)
+            if plant and (self._ground.works.near(plant.x, plant.y, 2 * STEPS_PER_M) or any(
+                    max(map(abs, apart(guest.person.body.x, guest.person.body.y, plant.x, plant.y))) < 12 * STEPS_PER_M
+                    for guest in self.guests.values())):
+                continue
+            back = Taken(*name, back=True)
+            self._ground.apply(back)
+            self._pass_on(0, [back])
+
+    def _tidy(self) -> None:
+        """Let go of whatever has lain about for long enough."""
+        for work in list(self._ground.works.all.values()):
+            if work.kind == wards.PILE and work.fell:
+                left = wards.decayed(work, self.age)
+                if left != work:
+                    self._become(work, left)
+            elif work.kind in PASSING and work.number not in self._ghosts:  # from before we were last shut
+                self._become(work, None)
+
+    def _date(self) -> None:
+        """Take ghost steps and slabs away in time, and write on bodies when they fell: whoever fell knows only their own clock."""
+        now, works = self._clock(), self._ground.works.all
+        for number in [number for number, until_ in self._ghosts.items() if until_ < now]:
+            work = works.get(number)
+            self._ghosts.pop(number)
+            if work is not None:
+                self._become(work, None)
+        for number in self._undated:
+            work = works.get(number)
+            if work is not None and not work.fell:
+                self._become(work, replace(work, fell=max(self.age, 1)))
+        self._undated.clear()
+
+    def _settle_down(self) -> None:
+        """Write down where wagons and bodies have got to."""
+        for number in self._moved if self._store else ():
+            work = self._ground.works.all.get(number)
+            if work is not None and self._store:
+                self._store.build(number, work)
+        self._moved.clear()
+
+    def _become(self, was: Work, now: Work | None) -> None:
+        """The world itself changes a piece."""
+        made = Mark(was.number, now, was)
+        self._ground.apply(made)
+        self._pass_on(0, [made])
+
+    def _deal(self, guest: Guest) -> None:
+        """Another round of spirits, as fast as the last one showed it can be. It is our seed, so nobody knows
+        a ring before its round, and our clock, so nobody gains by letting their own run slow."""
+        now, tick = self._clock(), guest.person.tick
+        real, theirs = (now - guest.dealt[0]) * TICKS, tick - guest.dealt[1]
+        slow = min(real / max(theirs, 1), 4.0) if guest.person.life.rings else 1.0
+        guest.dealt = now, tick
+        deal = Deal(tick + WARNING, randbits(62), next_rate(guest.person.life), round(256 * slow) if slow > 1.15 else 256)
+        guest.person.warn(len(guest.told) + 1, deal)
+        guest.hear(deal)
+
+    def _wrong(self, guest: Guest, packet: Packet, started: int) -> str | None:
+        """Live through the packet. Nothing if all of it is so, else what is not."""
+        if not 0 < len(packet.calls) <= MOST:
+            return "a packet of the wrong size"
+        for name, args in packet.calls:
+            rule = RULES.get(name)
+            if rule is None:
+                return f"no such action: {name}"
+            if not all(type(a) is int and abs(a) < 1 << 256 for a in args):
+                return f"{name}: makes no sense"
+            try:
+                happened = rule(guest.person, *args)
+            except (TypeError, ValueError, ArithmeticError):  # nonsense must not stop a server
+                return f"{name}: makes no sense"
+            if not happened:
+                return f"{name}: not possible"
+            if guest.person.tick - started > guest.time:
+                return "faster than time"
+        if seal(guest.last, packet.calls, guest.person) != packet.seal:
+            return "a different outcome"
+        return None
+
+    def _upset(self, packet: Packet, body: Body) -> bool:
+        """Did something happen to them, or to the ground near them, that they had not heard of?"""
+        return any(isinstance(news.what, (Threat, Lesson, Calm, Harmony, Oath, Deal, Key, Gift, Turned, Reading, Sheet, Mark, Taken)) or isinstance(news.what, Removal)
+                   and max(map(abs, apart(body.x, body.y, news.what.x, news.what.y))) < NEARBY + news.what.radius
+                   for news in self.guests[packet.who].told[max(packet.seen, 0):])
+
+    def live(self) -> None:
+        """Let the creatures live up to now. Call often; it keeps its own time."""
+        if self._clock() - self._grown > 20:
+            self._grown = self._clock()
+            self._regrow()
+            self._tidy()
+            self._fade()
+        if self._clock() - self._swept > 1:
+            self._swept = self._clock()
+            self._date()
+            self._settle_down()
+        if not self.wild:
+            return
+        due = int((self._clock() - self._began) * TICKS) // BEAT
+        for self.beat in range(max(self.beat, due - 16) + 1, due + 1):  # after a long stop, skip ahead
+            people = {number: guest.person for number, guest in self.guests.items()}
+            self.wild.age, self.wild.haven = self.age, self.haven
+            self.wild.dozing = [Seen(number, body.x, body.y, body.z) for number in dict.fromkeys(n for guest in self.guests.values() for n in guest.dozing)
+                                if (person := self._person(number)) is not None for body in (person.body,)] if self.pvp else []
+            self.wild.abed = {number: bed.person for number in dict.fromkeys(n for guest in self.guests.values() for n in guest.dozing) if (bed := self.asleep.all.get(number)) is not None
+                              and not (bed.person.life.safe or bed.person.life.riding or bed.person.life.down or self._in_haven(bed.person.body.x, bed.person.body.y))}
+            for number, coming in self.wild.step(self.beat, people):
+                guest = self.guests[number]
+                guest.person.warn(len(guest.told) + 1, coming)
+                guest.hear(coming)
+            self._run_fluids()
+            self._run_sleepers()
+            self._read_air()
+            for by, at, hurt, where, kind in self.wild.stung:
+                self._fight(by, at, hurt, where, kind)
+            self.wild.stung.clear()
+            self._settle_scores(self.wild)
+            self._change_the_world(self.wild)
+            bursts = self.wild.burst_now()
+            self._run_charges(bursts)
+            self._run_damp(bursts)
+            told: list[Burst | Keen] = [*bursts, *self.wild.keen]
+            for each in told:
+                for guest in self.guests.values():
+                    body = guest.person.body
+                    if max(map(abs, apart(body.x, body.y, each.x, each.y))) < 3 * NEARBY:
+                        guest.hear(each)
+            self.wild.keen.clear()
+            for number, guest in self.guests.items():
+                seen, crowd = self.wild.near(guest.person.body), self._crowd(number)
+                guest.person.see(self.beat, seen, crowd)
+                guest.post.append(Sight(self.beat, seen, (*self.wild.flames_near(guest.person.body), *self.charges.seen()),
+                                        self.wild.pools_near(guest.person.body), crowd,
+                                        tuple(each for each in self.fluids.fires
+                                              if max(map(abs, apart(guest.person.body.x, guest.person.body.y, each[0], each[1]))) < SEEN_FAR)))
+
+    def _settle_scores(self, wild: Wild) -> None:
+        """What those with a name did, and what they left behind when somebody was better."""
+        for number, one in wild.slain:
+            if number in self.guests:
+                self._everyone(Said(0, "", f"{name_of(KINDS[one.kind].name, one.named)} has felled {self.guests[number].name}, and is level {one.level} now"))
+        for number in wild.freed:  # whoever beat its guardian has the body to themselves
+            body = self._ground.works.all.get(number)
+            if body is not None and body.ward:
+                self._become(body, replace(body, ward=0))
+        wild.freed.clear()
+        for prize in wild.left:
+            one, names = prize.elite, [self.guests[by].name for by in sorted(prize.by) if by in self.guests]
+            made = wards.heap(prize_of(one.level, one.rank, self.dice, one.kin), prize.x, prize.y, prize.z, self.beat, 0, 0 if KINDS[one.kind].stuns else 100 + one.kind, one.size)
+            self._ground.apply(made)
+            self._pass_on(0, [made])
+            if one.number in wild.quiet and one.rank == ELITE:
+                continue  # there is one on every patch of ice, so that is news only to whoever did it
+            self._everyone(Said(0, "", f"{name_of(KINDS[one.kind].name, one.named)}, level {one.level}, fell to {' and '.join(names) or 'nobody in particular'}"))
+        if (turn := wild.age // fiends.MOVES_IN) != self._quiet_since:  # others live there now
+            wild.quiet.clear()
+            self._quiet_since, wild.hushed = turn, True
+        if self._store and wild.hushed:
+            self._store.settle("quiet", " ".join(map(str, (turn, *sorted(wild.quiet)))))
+        wild.hushed = False
+        if self._store and wild.marked:
+            self._store.write_elites(wild.marked, wild.elites)
+        wild.slain.clear()
+        wild.left.clear()
+        wild.marked.clear()
+
+    def _change_the_world(self, wild: Wild) -> None:
+        """Dig what the world digs for itself, and write down what became of its pools."""
+        holes = wild.dug_now()
+        for hole in holes:
+            self._ground.field.remove(hole)
+        self._tell(0, holes)
+        if self._store:
+            if holes:
+                self._store.dig("the world", holes)
+            if wild.changed:
+                self._store.keep([wild.pools[cell] for cell in wild.changed])
+        wild.changed.clear()
+
+    def _tell(self, by: int, holes: list[Removal]) -> None:
+        for hole in holes:
+            self.fluids.dug(hole.x, hole.y, hole.radius)
+        for hole in holes:
+            self.news.append(hole)
+            for number, guest in self.guests.items():
+                if number != by:
+                    guest.hear(hole)
+
+
+def _plain(text: object, most: int) -> str:
+    """Words with nothing hidden in them."""
+    return "".join(letter for letter in text if letter.isprintable()).strip()[:most] if isinstance(text, str) else ""
+
+
+from . import charges, needs, orbs, rides, sleepers, wagons  # their rules need `confirm`, which is up there
+
+
+class LocalPost:
+    """A server in the same process, as far away as you like. `lag` is seconds each way."""
+
+    def __init__(self, server: Server, number: int, lag: float = 0.0,
+                 clock: Callable[[], float] = time.perf_counter) -> None:
+        self._server, self._number, self._lag, self._clock = server, number, lag, clock
+        self._out: deque[tuple[float, Packet]] = deque()
+        self._back: deque[tuple[float, Message]] = deque()
+
+    def send(self, packet: Packet) -> None:
+        self._out.append((self._clock() + self._lag, packet))
+
+    def tell(self, what: Aside) -> None:
+        self._server.aside(self._number, what)
+
+    def collect(self) -> list[Message]:
+        now = self._clock()
+        while self._out and self._out[0][0] <= now:
+            self._server.confirm(self._out.popleft()[1])
+        self._server.live()
+        post = self._server.guests[self._number].post
+        self._back.extend((now + self._lag, message) for message in post)
+        post.clear()
+        due: list[Message] = []
+        while self._back and self._back[0][0] <= now:
+            due.append(self._back.popleft()[1])
+        return due
+
+
+def arrive(welcome: Welcome, ground: Ground) -> Person:
+    """Someone in a world, from what they were told when they came."""
+    ground.field.load(welcome.holes)
+    for work in welcome.works:
+        ground.works.put(work.number, work)
+    ground.taken |= set(welcome.taken)
+    ground.commons = tuple(welcome.commons)
+    return Person(welcome.body, ground, life=welcome.life, admin=welcome.admin, pvp=welcome.pvp, mark=welcome.mark, number=welcome.number)
+
+
+def enter(server: Server, body: Body, ground: Ground, lag: float = 0.0,
+          clock: Callable[[], float] = time.perf_counter, name: str = "player",
+          species: int = 0) -> tuple[Person, Link]:
+    """Join a server in this process. What the person does from here on is confirmed.
+
+    `body` is where to stand for someone the server has never met.
+    """
+    welcome = server.join(name, body, species)
+    person = arrive(welcome, ground)
+    post = LocalPost(server, welcome.number, lag, clock)
+    return person, Link(welcome.number, person, post, welcome.seal, welcome.clock)

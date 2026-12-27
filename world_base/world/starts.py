@@ -1,0 +1,134 @@
+"""Where players may begin: one place on each face of the planet, all of them grassland, and what lies round them.
+
+The nearer to a start, the milder the land. How mild is told as levels: come with one of these, and what
+lives there is a fair match. Whatever hunts there is as strong as that (elites.py), and nobody is kept out.
+"""
+
+import json
+from dataclasses import astuple, dataclass
+from pathlib import Path
+from typing import Final
+
+import numpy as np
+
+from .biomes import Biome, by_humidity, find_home, gentle
+from .noise import ONE, lattice
+from .planet import FACES
+from .ring import FACE_QUADS, I64, QUAD_BITS, STEPS_PER_M
+from .surface import GENERATOR_VERSION
+from .terrain import ARID, DRY, FROZEN, MILD, POLE_SEA, SHELVES, WET, Land, from_the_pole, giants, grow
+
+M: Final = STEPS_PER_M
+SHIPPED: Final = Path(__file__).parents[2] / "world_assets" / "world_maps"
+
+# The lands, mildest first, and the levels to come with. The order is their number in `kinds`.
+LEVELS: Final[tuple[tuple[str, int, int], ...]] = (
+    ("Ocean", 1, 12), ("Beach", 1, 4), ("Grassland", 1, 6), ("Savanna", 3, 10), ("Forest", 6, 15), ("Swamp", 10, 20),
+    ("Desert", 12, 22), ("Jungle", 16, 30), ("Tundra", 20, 34), ("Ravine", 14, 26), ("Mountains", 24, 40), ("Giant", 45, 60),
+    ("Polar", 250, 1000))
+_OF: Final = {name: n for n, (name, _, _) in enumerate(LEVELS)}
+_NAMES: Final = ("Elderfield", "Harrowdown", "Mistleford", "Ravensgate", "Stonehollow", "Windmere", "Thornwick", "Ashenmoor",
+                 "Larkrise", "Oldbarrow", "Fallowmere", "Greywater", "Hollin Vale", "Kestrel Heath", "Brackenholt", "Sallowfen")
+RINGS_M: Final = (3_000, 15_000, 60_000)  # near, a day out, and far
+
+
+@dataclass(frozen=True, slots=True)
+class Start:
+    name: str
+    x: int  # steps
+    y: int
+    rings: tuple[int, ...]  # the level that nine tenths of the land asks for at most, out to each of RINGS_M
+
+
+def kinds(land: Land) -> I64:
+    """What each place is, as its number in LEVELS."""
+    lands = [_OF[each.value] for each in (Biome.DESERT, Biome.SAVANNA, Biome.GRASSLAND, Biome.FOREST, Biome.JUNGLE)]
+    out: I64 = np.array(lands, dtype=np.int64)[np.digitize(land.humidity, (ARID, DRY, MILD, WET))]
+    out = np.where((land.height >= 900 * M) & (land.humidity >= ARID), _OF["Tundra"], out)
+    out = np.where((land.height < 20 * M) & (land.humidity >= MILD), _OF["Swamp"], out)
+    out = np.where(land.mountain > ONE // 2, np.where(land.height > 7500 * M, _OF["Giant"], _OF["Mountains"]), out)
+    out = np.where(land.ravine > ONE // 2, _OF["Ravine"], out)
+    out = np.where(land.height < 4 * M, _OF["Beach"], out)
+    out = np.where(land.height < 0, _OF["Ocean"], out)
+    return np.where(land.cold >= FROZEN, _OF["Polar"], out)
+
+
+def round_about(seed: int, x: int, y: int, reach_m: int, across: int, wet: bool = False) -> Land:
+    """The land as a bird sees it: so many places each way, out to so far from the middle, given in steps."""
+    step = max(2 * reach_m // 4 // across, 1)
+    along = (np.arange(across, dtype=np.int64) - across // 2) * step
+    qx, qy = np.meshgrid((x >> QUAD_BITS) + along, (y >> QUAD_BITS) + along)
+    return grow(seed, qx, qy, step, wet=wet)
+
+
+def _rings(seed: int, x: int, y: int) -> tuple[int, ...]:
+    most = np.array([high for _, _, high in LEVELS], dtype=np.int64)
+    found: list[int] = []
+    for reach in RINGS_M:
+        level = np.sort(most[kinds(round_about(seed, x, y, reach, 60))].ravel())
+        found.append(int(level[len(level) * 9 // 10]))
+    return tuple(found)
+
+
+def _mild(x: int, y: int) -> bool:
+    """Well away from any pole, and on this side of its sea."""
+    far = from_the_pole(x, y)
+    return far is None or far > POLE_SEA[1] + SHELVES + 250_000  # a thousand km
+
+
+def _on(seed: int, face: int) -> tuple[int, int]:
+    """The best place to begin on a face: on grass, with a great mountain to be seen if the face has one."""
+    if face == 0:
+        return find_home(seed)
+    mx, my = 2 * FACE_QUADS * face + FACE_QUADS // 2, FACE_QUADS // 2
+    great = sorted((each for each in giants(seed, mx, my, 16_000_000) if _mild(each.x, each.y)), key=lambda each: (each.tall < 30_000, (each.x - mx) ** 2 + (each.y - my) ** 2, each.x))
+    for each in great[:40]:
+        spot = gentle(seed, each.x, each.y, each.wide, grass=True)
+        if spot:
+            return spot
+    for n in range(100):  # no mountain, then. Anywhere will do
+        way = lattice(seed, 95, np.array([face]), np.array([n]))[0]
+        spot = gentle(seed, mx + (int(way) & 0xFFFFFF) % 4_000_000 - 2_000_000, my + (int(way) >> 24 & 0xFFFFFF) % 4_000_000 - 2_000_000, 0, grass=True)
+        if spot:
+            return spot
+    raise RuntimeError(f"seed {seed} has no grass on face {face}")
+
+
+def find_starts(seed: int) -> tuple[Start, ...]:
+    """All six, the mildest first. The first is where whoever says nothing begins. Takes a while: see `starts`."""
+    order = np.argsort(lattice(seed, 96, np.arange(len(_NAMES)), np.zeros(len(_NAMES), dtype=np.int64)), kind="stable").tolist()
+    found: list[Start] = []
+    for face in range(FACES):
+        x, y = _on(seed, face)
+        found.append(Start(_NAMES[order[face]], x, y, _rings(seed, x, y)))
+    # Home stays first. It is where everyone has begun until now.
+    return (found[0], *sorted(found[1:], key=lambda each: (tuple(reversed(each.rings)), each.x)))
+
+
+def _file(seed: int, folder: Path) -> Path:
+    return folder / f"starts_{seed}_v{GENERATOR_VERSION}.json"
+
+
+def keep(seed: int, found: tuple[Start, ...], folder: Path) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    _file(seed, folder).write_text(json.dumps([astuple(each) for each in found], indent=1), encoding="utf-8")
+
+
+def starts(seed: int, folder: Path | None = None) -> tuple[Start, ...]:
+    """The same, looked up if they came with the game, or have been worked out on this machine before."""
+    for where in (SHIPPED, folder):
+        try:
+            rows = json.loads(_file(seed, where).read_text(encoding="utf-8")) if where else []
+            old = tuple(Start(str(name), int(x), int(y), tuple(map(int, rings))) for name, x, y, rings in rows)
+            if len(old) == FACES:
+                return old
+        except (OSError, ValueError, TypeError):
+            continue
+    found = find_starts(seed)
+    if folder:
+        keep(seed, found, folder)
+    return found
+
+
+assert {each.value for each in (Biome.DESERT, Biome.SAVANNA, Biome.GRASSLAND, Biome.FOREST, Biome.JUNGLE)} <= _OF.keys()
+assert by_humidity(ARID - 1) == Biome.DESERT and by_humidity(MILD - 1) == Biome.GRASSLAND

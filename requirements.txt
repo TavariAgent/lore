@@ -1,0 +1,6 @@
+numpy>=2.1
+moderngl==6.0.1b5  # the first one that runs in browsers, and needs no GIL. Still a beta, so exactly this one
+glfw>=2.7
+pillow>=11
+miniaudio>=1.61
+cryptography>=45  # for playing with others

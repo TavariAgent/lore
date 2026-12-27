@@ -1,0 +1,355 @@
+"""What people carry, what it is made of, and what it is made into.
+
+A thing is a number. Below 100 it is a material. From 100 on it is gear: a family, and how good the stuff is that
+it was made of. What sets one sword apart from the next, its magic, the gems in it and how worn it is, stands in the
+higher bits of the same number, see `Make`. A bag is a row of numbers, a thing and how many of it by turns, and part of a player's sealed state,
+so nobody can have what they did not come by.
+
+To add a material, a kind of gear or a recipe, add a row. The menus read these tables.
+"""
+
+from dataclasses import dataclass
+from functools import lru_cache
+from typing import Final, NamedTuple
+
+from .life import Life
+
+MOST: Final = 9999  # of one thing
+HOLDS: Final = 4  # magma in one crucible
+KINDS_MOST: Final = 100  # different things in one bag
+
+MATERIALS: Final = (
+    "nothing", "wood", "stick", "fibre", "stone", "flint", "herb", "mushroom", "berries", "hide", "bone", "jelly", "earth", "coal",
+    "copper ore", "tin ore", "iron ore", "mithril ore", "plank", "cord", "leather", "brick", "charcoal", "copper bar", "bronze bar",
+    "iron bar", "steel bar", "mithril bar", "arrow", "red draught", "green draught", "blue draught", "ember glass", "tide glass", "moss glass",
+    "volcanic rock", "glass", "crucible", "magma", "boat", "engine", "lamp", "spirit lamp", "ice", "raw meat", "roast meat", "stew", "flask", "water flask",
+    "canvas", "blimp", "diamond", "ruby", "sapphire", "emerald", "sulfur",
+    "ember crystal", "frost crystal", "bone crystal", "blood crystal", "wing crystal", "deep crystal", "slime crystal", "horn crystal",
+    "amber", "quartz",
+    "bottled sprite", "bottled sulfuric sprite", "bottled calcite sprite", "bottled thermite sprite", "blasting charge", "frost bomb", "thermite charge", "storm jar",
+    "spectral hide", "frost hide", "infernal hide", "greens")  # new ones go last: a bag in a save knows them by number
+(NOTHING, WOOD, STICK, FIBRE, STONE, FLINT, HERB, MUSHROOM, BERRIES, HIDE, BONE, JELLY, EARTH, COAL, COPPER_ORE, TIN_ORE, IRON_ORE,
+ MITHRIL_ORE, PLANK, CORD, LEATHER, BRICK, CHARCOAL, COPPER, BRONZE, IRON, STEEL, MITHRIL, ARROW, RED, GREEN, BLUE, EMBER_GLASS,
+ TIDE_GLASS, MOSS_GLASS, VOLCANIC, GLASS, CRUCIBLE, MOLTEN, BOAT, ENGINE, LAMP,
+ SPIRIT_LAMP, ICE, RAW_MEAT, ROAST_MEAT, STEW, FLASK, FULL_FLASK, CANVAS, BLIMP, DIAMOND, RUBY, SAPPHIRE, EMERALD, SULFUR,
+ EMBER_CRYSTAL, FROST_CRYSTAL, BONE_CRYSTAL, BLOOD_CRYSTAL, WING_CRYSTAL, DEEP_CRYSTAL, SLIME_CRYSTAL, HORN_CRYSTAL,
+ AMBER, QUARTZ,
+ STORM_FLUID, SULFUR_FLUID, CALCITE_FLUID, THERMITE_FLUID, BLASTING, FROST_BOMB, THERMITE, STORM_JAR,
+ SPECTRAL_HIDE, FROST_HIDE, INFERNAL_HIDE, GREENS) = range(len(MATERIALS))
+
+LININGS: Final = (SPECTRAL_HIDE, FROST_HIDE, INFERNAL_HIDE)  # what may be worked into a piece as it is made: see gems.forged
+
+GEAR: Final = 100
+TIERS: Final = ("wooden", "stone", "bronze", "iron", "steel", "mithril")  # and for armour the second is leather
+STUFF: Final = (PLANK, STONE, BRONZE, IRON, STEEL, MITHRIL)
+WORTH: Final = (60, 80, 100, 130, 165, 215)  # percent of what bronze does
+FAMILIES: Final = ("sword", "wand", "beads", "bow", "daggers", "ember staff", "tide staff", "moss staff", "greatsword", "fists",
+                   "axe", "pick", "shield", "helm", "coat", "leggings", "boots", "shovel", "blacksmith's hammer", "rune", "navigation orb")  # the last two make other gear better: see mods.py
+(SWORD, WAND, BEADS, BOW, DAGGERS, EMBER_STAFF, TIDE_STAFF, MOSS_STAFF, GREATSWORD, FISTS, AXE, PICK, SHIELD, HELM, COAT, LEGGINGS,
+ BOOTS, SHOVEL, HAMMER, RUNE, ORB) = range(len(FAMILIES))
+WEAPONS: Final = range(SWORD, FISTS)
+ARMOUR: Final = range(HELM, BOOTS + 1)
+GUARD: Final = {HELM: 3, COAT: 6, LEGGINGS: 4, BOOTS: 2}  # what a piece of bronze takes off, see `softened`
+
+
+TOOLS: Final = (AXE, PICK, SHOVEL)
+LASTS: Final = (80, 160, 320, 520, 850, 1300)  # uses before something of this stuff is worn out
+
+QUALITIES: Final = ("", "magical", "rare", "unique", "legendary", "mythic")
+MAGICAL, RARE, UNIQUE, LEGENDARY, MYTHIC = 1, 2, 3, 4, 5
+MOST_SLOTS: Final = 3
+_PLAIN: Final = 12  # bits of a thing's own number. Above them, by turns: quality 3, slots 2, three gems of 12, wear 14, modifiers of 14
+_GEMS_AT, _GEM_BITS, _WEAR_AT, _WEAR_BITS = _PLAIN + 5, 12, _PLAIN + 5 + 36, 14
+_MODS_AT, _MOD_BITS = _WEAR_AT + _WEAR_BITS, 14
+MOST_MODS: Final = 11
+_ALL: Final = _MODS_AT + _MOD_BITS * MOST_MODS
+
+
+class Set(NamedTuple):
+    """A gem in its slot: which, what it turned out to do there (see gems.py), and how strongly, of 15."""
+
+    gem: int  # its place among gems.GEMS, plus one
+    roll: int
+    power: int
+
+
+class Mod(NamedTuple):
+    """Something about a piece that makes it better: which, by its place among mods.MODS plus one, and how well it turned out, of 127."""
+
+    which: int
+    roll: int
+
+
+class Make(NamedTuple):
+    """All that sets one piece of gear apart."""
+
+    plain: int
+    quality: int = 0
+    slots: int = 0
+    gems: tuple[Set, ...] = ()
+    wear: int = 0
+    mods: tuple[Mod, ...] = ()  # by number, each only once
+
+    @property
+    def number(self) -> int:
+        out = self.plain | self.quality << _PLAIN | self.slots << _PLAIN + 3 | self.wear << _WEAR_AT
+        for i, (gem, roll, power) in enumerate(self.gems):
+            out |= (gem | roll << 4 | power << 8) << _GEMS_AT + i * _GEM_BITS
+        for i, (which, how) in enumerate(sorted(self.mods)):
+            out |= (which | how << 7) << _MODS_AT + i * _MOD_BITS
+        return out
+
+
+@lru_cache(maxsize=4096)
+def make_of(thing: int) -> Make:
+    gems = (thing >> _GEMS_AT + i * _GEM_BITS & 0xFFF for i in range(MOST_SLOTS))
+    return Make(plain(thing), thing >> _PLAIN & 7, thing >> _PLAIN + 3 & 3, tuple(Set(gem & 15, gem >> 4 & 15, gem >> 8) for gem in gems if gem),
+                thing >> _WEAR_AT & (1 << _WEAR_BITS) - 1,
+                tuple(Mod(mod & 127, mod >> 7) for i in range(MOST_MODS) if (mod := thing >> _MODS_AT + i * _MOD_BITS & (1 << _MOD_BITS) - 1)) if thing >> _MODS_AT else ())
+
+
+def plain(thing: int) -> int:
+    return thing & (1 << _PLAIN) - 1
+
+
+def unworn(thing: int) -> int:
+    """The same as when it was new: what tells whether two numbers mean one piece."""
+    return thing & ~((1 << _WEAR_BITS) - 1 << _WEAR_AT)
+
+
+def gear(family: int, tier: int) -> int:
+    return GEAR + family * 10 + tier
+
+
+def family_of(thing: int) -> int:
+    return (plain(thing) - GEAR) // 10 if thing >= GEAR else -1
+
+
+def tier_of(thing: int) -> int:
+    return (plain(thing) - GEAR) % 10
+
+
+def real(thing: int) -> bool:
+    if 0 < thing < len(MATERIALS):
+        return True
+    if not GEAR <= thing < 1 << _ALL or not GEAR <= plain(thing) or not (family_of(thing) < len(FAMILIES) and tier_of(thing) < len(TIERS)):
+        return False
+    from . import mods  # it reads what is in here
+    made = make_of(thing)
+    return family_of(thing) != FISTS and made.quality < len(QUALITIES) and len(made.gems) <= made.slots and made.number == thing and (
+        not made.mods and family_of(thing) != RUNE or mods.allowed(thing))
+
+
+@lru_cache(maxsize=4096)
+def lasts(thing: int) -> int:
+    """Uses in it when new. Every diamond doubles that."""
+    made = make_of(thing)
+    most = LASTS[tier_of(thing)] << sum(each.gem == 1 for each in made.gems)
+    if not made.mods:
+        return most
+    from . import mods
+    return min(most * mods.lengthened(made) // 100, (1 << _WEAR_BITS) - 1)
+
+
+def broken(thing: int) -> bool:
+    return thing >= GEAR and make_of(thing).wear >= lasts(thing)
+
+
+def called(thing: int) -> str:
+    if thing < GEAR:
+        return MATERIALS[thing].capitalize()
+    stuff = "" if family_of(thing) == ORB else "leather" if family_of(thing) in ARMOUR and tier_of(thing) == 1 else TIERS[tier_of(thing)]
+    from . import mods
+    made = make_of(thing)
+    word, last = mods.titled(made) if made.mods else (QUALITIES[made.quality], "")
+    return " ".join(f"{word} {stuff} {FAMILIES[family_of(thing)]}{last}".split()).capitalize()
+
+
+def an(word: str) -> str:
+    return f"{'an' if word[0] in 'aeiouAEIOU' else 'a'} {word}"
+
+
+type Bag = tuple[int, ...]
+
+
+def pairs(bag: Bag) -> list[tuple[int, int]]:
+    return list(zip(bag[::2], bag[1::2], strict=True))
+
+
+def count(bag: Bag, thing: int) -> int:
+    return next((many for each, many in pairs(bag) if each == thing), 0)
+
+
+def with_more(bag: Bag, thing: int, many: int) -> Bag | None:
+    """The bag with so many more of something, or fewer. Nothing if there are not that many, or no room."""
+    held = dict(pairs(bag))
+    held[thing] = held.get(thing, 0) + many
+    if held[thing] < 0 or held[thing] > MOST:
+        return None
+    if held[thing] == 0:
+        del held[thing]
+    if len(held) > KINDS_MOST:
+        return None
+    return tuple(part for each in sorted(held.items()) for part in each)
+
+
+def without(bag: Bag, cost: tuple[tuple[int, int], ...]) -> Bag | None:
+    """The bag after paying all of this, or nothing if it cannot."""
+    for thing, many in cost:
+        paid = with_more(bag, thing, -many)
+        if paid is None:
+            return None
+        bag = paid
+    return bag
+
+
+def receive(life: Life, thing: int, many: int) -> int:
+    """Put this in someone's bag, as much as there is room for."""
+    many = min(many, MOST - count(life.bag, thing))
+    fuller = with_more(life.bag, thing, many) if many > 0 else None
+    if fuller is None:
+        return 0
+    life.bag = fuller
+    if thing < GEAR:
+        life.found |= 1 << thing
+    return many
+
+
+def exchange(life: Life, was: int, now: int) -> bool:
+    """One of these becomes that, on their body too if they wear it."""
+    less = with_more(life.bag, was, -1)
+    more = with_more(less, now, 1) if less is not None else None
+    if more is None:
+        return False
+    life.bag = more
+    if was in life.worn:
+        life.worn = tuple(sorted(now if each == was else each for each in life.worn))
+    return True
+
+
+def like(life: Life, thing: int) -> int:
+    """The piece in their bag that this was, however worn it has become since, or 0."""
+    return next((each for each, _ in pairs(life.bag) if unworn(each) == unworn(thing)), 0)
+
+
+def chosen(life: Life, family: int) -> int:
+    """Which piece of a kind they use: the one they picked, else the best that is not worn out. 0 if there is none."""
+    fit = [thing for thing, _ in pairs(life.bag) if family_of(thing) == family and not broken(thing)]
+    picked = [thing for thing in fit if unworn(thing) in life.picked]
+    return max(picked or fit, key=lambda thing: (tier_of(thing), make_of(thing)[1:4], -make_of(thing).wear), default=0)
+
+
+def wear_down(life: Life, thing: int, by: int = 1) -> bool:
+    """Use a piece. Says whether that was the end of it."""
+    if not thing or broken(thing):
+        return False
+    made = make_of(thing)
+    now = made._replace(wear=min(made.wear + by, lasts(thing))).number
+    return exchange(life, thing, now) and broken(now)
+
+
+def best(life: Life, family: int) -> int:
+    """How good their best of this kind is, or -1 if they have none."""
+    thing = chosen(life, family)
+    return tier_of(thing) if thing else -1
+
+
+def worth(life: Life, family: int) -> int:
+    """Percent of what a bronze one does. In the tutorial nobody's is worse than bronze."""
+    tier = best(life, family)
+    return WORTH[tier if life.survival else max(tier, 2)] if tier >= 0 or not life.survival else 50
+
+
+def in_arms(life: Life) -> tuple[int, int]:
+    """How good what they hold looks, and their shield, or -1 where there is none."""
+    least = -1 if life.survival else 2  # what the tutorial lends is bronze
+    tier = max(best(life, life.held), least)
+    spare = life.held in (SWORD, WAND, BEADS, FISTS)
+    return max(tier, 0), max(best(life, SHIELD), least) if spare and life.held != FISTS or spare and life.survival else -1
+
+
+def softened(life: Life, damage: int) -> int:
+    """What is left of a blow once the armour has had its share. Twice the armour never halves it twice."""
+    guard = sum(GUARD[family_of(thing)] * WORTH[tier_of(thing)] // 100 for thing in life.worn if not broken(thing))
+    return damage * 40 // (40 + guard)
+
+
+@dataclass(frozen=True, slots=True)
+class Recipe:
+    makes: int
+    many: int
+    of: tuple[tuple[int, int], ...]
+    at: str  # "", or the station one has to stand beside
+    skill: str
+    level: int = 0
+
+
+def _gear() -> list[Recipe]:
+    """The same patterns in every stuff there is."""
+    rows: list[Recipe] = []
+    grip = ((STICK, 1), (CORD, 1))
+    for tier, stuff in enumerate(STUFF):
+        at = ("", "bench", "anvil", "anvil", "anvil", "anvil")[tier]
+        skill, level = "smithing" if tier > 1 else "crafting", (0, 0, 2, 8, 16, 28)[tier]
+        for family, much, more in (
+                (SWORD, 3, grip), (GREATSWORD, 6, grip), (DAGGERS, 3, grip), (AXE, 2, grip), (PICK, 3, grip), (SHOVEL, 2, ((STICK, 2), (CORD, 1))), (SHIELD, 5, ((LEATHER, 1),))):
+            rows.append(Recipe(gear(family, tier), 1, ((stuff, much), *more), at, skill, level))
+        if tier >= 2:
+            rows.append(Recipe(gear(HAMMER, tier), 1, ((stuff, 4), (STICK, 2), (LEATHER, 1)), "anvil", skill, level))
+        rows.append(Recipe(gear(BOW, tier), 1, (((PLANK, 2), (CORD, 2)) if tier == 0 else ((PLANK, 2), (CORD, 3), (stuff, 1))), at if tier < 2 else "bench",
+                           "fletching", level))
+        if tier >= 1:
+            hide = LEATHER if tier == 1 else stuff
+            for family, much in ((HELM, 3), (COAT, 6), (LEGGINGS, 5), (BOOTS, 2)):
+                rows.append(Recipe(gear(family, tier), 1, ((hide, much), (CORD, 1)) if tier == 1 else ((hide, much), (LEATHER, 1)), at, skill, level))
+        for family, glass in ((EMBER_STAFF, EMBER_GLASS), (TIDE_STAFF, TIDE_GLASS), (MOSS_STAFF, MOSS_GLASS)):
+            rows.append(Recipe(gear(family, tier), 1, ((STICK, 3), (glass, 1), (stuff, 1)), "bench", "crafting", level + 2))
+        rows.append(Recipe(gear(WAND, tier), 1, ((STICK, 1), (JELLY, 2), (stuff, 1)), "bench", "crafting", level))
+        rows.append(Recipe(gear(BEADS, tier), 1, ((CORD, 1), (BONE, 5), (stuff, 1)), "bench", "crafting", level))
+    return rows
+
+
+RECIPES: Final = (
+    Recipe(CORD, 1, ((FIBRE, 3),), "", "crafting"), Recipe(PLANK, 2, ((WOOD, 1),), "", "crafting"),
+    Recipe(STICK, 4, ((WOOD, 1),), "", "crafting"), Recipe(FLINT, 1, ((STONE, 2),), "", "crafting"),
+    Recipe(ARROW, 8, ((STICK, 2), (FLINT, 1), (FIBRE, 1)), "", "fletching"), Recipe(ARROW, 24, ((STICK, 3), (IRON, 1), (FIBRE, 2)), "bench", "fletching", 6),
+    Recipe(LEATHER, 1, ((HIDE, 1), (JELLY, 1)), "", "crafting"), Recipe(BRICK, 2, ((STONE, 3),), "bench", "crafting"),
+    Recipe(CHARCOAL, 2, ((WOOD, 3),), "furnace", "smithing"), Recipe(COPPER, 1, ((COPPER_ORE, 2), (CHARCOAL, 1)), "furnace", "smithing"),
+    Recipe(BRONZE, 3, ((COPPER_ORE, 4), (TIN_ORE, 2), (CHARCOAL, 2)), "furnace", "smithing", 1),
+    Recipe(IRON, 1, ((IRON_ORE, 2), (CHARCOAL, 2)), "furnace", "smithing", 5), Recipe(STEEL, 1, ((IRON, 2), (COAL, 3)), "furnace", "smithing", 14),
+    Recipe(MITHRIL, 1, ((MITHRIL_ORE, 3), (COAL, 4)), "furnace", "smithing", 25),
+    Recipe(EMBER_GLASS, 1, ((STONE, 4), (COAL, 4), (JELLY, 2)), "furnace", "crafting", 2),
+    Recipe(TIDE_GLASS, 1, ((STONE, 4), (JELLY, 6)), "furnace", "crafting", 2), Recipe(MOSS_GLASS, 1, ((STONE, 4), (HERB, 6), (JELLY, 2)), "furnace", "crafting", 2),
+    Recipe(CRUCIBLE, 1, ((BRICK, 4), (CHARCOAL, 1)), "furnace", "crafting"),
+    Recipe(GLASS, 2, ((MOLTEN, 1),), "furnace", "smithing"),  # no charcoal: it brings its own heat
+    Recipe(RED, 1, ((MUSHROOM, 5), (BERRIES, 5), (HERB, 3)), "bench", "crafting", 1), Recipe(GREEN, 1, ((BERRIES, 6), (HERB, 5)), "bench", "crafting", 1),
+    Recipe(BLUE, 1, ((HERB, 8), (JELLY, 4)), "bench", "crafting", 3), *_gear(),
+    Recipe(BOAT, 1, ((PLANK, 12), (CORD, 4)), "", "crafting"), Recipe(LAMP, 2, ((GLASS, 2), (COPPER, 1)), "bench", "crafting"),
+    Recipe(ENGINE, 1, ((BRONZE, 6), (PLANK, 8), (GLASS, 1), (LEATHER, 2)), "anvil", "smithing", 2),
+    Recipe(ROAST_MEAT, 1, ((RAW_MEAT, 1),), "campfire", "crafting"), Recipe(STEW, 1, ((RAW_MEAT, 1), (MUSHROOM, 2), (HERB, 1), (FULL_FLASK, 1)), "campfire", "crafting"),
+    Recipe(STEW, 1, ((GREENS, 4), (MUSHROOM, 2), (HERB, 1), (FULL_FLASK, 1)), "campfire", "crafting"),
+    Recipe(FLASK, 1, ((LEATHER, 1), (CORD, 1)), "", "crafting"), Recipe(FULL_FLASK, 1, ((ICE, 1), (FLASK, 1)), "campfire", "crafting"),
+    Recipe(CANVAS, 1, ((FIBRE, 8), (CORD, 1)), "bench", "crafting", 1),
+    Recipe(BLASTING, 2, ((SULFUR_FLUID, 1), (CHARCOAL, 4), (CANVAS, 1)), "cauldron", "alchemy"), Recipe(FROST_BOMB, 2, ((CALCITE_FLUID, 1), (FROST_CRYSTAL, 1), (GLASS, 1)), "cauldron", "alchemy"),
+    Recipe(THERMITE, 1, ((THERMITE_FLUID, 1), (IRON_ORE, 2), (CANVAS, 1)), "cauldron", "alchemy"), Recipe(STORM_JAR, 2, ((STORM_FLUID, 1), (GLASS, 1), (COPPER, 1)), "cauldron", "alchemy"),
+    Recipe(gear(ORB, 0), 1, ((GLASS, 6), (SPIRIT_LAMP, 1), (COPPER, 4), (SAPPHIRE, 1)), "bench", "crafting", 4),
+    Recipe(BLIMP, 1, ((CANVAS, 16), (CORD, 12), (PLANK, 10), (BRONZE, 4), (GLASS, 2)), "bench", "crafting", 4))
+
+
+def known(life: Life, recipe: Recipe) -> bool:
+    """A recipe is a guess about something you have held. It shows itself once you have come across the first of its parts."""
+    return any(life.found >> thing & 1 for thing, _ in recipe.of[:1])
+
+
+# What comes of taking something that grew: a thing, and from how many to how many.
+GIVES: Final[dict[str, tuple[tuple[int, int, int], ...]]] = {
+    "oak": ((WOOD, 8, 12), (STICK, 2, 5)), "pine": ((WOOD, 7, 11), (STICK, 2, 4)), "kapok": ((WOOD, 18, 26), (STICK, 4, 8)),
+    "mangrove": ((WOOD, 7, 10), (FIBRE, 2, 4)), "acacia": ((WOOD, 5, 8), (STICK, 3, 6)), "cactus": ((FIBRE, 4, 7),),
+    "bush": ((BERRIES, 1, 4), (STICK, 1, 2), (FIBRE, 0, 2)), "flax": ((FIBRE, 3, 6),), "herb": ((HERB, 1, 3),), "mushroom": ((MUSHROOM, 1, 3),),
+    "branch": ((STICK, 2, 4), (WOOD, 1, 2)), "stone": ((STONE, 3, 6), (FLINT, 0, 2)), "coal": ((COAL, 5, 9), (STONE, 2, 4)),
+    "copper": ((COPPER_ORE, 4, 8), (STONE, 2, 4)), "tin": ((TIN_ORE, 4, 8), (STONE, 2, 4)), "iron": ((IRON_ORE, 4, 7), (STONE, 3, 5)),
+    "mithril": ((MITHRIL_ORE, 2, 5), (STONE, 3, 6)), "boulder": ((STONE, 9, 14), (FLINT, 1, 3)),
+    "diamond": ((DIAMOND, 1, 2), (STONE, 2, 4)), "ruby": ((RUBY, 1, 3), (STONE, 2, 4)), "sapphire": ((SAPPHIRE, 1, 3), (STONE, 2, 4)),
+    "emerald": ((EMERALD, 1, 3), (STONE, 2, 4)), "sulfur": ((SULFUR, 3, 6), (STONE, 1, 3)),
+    "amber": ((AMBER, 1, 3), (COAL, 1, 3)), "quartz": ((QUARTZ, 1, 3), (STONE, 2, 4)),
+    "greens": ((GREENS, 2, 4),), "bramble": ((BERRIES, 3, 7), (STICK, 0, 2))}

@@ -1,0 +1,349 @@
+"""The mesh layer: how high is the ground, exactly, under any point?
+
+It answers from the same corner heights and the same two triangles per quad that
+the GPU draws, in integers. What you see is what you stand on, and a server
+without a GPU gets the same answer.
+"""
+
+from functools import lru_cache
+from typing import Final
+
+import numpy as np
+
+from . import grass, terrain, veins
+from .air import LAKES_KEEP_ICE, mean
+from .biomes import COLD_BITS, name_at, pack
+from .cells import CELL_BITS
+from .caves import Caves
+from .field import Field, Job
+from .plants import CELL_BITS as PLANT_BITS, PLACES, PLOT_BITS, Name, Plant, Plot, plot
+from .planet import apart, home
+from .ring import LOCAL_BITS, QUAD_BITS, QUADS_PER_TILE, STEPS_PER_M
+from .runner import Runner
+from .terrain import FROZEN, SEA_LEVEL
+from .works import Deed, Mark, Work, Works
+
+_LOCAL: Final = (1 << QUAD_BITS) - 1
+
+_SIDE: Final = QUADS_PER_TILE + 1
+
+COMMONS: Final = 40 * STEPS_PER_M  # round each place where newcomers arrive
+STEP_UP: Final = 6 * STEPS_PER_M // 10  # a walker climbs a broken cell this tall
+TALL: Final = 18 * STEPS_PER_M // 10
+_GIRTH: Final = 4 * STEPS_PER_M // 10
+
+_WARM_BELOW: Final = 300 * STEPS_PER_M  # no water this low is ever cold enough to freeze
+# From how high up water is frozen, by how humid the land is. The screen goes by this too.
+FROZEN_FROM: Final = np.array([next(z for z in range(_WARM_BELOW, 1 << 30, 8 * STEPS_PER_M) if mean(humid, z) < LAKES_KEEP_ICE) for humid in range(256)], dtype=np.int64)
+_FROM: Final[list[int]] = FROZEN_FROM.tolist()
+
+_WIDELY: Final = 19  # 512 m
+_HIGH: Final = 1500 * STEPS_PER_M  # more than any slope climbs over that
+
+type Corners = tuple[int, int, int, int]  # (0,0) (1,0) (0,1) (1,1)
+
+
+def on_triangles(corners: Corners, u: int, v: int) -> int:
+    """Height inside a quad. The fold runs from corner (0,0) to corner (1,1)."""
+    h00, h10, h01, h11 = corners
+    if u >= v:
+        rise = (h10 - h00) * u + (h11 - h10) * v
+    else:
+        rise = (h01 - h00) * v + (h11 - h01) * u
+    return h00 + (rise >> QUAD_BITS)
+
+
+def _corner(x: int, y: int) -> int:
+    """Where a position's quad starts in its tile's list of corners."""
+    qx, qy = x >> QUAD_BITS & QUADS_PER_TILE - 1, y >> QUAD_BITS & QUADS_PER_TILE - 1
+    return qy * _SIDE + qx
+
+
+class Ground:
+    """Heights for one seed. Works out a whole tile at a time and remembers it.
+
+    Places may be named from a neighbouring face; every question finds their home first.
+    `walls` builds what can be seen of the holes; leave it out where nobody looks.
+    """
+
+    def __init__(self, seed: int, walls: Runner[Job] | None = None, caves: Caves | None = None) -> None:
+        self.seed = seed
+        self.field = Field(seed, walls, caves)
+        self._tile = lru_cache(maxsize=1024)(self._read)
+        self._glance = lru_cache(maxsize=4096)(self._look_down)
+        self._plot = lru_cache(maxsize=1024)(lambda x, y: plot(seed, x, y))
+        self._veins = lru_cache(maxsize=512)(lambda x, y: veins.plot(seed, self.field, self.height, x, y))
+        self._lush = lru_cache(maxsize=32768)(lambda i, j: grass.lush(self, i, j))
+        self.works = Works()
+        self.taken: set[Name] = set()  # what grew here and does not any more
+        self.changes = 0  # deeds done, for whoever draws them
+        self.commons: tuple[tuple[int, int], ...] = ()  # where newcomers arrive, on a server for others. Nobody digs or builds there
+
+    def twin(self) -> "Ground":
+        """The same land and caves with its own digging. Nature is worked out once for both."""
+        other = Ground(self.seed, caves=self.field.caves)
+        other._tile, other._plot, other._lush = self._tile, self._plot, self._lush
+        return other
+
+    def _read(self, tile_x: int, tile_y: int) -> tuple[list[int], list[int], list[int] | None]:
+        along = np.arange(_SIDE, dtype=np.int64)
+        x, y = np.meshgrid(tile_x * QUADS_PER_TILE + along, tile_y * QUADS_PER_TILE + along)
+        land = terrain.grow(self.seed, x, y)
+        heights: list[int] = land.height.ravel().tolist()
+        climate: list[int] = pack(land).ravel().tolist()
+        water: list[int] | None = land.water.ravel().tolist() if land.water.any() else None
+        return heights, climate, water
+
+    def shared(self, x: int, y: int) -> bool:
+        """Is this everyone's, so that nobody may wall it in or dig it away?"""
+        return any(max(map(abs, apart(*each, x, y))) < COMMONS for each in self.commons)
+
+    def height(self, x: int, y: int) -> int:
+        """Ground height in steps, at a position in steps. The seabed counts as ground."""
+        x, y, _ = home(x, y)
+        heights, _, _ = self._tile(x >> LOCAL_BITS, y >> LOCAL_BITS)
+        at = _corner(x, y)
+        corners = heights[at], heights[at + 1], heights[at + _SIDE], heights[at + _SIDE + 1]
+        return on_triangles(corners, x & _LOCAL, y & _LOCAL)
+
+    def top(self, x: int, y: int) -> int:
+        """The first thing met on the way down: ground, or water."""
+        return max(self.height(x, y), self.water(x, y))
+
+    def water(self, x: int, y: int) -> int:
+        """How high water stands here: a lake's own level, or the sea's. It shows only where the ground is lower."""
+        x, y, _ = home(x, y)
+        _, _, water = self._tile(x >> LOCAL_BITS, y >> LOCAL_BITS)
+        if water is None:
+            return SEA_LEVEL
+        at = _corner(x, y)
+        return max(water[at], water[at + 1], water[at + _SIDE], water[at + _SIDE + 1])
+
+    def frozen(self, x: int, y: int) -> bool:
+        """Is this water ice? Lakes go by how warm their place usually is, so everyone agrees on it and nobody has to be told."""
+        level = self.water(x, y)
+        climate = self._climate(x, y)
+        if climate >> COLD_BITS and self.ashen(x, y):
+            return False
+        return climate >> COLD_BITS >= FROZEN or level > _WARM_BELOW and level >= _FROM[climate & 0xFF]
+
+    def solid(self, x: int, y: int, z: int) -> bool:
+        """Ground, or something built."""
+        return self.earth(x, y, z) or self.works.at(x, y, z, solid=True) is not None
+
+    def earth(self, x: int, y: int, z: int) -> bool:
+        return z < self.height(x, y) and not self.field.gone(x, y, z)
+
+    def broken(self, x: int, y: int) -> bool:
+        """Near a hole, where the simple surface is no longer the whole answer."""
+        return self.field.woken(x, y)
+
+    def footing(self, x: int, y: int, z: int) -> int:
+        """What feet at height z stand on: the first floor below, or the top of the wall they
+        are in. Untouched ground answers with its surface at once."""
+        built = self.works.floor(x, y, z, STEP_UP, _GIRTH) if self.works.all else None
+        under = self._under(x, y, z)
+        return under if built is None else max(under, built)
+
+    def stand(self, x: int, y: int, z: int) -> int | None:
+        """What something that does not swim walks on here: a floor, or ice. Nothing where there is only water."""
+        floor, water = self.footing(x, y, z), self.water(x, y)
+        return floor if floor > water else water if z >= water - STEP_UP and self.frozen(x, y) else None
+
+    def _under(self, x: int, y: int, z: int) -> int:
+        """The same, of ground alone."""
+        if not self.broken(x, y):
+            return self.height(x, y)
+        here = self._floor(x, y, z)
+        if here == self.height(x, y):  # whole ground underfoot is as it always was, whatever has been dug beside it
+            return here
+        return max(here, *(self._floor(x + dx, y + dy, z) for dx, dy in ((_GIRTH, 0), (-_GIRTH, 0), (0, _GIRTH), (0, -_GIRTH))))
+
+    def _floor(self, x: int, y: int, z: int) -> int:
+        surface = self.height(x, y)
+        cell = min(z + STEP_UP, surface - 1) >> CELL_BITS
+        if self.field.gone(x, y, cell << CELL_BITS):
+            while self.field.gone(x, y, (cell - 1) << CELL_BITS):
+                cell -= 1
+            return min(cell << CELL_BITS, surface)
+        while (cell + 1) << CELL_BITS < surface and not self.field.gone(x, y, (cell + 1) << CELL_BITS):
+            cell += 1
+        return min((cell + 1) << CELL_BITS, surface)
+
+    def fits(self, x: int, y: int, z: int) -> bool:
+        """Is there room for a head here?"""
+        # The sky is asked about far more often than caves are, and caves are slow to answer.
+        return z + TALL >= self.height(x, y) or not self.broken(x, y) or not self.earth(x, y, z + TALL)
+
+    def grown(self, across: int, along: int) -> Plot:
+        """What nature put on a plot, whatever became of it since."""
+        found: Plot = self._plot(across, along)
+        return found
+
+    def stands(self, plant: Plant) -> bool:
+        """Is it still there? It may be taken, or have had the ground dug from under it."""
+        if plant.root is not None:
+            return plant.name not in self.taken and not self.field.gone(*plant.root)
+        return plant.name not in self.taken and not (
+            self.broken(plant.x, plant.y) and self.field.gone(plant.x, plant.y, plant.z - STEPS_PER_M // 4))
+
+    def plants_near(self, x: int, y: int, reach: int) -> list[Plant]:
+        """Everything that stands with its foot this near."""
+        x, y, _ = home(x, y)
+        found: list[Plant] = []
+        for i in range(x - reach >> PLANT_BITS, (x + reach >> PLANT_BITS) + 1):
+            for j in range(y - reach >> PLANT_BITS, (y + reach >> PLANT_BITS) + 1):
+                here = self.grown(i >> PLOT_BITS - PLANT_BITS, j >> PLOT_BITS - PLANT_BITS)
+                for place in range(3):
+                    plant = here.get((i, j, place))
+                    if plant and max(abs(plant.x - x), abs(plant.y - y)) <= reach and self.stands(plant):
+                        found.append(plant)
+        return found
+
+    def veins(self, across: int, along: int) -> Plot:
+        """What shows in the walls of the caves and mines under a plot."""
+        found: Plot = self._veins(across, along)
+        return found
+
+    def veins_near(self, x: int, y: int, z: int, reach: int) -> list[Plant]:
+        """Those within reach of somebody underground."""
+        if z > self.height(x, y) - STEPS_PER_M or not self.field.woken(x, y):
+            return []
+        x, y, _ = home(x, y)
+        plots = {(at_x >> PLOT_BITS, at_y >> PLOT_BITS) for at_x in (x - reach, x + reach) for at_y in (y - reach, y + reach)}
+        return [plant for plot in sorted(plots) for plant in self.veins(*plot).values()
+                if max(abs(plant.x - x), abs(plant.y - y), abs(plant.z - z)) <= reach + STEPS_PER_M and self.stands(plant)]
+
+    def plant(self, across: int, along: int, place: int) -> Plant | None:
+        """The one by this name, whether or not it still stands."""
+        if place >= PLACES:
+            return veins.vein(self.seed, self.field, self.height, across, along, place - PLACES)
+        return self.grown(across >> PLOT_BITS - PLANT_BITS, along >> PLOT_BITS - PLANT_BITS).get((across, along, place))
+
+    def apply(self, deed: Deed) -> None:
+        if isinstance(deed, Mark):
+            self.works.put(deed.number, deed.now)
+        elif deed.back:
+            self.taken.discard((deed.x, deed.y, deed.place))
+        else:
+            self.taken.add((deed.x, deed.y, deed.place))
+        self.changes += 1
+
+    def undo(self, deed: Deed) -> None:
+        """Take a deed back, unless something else has happened there since."""
+        if isinstance(deed, Mark):
+            if self.works.all.get(deed.number) == deed.now:
+                self.works.put(deed.number, deed.was)
+        elif not deed.back:
+            self.taken.discard((deed.x, deed.y, deed.place))
+        self.changes += 1
+
+    def grass(self, i: int, j: int) -> int:
+        """How much grass stands on a patch of 2 m, of 255. See grass.py."""
+        much = self._lush(i, j)
+        if not much or (i, j, grass.PLACE) in self.taken:
+            return 0
+        x, y = (i << grass.BITS) + STEPS_PER_M, (j << grass.BITS) + STEPS_PER_M
+        if self.works.all and self.works.near(x, y, STEPS_PER_M):
+            return 0
+        return much if self.turf(i, j).bit_count() > 5 else 0
+
+    def turf(self, i: int, j: int) -> int:
+        """Which of the sixteen half metres of such a patch still have ground on top: a bit each, eastward and then northward."""
+        x, y = i << grass.BITS, j << grass.BITS
+        if not self.broken(x + STEPS_PER_M, y + STEPS_PER_M):
+            return 0xFFFF
+        half, whole = STEPS_PER_M // 2, 0
+        for n in range(16):
+            at = x + n % 4 * half + half // 2, y + n // 4 * half + half // 2
+            whole |= (not self.field.gone(*at, self.height(*at) - 1)) << n
+        return whole
+
+    def under(self, x: int, y: int, z: int) -> bool:
+        """Is this in the water of a lake or a sea?"""
+        return z < (water := self.water(x, y)) and self.height(x, y) < water
+
+    def rough(self, x: int, y: int) -> bool:
+        """Somewhere a walker has to climb steps and not slopes."""
+        return self.broken(x, y) or bool(self.works.near(x, y))
+
+    def barred(self, x: int, y: int, z: int, girth: int = 3 * STEPS_PER_M // 10) -> Plant | Work | None:
+        """The trunk, rock or wall that a body at z would be inside of."""
+        wall = self.works.bars(x, y, z, STEP_UP, TALL, girth) if self.works.all else None
+        if wall is not None:
+            return wall
+        for plant in self.plants_near(x, y, 5 * STEPS_PER_M):
+            for east, north, half, tall in plant.stems:
+                if max(abs(plant.x + east - x), abs(plant.y + north - y)) < half + girth and plant.z - TALL < z < plant.z + tall:
+                    return plant
+        return None
+
+    def lid(self, x: int, y: int) -> int:
+        """Higher than anything that stands here, in steps, without working out what does."""
+        return terrain.lid(self.seed, x >> QUAD_BITS, y >> QUAD_BITS) * STEPS_PER_M
+
+    def aloft(self, x: int, y: int, z: int) -> int | None:
+        """How far over the land, or the sea, somebody very high up is. Roughly, and so cheaply that one can cross a country
+        a second. Nothing if they are low enough for it to matter what exactly is there."""
+        if z > self.lid(x, y):
+            return z
+        if z < _HIGH:
+            return None
+        over = z - self._glance(x >> _WIDELY, y >> _WIDELY)
+        return over if over > _HIGH else None
+
+    def scout(self, x: int, y: int, east: int, north: int) -> None:
+        """Work out what somebody will be over in a few seconds who goes so far in one. It is remembered, so whoever does it on another thread spares
+        everyone a wait: a tile is quick, but the lakes of a new region are not."""
+        far = max(abs(east), abs(north), 1)
+        if far > 4000 * STEPS_PER_M:
+            return  # nobody travels like that: an admin sent them somewhere
+        for ahead in range(3 * far, 10 * far, max(48 * STEPS_PER_M, far // 16)):
+            self.top(x + east * ahead // far, y + north * ahead // far)
+
+    def _look_down(self, across: int, along: int) -> int:
+        """About how high the land is on half a kilometre of it."""
+        x, y = (np.array(at, dtype=np.int64) << _WIDELY - QUAD_BITS for at in ((across, across + 1) * 2, (along, along, along + 1, along + 1)))
+        return max(int(terrain.grow(self.seed, x, y, wet=False).height.max()), SEA_LEVEL)
+
+    def biome(self, x: int, y: int) -> str:
+        """What this place is called."""
+        if self.ashen(x, y):
+            return "Lava Lake" if self.molten(x, y) else "Volcano" if self.height(x, y) >= self.water(x, y) else "Volcano Lake"
+        return name_at(self.height(x, y), self._climate(x, y), self.water(x, y))
+
+    def climate(self, x: int, y: int) -> tuple[int, int, int]:
+        """How humid it is here, how much of a mountain and how much of a ravine, each of 255."""
+        packed = self._climate(x, y)
+        return packed & 0xFF, packed >> 8 & 0xFF, packed >> 16 & 0xFF
+
+    def ashen(self, x: int, y: int) -> bool:
+        """On the slopes of the volcano, where no snow lies and nothing freezes?"""
+        x, y, _ = home(x, y)
+        return terrain.from_the_volcano(self.seed, x >> QUAD_BITS, y >> QUAD_BITS) < terrain.FOOT
+
+    def molten(self, x: int, y: int) -> bool:
+        """Is what stands here the magma of the crater?"""
+        x, y, _ = home(x, y)
+        return terrain.from_the_volcano(self.seed, x >> QUAD_BITS, y >> QUAD_BITS) < terrain.RIM and self.height(x, y) < self.water(x, y)
+
+    def cold(self, x: int, y: int) -> int:
+        """How much of a pole this is, of 31. From FROZEN on it is one."""
+        return self._climate(x, y) >> COLD_BITS
+
+    def clime(self, x: int, y: int) -> int:
+        """What air.py wants to know about a place: how humid it is, and above that how cold."""
+        packed = self._climate(x, y)
+        return packed & 0xFF | (0 if packed >> COLD_BITS and self.ashen(x, y) else packed >> COLD_BITS) << 8
+
+    def stoked(self, x: int, y: int) -> int:
+        """How much warmer the volcano makes a place than its height would have it, in quarters of a degree."""
+        if not self._climate(x, y) >> COLD_BITS or not self.ashen(x, y):
+            return 0
+        x, y, _ = home(x, y)
+        far = terrain.from_the_volcano(self.seed, x >> QUAD_BITS, y >> QUAD_BITS)
+        return max(self.height(x, y), 0) * 18 * 4 // (1000 * STEPS_PER_M) + 4 * 40 * max(2 * terrain.RIM - far, 0) // (2 * terrain.RIM)  # it takes back what the height cost
+
+    def _climate(self, x: int, y: int) -> int:
+        x, y, _ = home(x, y)
+        return self._tile(x >> LOCAL_BITS, y >> LOCAL_BITS)[1][_corner(x, y)]

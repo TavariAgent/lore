@@ -1,0 +1,36 @@
+[project]
+name = "lore"
+version = "0.3.0"
+description = "A survival and exploration game on a planet kept in whole numbers"
+license = "MIT"
+authors = [{ name = "Tavari" }]
+urls = { Homepage = "https://loregame.online", Source = "https://github.com/TavariAgent/lore" }
+requires-python = ">=3.12"
+dependencies = ["numpy>=2.1", "moderngl==6.0.1b5", "glfw>=2.7", "pillow>=11", "miniaudio>=1.61", "cryptography>=45"]
+
+[project.optional-dependencies]
+dev = ["pytest", "mypy", "pyright"]
+warp = ["warp-lang"]
+
+[tool.setuptools]
+packages = []
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+
+[tool.mypy]
+strict = true
+
+[tool.pyright]
+typeCheckingMode = "strict"
+include = ["world_base/world", "world_base/view"]
+reportMissingTypeStubs = false
+reportUnknownMemberType = false
+
+[[tool.mypy.overrides]]
+module = "engine_tools.*"
+follow_imports = "silent"
+
+[[tool.mypy.overrides]]
+module = "glfw.*"
+ignore_missing_imports = true

@@ -1,0 +1,110 @@
+"""Blades of grass, each a few small cells one on top of the other.
+
+All that is worked out here is which patches of 2 m have any, how lush, and how the ground lies under them. The graphics card makes up the blades of
+a patch out of its own number, bends them in the wind and out of the way of whoever walks there, and leaves most of them out farther off,
+where the ones that stay are wider for it.
+"""
+
+import math
+from typing import Final
+
+import numpy as np
+import numpy.typing as npt
+
+from ..world.terrain import DRY
+from ..world.grass import BITS, PATCH
+from ..world.ground import Ground
+from ..world.planet import home
+from ..world.ring import STEPS_PER_M as M
+from . import gl
+from .fire import Light, shine
+from .scene import aim
+from .shaders import GRASS_FRAGMENT, GRASS_VERTEX
+
+FAR: Final = 22  # patches each way
+BLADE: Final = 24  # corners of one: four cells, each a face
+# Up to so many patches away, a patch has so many blades, and each is so many times as wide.
+_BANDS: Final = ((5.0, 84, 1.0), (11.0, 40, 1.45), (FAR + 0.0, 16, 2.3))
+_NEW: Final = 90  # patches asked about in one picture
+
+
+class Grass:
+    def __init__(self, ctx: gl.Context, ground: Ground) -> None:
+        self._ctx, self._ground = ctx, ground
+        self.program = ctx.program(vertex_shader=GRASS_VERTEX, fragment_shader=GRASS_FRAGMENT)
+        self._rows = ctx.buffer(reserve=(2 * FAR + 1) ** 2 * 36, dynamic=True)
+        self._vao = ctx.vertex_array(self.program, [(self._rows, "2f 4f 3f/i", "in_corner", "in_high", "in_look")])
+        self._known: dict[tuple[int, int], tuple[int, ...]] = {}
+        self._asked: dict[tuple[int, int], int] = {}  # when each was, by what had changed until then
+        self._changes = -1
+        self._round = sorted(((a, b) for a in range(-FAR, FAR + 1) for b in range(-FAR, FAR + 1) if math.hypot(a, b) <= FAR), key=lambda at: math.hypot(*at))
+        self._lay: npt.NDArray[np.int64] = np.zeros((0, 9), dtype=np.int64)
+        self._at: tuple[int, int, int] = (0, 0, -1)
+
+    def _ask(self, i: int, j: int) -> tuple[int, ...]:
+        ground = self._ground
+        x, y = i << BITS, j << BITS
+        turned = home(x + M, y + M)
+        # Patches are named by the grain of the face they lie on, and beyond an edge of it there are none to see until one is there.
+        much = ground.grass(i, j) if turned[2] == 0 else 0
+        if not much:
+            return 0, 0, 0, 0, 0, 0, 0
+        humid = ground.climate(x + M, y + M)[0]
+        a, b, c, d = (ground.height(x + p * (PATCH - 1), y + q * (PATCH - 1)) for p, q in ((0, 0), (1, 0), (0, 1), (1, 1)))
+        return a, b, c, d, much, humid, ground.turf(i, j)
+
+    def draw(self, target: gl.Framebuffer, eye: tuple[int, int, int], feet: tuple[float, float, float], yaw: float, pitch: float, time: float,
+             wind: tuple[float, float], lantern: float, lights: list[Light], thin: bool = False) -> None:
+        """`thin` is for slower graphics cards: half as many."""
+        x, y, z = eye
+        now = self._ground.changes + self._ground.field.digs
+        if now != self._changes:  # any of them may be another now. Until each is asked again, it stays as it was: nothing flickers
+            self._changes = now
+            self._at = (0, 0, -1)
+        if len(self._known) > 12_000:
+            self._known = {at: known for at, known in self._known.items() if max(abs(at[0] - (x >> BITS)), abs(at[1] - (y >> BITS))) <= 2 * FAR}
+        mid_i, mid_j = x >> BITS, y >> BITS
+        high = z - self._ground.height(x, y)
+        if high > 90 * M or high < -4 * M:
+            return
+        if self._at != (mid_i, mid_j, 1):
+            new = 0
+            found: list[tuple[int, ...]] = []
+            for a, b in self._round:
+                at = mid_i + a, mid_j + b
+                known = self._known.get(at)
+                if known is None or self._asked[at] != now:
+                    if new < _NEW:
+                        new += 1
+                        known = self._known[at] = self._ask(*at)
+                        self._asked[at] = now
+                if known and known[4]:
+                    found.append((*at, *known))
+            self._lay = np.array(found, dtype=np.int64).reshape(-1, 9)
+            self._at = mid_i, mid_j, int(new < _NEW)
+        lay = self._lay
+        if not len(lay):
+            return
+        east, north = ((lay[:, 0] << BITS) - x) / M, ((lay[:, 1] << BITS) - y) / M
+        far = np.hypot(east + 1, north + 1)
+        ahead = (east + 1) * math.sin(yaw) + (north + 1) * math.cos(yaw)
+        seen = (ahead > -3) | (far < 4) if abs(pitch) < 0.9 else np.ones(len(lay), dtype=np.bool_)
+        dry = np.clip((lay[:, 7] * 65536 // 255 - DRY) / 9000.0, 0, 1)
+        rows = np.column_stack([east, north, (lay[:, 2:6] - z) / M, lay[:, 6] / 255, 1 - dry, lay[:, 8]]).astype(np.float32)
+        program = self.program
+        aim(program, target, *eye, yaw, pitch)
+        shine((program,), lights, [])
+        for name, value in (("lantern", lantern), ("time", time), ("wind", wind), ("feet", feet), ("reach", FAR * PATCH / M),
+                            ("afloat", ((x >> BITS) % 512, (y >> BITS) % 512, (x & PATCH - 1) / M, (y & PATCH - 1) / M))):
+            if name in program:
+                program[name] = value
+        self._ctx.enable(gl.DEPTH_TEST)
+        self._ctx.disable(gl.CULL_FACE | gl.BLEND)
+        near = 0.0
+        for reach, blades, wide in _BANDS:
+            part = rows[seen & (far >= near) & (far < reach * PATCH / M)]
+            near = reach * PATCH / M
+            if len(part):
+                self._rows.write(part.tobytes())
+                program["wide"] = wide
+                self._vao.render(gl.TRIANGLES, vertices=(blades // 2 if thin else blades) * BLADE, instances=len(part))

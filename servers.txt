@@ -1,0 +1,4 @@
+# Where to find servers. One on each line: a name on the web, an address, with a port if it is not 4477, or the https address of another text like this one.
+# The game asks each of them who it knows. Add your own to world_saves/servers.txt: this file is replaced with every release.
+
+wss://play.loregame.online

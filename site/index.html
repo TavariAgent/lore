@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lore</title>
+<link rel="icon" href="/icon.png">
+<style>
+  :root { color-scheme: dark; --ink: #e8e2d4; --faint: #a39c8b; --gold: #e6b95c; --box: #1c1c26; --line: #5c5442; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: #11141c; color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: none; outline: none; }
+  main { min-height: 100%; display: grid; place-items: center; padding: 24px 16px; }
+  section { width: min(440px, 100%); }
+  h1 { margin: 0; font-size: 44px; font-weight: 600; color: var(--gold); }
+  p { margin: 8px 0; }
+  a { color: var(--gold); }
+  .faint { color: var(--faint); font-size: 14px; }
+  label { display: block; margin: 18px 0 4px; font-size: 14px; color: var(--faint); }
+  input, button, select { width: 100%; padding: 11px 12px; font: inherit; color: var(--ink); background: var(--box); border: 1px solid var(--line); border-radius: 6px; }
+  :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  button { margin-top: 22px; font-weight: 600; color: #17140c; background: var(--gold); border-color: var(--gold); cursor: pointer; }
+  button:disabled { opacity: .55; cursor: default; }
+  #state { min-height: 3em; }
+  #over { position: fixed; left: 50%; bottom: 14%; transform: translateX(-50%); padding: 10px 16px; background: rgba(14, 14, 20, .88); border: 1px solid var(--line); border-radius: 6px; display: none; pointer-events: none; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<canvas id="world" tabindex="0"></canvas>
+<div id="over">Click to look around</div>
+<main id="door">
+  <section>
+    <h1>lore</h1>
+    <p id="about">A world far larger than Earth, and everyone in it is on the same ground.</p>
+    <p class="faint" id="server">&nbsp;</p>
+    <form id="form">
+      <label for="name">Your name</label>
+      <input id="name" maxlength="20" minlength="2" required autocomplete="off" spellcheck="false">
+      <label for="start">If you are new here, begin at</label>
+      <select id="start"><option value="0">the first start</option><option value="1">the second</option><option value="2">the third</option><option value="3">the fourth</option><option value="4">the fifth</option><option value="5">the sixth</option></select>
+      <div id="lock" hidden><label for="password">Password</label><input id="password" type="password" autocomplete="off"></div>
+      <button id="play" disabled>Play</button>
+    </form>
+    <p id="state" role="status">Loading ...</p>
+    <p class="faint">Nothing is installed. Your browser keeps the game for the next visit, and a key that proves your name is yours. If you clear its data, that name is lost. <a href="/home/">What to expect</a></p>
+  </section>
+</main>
+<script type="module" src="boot.js"></script>
+</body>
+</html>
