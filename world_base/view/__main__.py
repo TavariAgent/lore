@@ -1676,7 +1676,8 @@ class Game:
         elif not self.fly and not self.free:
             self.aim = aimed(self.me, eye, self.look, self._magma_at)
         self.panes.update(self.body.x, self.body.y)
-        self.homes.update(self.body.x, self.body.y, *(self.plan_at or (None,)))
+        plan, good = self.plan_at or (None, True)
+        self.homes.update(self.body.x, self.body.y, plan, good)
 
     def _hint(self) -> tuple[Line, ...]:
         if self.menu.open:

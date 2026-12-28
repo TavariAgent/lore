@@ -33,9 +33,9 @@ def ask(what: str) -> str:
     program = _program()
     if program is None:
         return ""
-    quiet = {"creationflags": 0x08000000} if sys.platform == "win32" else {}  # no window for a moment
+    quiet = 0x08000000 if sys.platform == "win32" else 0  # no window for a moment
     try:
-        done = subprocess.run([program, "get", what], capture_output=True, text=True, timeout=5, check=False, **quiet)  # type: ignore[call-overload]
+        done = subprocess.run([program, "get", what], capture_output=True, text=True, timeout=5, check=False, creationflags=quiet)
     except (OSError, subprocess.TimeoutExpired):
         return ""
     return str(done.stdout).strip()

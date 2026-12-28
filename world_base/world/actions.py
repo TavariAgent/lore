@@ -22,7 +22,7 @@ from .life import POINT, Life
 from .magic import BENDS, ENERGY, LEAST_HURT, MOST_HURT, RANGE, SHARPEST, SPEED, Cast, cost, power_for
 from .planet import apart, home
 from .ring import STEPS_PER_M
-from .energy import COLD, FORCE, HEAT
+from .energy import FORCE, HEAT
 from .gems import does, sum_of
 from .noise import lattice
 from .things import (AMBER, ARROW, COAL, COPPER_ORE, DIAMOND, EARTH, EMERALD, IRON_ORE, LAMP, PICK, QUARTZ, RUBY, SAPPHIRE, SHIELD, SHOVEL, SPIRIT_LAMP, STONE, TIN_ORE, best, chosen, count,

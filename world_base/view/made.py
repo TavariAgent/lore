@@ -112,7 +112,7 @@ def _stab(turn: int) -> F32:
 
 def _cut(turn: int) -> F32:
     wet = _hiss(0.32, 260, 1500, 60 + turn) * (0.5 + 0.5 * np.sin(_time(0.32) * (150 + 20 * turn))) * _swell(0.32, 0.01, 0.07)
-    return _thump(260 - 30 * turn, 85, 0.32, 0.09) * np.float32(0.9) + wet * np.float32(0.55)
+    return (_thump(260 - 30 * turn, 85, 0.32, 0.09) * np.float32(0.9) + wet * np.float32(0.55)).astype(np.float32, copy=False)
 
 
 def _burst(_turn: int) -> F32:
@@ -132,7 +132,7 @@ def _dodged(turn: int) -> F32:
 
 
 def _hurt(turn: int) -> F32:
-    return _thump(210 - 20 * turn, 52, 0.24, 0.05) * np.float32(1.3) + _hiss(0.24, 250, 1700, 120 + turn) * _swell(0.24, 0.001, 0.02)
+    return (_thump(210 - 20 * turn, 52, 0.24, 0.05) * np.float32(1.3) + _hiss(0.24, 250, 1700, 120 + turn) * _swell(0.24, 0.001, 0.02)).astype(np.float32, copy=False)
 
 
 def _knocked_out(_turn: int) -> F32:
@@ -153,11 +153,11 @@ def _skill(_turn: int) -> F32:
 
 
 def _wield(_turn: int) -> F32:
-    return _hiss(0.08, 1800, 6500, 140) * _swell(0.08, 0.001, 0.005) + _struck(1250, 0.08, 0.012) * np.float32(0.7)
+    return (_hiss(0.08, 1800, 6500, 140) * _swell(0.08, 0.001, 0.005) + _struck(1250, 0.08, 0.012) * np.float32(0.7)).astype(np.float32, copy=False)
 
 
 def _no(_turn: int) -> F32:
-    return _thump(150, 92, 0.24, 0.05) + _sing(131, 0.24, (0.3, 0.2, 0.12)) * _swell(0.24, 0.004, 0.05)
+    return (_thump(150, 92, 0.24, 0.05) + _sing(131, 0.24, (0.3, 0.2, 0.12)) * _swell(0.24, 0.004, 0.05)).astype(np.float32, copy=False)
 
 
 def _sit(_turn: int) -> F32:
@@ -219,12 +219,12 @@ def _gather(_turn: int) -> F32:
 
 def _throw(turn: int) -> F32:
     return (_gust(0.42, 2600 + 300 * turn, 500, 210 + 7 * turn) * _swell(0.42, 0.02, 0.10) + _thump(190, 70, 0.42, 0.12) * np.float32(0.7)
-            + _hiss(0.42, 90, 420, 230 + turn) * _swell(0.42, 0.04, 0.12) * np.float32(0.6))
+            + _hiss(0.42, 90, 420, 230 + turn) * _swell(0.42, 0.04, 0.12) * np.float32(0.6)).astype(np.float32, copy=False)
 
 
 def _explode(turn: int) -> F32:
     return (_thump(150 - 15 * turn, 34, 0.7, 0.16) * np.float32(1.3) + _hiss(0.7, 60, 900 + 150 * turn, 240 + turn) * _swell(0.7, 0.003, 0.12)
-            + _hiss(0.7, 900, 5000, 250 + turn) * _swell(0.7, 0.001, 0.025) * np.float32(0.7))
+            + _hiss(0.7, 900, 5000, 250 + turn) * _swell(0.7, 0.001, 0.025) * np.float32(0.7)).astype(np.float32, copy=False)
 
 
 def _blast(_turn: int) -> F32:
@@ -242,11 +242,11 @@ def _grass(turn: int) -> F32:
 
 
 def _stone(turn: int) -> F32:
-    return _thump(240 + 25 * turn, 110, 0.13, 0.014) + _hiss(0.13, 500, 3200, 290 + turn) * _swell(0.13, 0.001, 0.011) * np.float32(0.7)
+    return (_thump(240 + 25 * turn, 110, 0.13, 0.014) + _hiss(0.13, 500, 3200, 290 + turn) * _swell(0.13, 0.001, 0.011) * np.float32(0.7)).astype(np.float32, copy=False)
 
 
 def _wade(turn: int) -> F32:
-    return _hiss(0.34, 700, 5200, 300 + turn) * _swell(0.34, 0.025, 0.055) + _crumbs(0.34, 16, 500, 2200, 304 + turn, 0.014) * np.float32(0.6)
+    return (_hiss(0.34, 700, 5200, 300 + turn) * _swell(0.34, 0.025, 0.055) + _crumbs(0.34, 16, 500, 2200, 304 + turn, 0.014) * np.float32(0.6)).astype(np.float32, copy=False)
 
 
 def _jump(turn: int) -> F32:

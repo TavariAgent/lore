@@ -242,7 +242,7 @@ def _slots(page: Image.Image, thing: int, side: int) -> Image.Image:
     """Magic glows round the edges, and along the foot are the slots, with what is in them."""
     made = make_of(thing)
     glow = Image.new("RGBA", page.size, (*GLOWS[made.quality], 255))
-    glow.putalpha(page.getchannel("A").filter(ImageFilter.GaussianBlur(max(side / 12, 1))).point(lambda much: much * 3 // 4))
+    glow.putalpha(page.getchannel("A").filter(ImageFilter.GaussianBlur(max(side / 12, 1))).point([much * 3 // 4 for much in range(256)]))
     glow.alpha_composite(page)
     pen, wide = ImageDraw.Draw(glow), max(side // 5, 4)
     for i in range(made.slots):

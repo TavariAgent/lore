@@ -28,7 +28,7 @@ void main() { colour = vec4(texelFetch(seen, ivec2(gl_FragCoord.xy), 0).r); }"""
     page = ctx.texture(fbo.size, 4, dtype="f4")
     ctx.framebuffer([page]).use()
     ctx.disable(gl.DEPTH_TEST | gl.CULL_FACE | gl.BLEND)
-    ctx.of.sampler(fbo._owns[1], min_filter="nearest", mag_filter="nearest").use(gl.UNITS["seen"])
+    ctx.of.sampler(fbo.owns[1], min_filter="nearest", mag_filter="nearest").use(gl.UNITS["seen"])
     ctx.vertex_array(program, []).render(gl.TRIANGLES, vertices=3)
     return np.frombuffer(page.read(), dtype=np.float32).reshape(fbo.height, fbo.width, 4)[..., 0]
 

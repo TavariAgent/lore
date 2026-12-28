@@ -87,3 +87,8 @@ def test_grass_goes_with_the_ground_under_it_and_nowhere_else():
                 assert bool(mask >> n & 1) == ground.earth(*at, ground.height(*at) - 1)
     ground.field.remove(Removal(x + M, y + M, ground.height(x, y), 3 * M))
     assert not ground.turf(*patch) and not ground.grass(*patch)
+
+
+def test_the_name_of_a_mown_patch_is_no_plant():
+    """A patch is named in 2 m and a plant in 8 m: read as a plant, this one lies off the planet, and the server died of it."""
+    assert LAND.plant(352992294, 12413674, grass.PLACE) is None

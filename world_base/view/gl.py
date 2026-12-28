@@ -120,7 +120,7 @@ class Texture:
 
 class Framebuffer:
     def __init__(self, ctx: "Context", of: moderngl.Framebuffer, size: tuple[int, int], owns: tuple[Any, ...] = ()) -> None:
-        self._ctx, self.of, self.size, self._owns = ctx, of, size, owns
+        self._ctx, self.of, self.size, self.owns = ctx, of, size, owns
 
     @property
     def viewport(self) -> tuple[int, int, int, int]:
@@ -146,7 +146,7 @@ class Framebuffer:
 
     def read(self) -> bytes:
         """The colours, four parts to a dot, from the bottom up."""
-        picture = self._owns[0]
+        picture = self.owns[0]
         return bytes(self._ctx.resolved(picture.of if isinstance(picture, Texture) else picture).read())
 
     def release(self) -> None:
@@ -161,7 +161,7 @@ def _declared(source: str) -> tuple[str, dict[str, str], list[str], dict[str, An
     worth: dict[str, Any] = {}
 
     def seen(found: re.Match[str]) -> str:
-        kind, names = found[1], []
+        kind, names = found[1], list[str]()
         for each in re.split(r",(?![^()]*\))", found[2]):
             name, _, value = (part.strip() for part in each.partition("="))
             names.append(name)
@@ -355,7 +355,7 @@ class Context:
         self.size = size
         self.of.screen.size = size
         if self._sheet is None or self._sheet.size != size:
-            for old in (*(self._sheet._owns if self._sheet else ()), *(each for pair in self._flat.values() for each in pair[:1])):
+            for old in (*(self._sheet.owns if self._sheet else ()), *(each for pair in self._flat.values() for each in pair[:1])):
                 self.of.release(old)
             if self._sheet:
                 self._sheet.release()
@@ -369,7 +369,7 @@ class Context:
     def end(self) -> None:
         """Put it into the window."""
         if self._sheet:
-            self.of.present(self.resolved(self._sheet._owns[0]))
+            self.of.present(self.resolved(self._sheet.owns[0]))
         self._bound = None
 
     def resolved(self, picture: Any) -> Any:
@@ -386,7 +386,7 @@ class Context:
 
     def copy(self, to: Texture, target: Framebuffer) -> None:
         """What has been drawn so far, as a picture of the same size."""
-        self.of.copy_texture(target._owns[0], to.of)
+        self.of.copy_texture(target.owns[0], to.of)
         target.use()
 
     def release(self) -> None:

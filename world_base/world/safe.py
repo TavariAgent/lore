@@ -19,13 +19,17 @@ from dataclasses import dataclass, field
 from hashlib import blake2b
 from typing import Any, Final
 
+# pyright: reportPossiblyUnboundVariable=false
+# Without the package these names are missing, and `ready` stops anyone before they are reached.
+
 try:
     from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
     from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
-    HERE = True
+    _found = True
 except ImportError:  # a world of one's own needs none of it
-    HERE = False
+    _found = False
+HERE: Final = _found
 
 LONG: Final = 32  # bytes in a key
 

@@ -5,7 +5,7 @@ quicker, since nothing has to be carried to the card and back.
 """
 
 # mypy: disable-error-code="valid-type,no-untyped-def,untyped-decorator"
-# pyright: basic
+# pyright: basic, reportInvalidTypeForm=false
 
 from typing import Any
 

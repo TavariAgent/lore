@@ -60,7 +60,7 @@ DIZZY: Final = 6 * 64
 HOPS: Final = 3  # times one will jump aside before it stands its ground
 LEAP: Final = 8  # ticks a jump takes
 FULL: Final = 1024  # parts of a circle
-_SINE: Final = tuple(round(math.sin(math.tau * i / FULL) * LOOK) for i in range(FULL))
+SINE: Final = tuple(round(math.sin(math.tau * i / FULL) * LOOK) for i in range(FULL))
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,8 +193,8 @@ def _spot(life: Life, which: int, count: int, age: int, tick: int) -> tuple[int,
         turn -= side * leap * (LEAP - tick + life.hopped) // LEAP
     far = LOOK * (20 + min(life.chain, 20)) * (88 + (own >> 8) % 24) // 10_000
     small = (own >> 16) % FULL - way * pace * age * 3 // 16
-    aside = far * 27 // 20 * _SINE[turn % FULL] // LOOK + LOOK * _SINE[small % FULL] // LOOK // 24
-    above = far * 15 // 20 * _SINE[(turn + FULL // 4) % FULL] // LOOK + LOOK * _SINE[(small + FULL // 4) % FULL] // LOOK // 24
+    aside = far * 27 // 20 * SINE[turn % FULL] // LOOK + LOOK * SINE[small % FULL] // LOOK // 24
+    above = far * 15 // 20 * SINE[(turn + FULL // 4) % FULL] // LOOK + LOOK * SINE[(small + FULL // 4) % FULL] // LOOK // 24
     return aside, above + LOOK // 30
 
 

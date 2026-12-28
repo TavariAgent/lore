@@ -441,7 +441,7 @@ class Host:
                         if len(guest.flags) > flags and guest.flags[-1] not in guest.flags[:-1]:  # each kind once
                             self.log(f"[lore] {each.name} flagged: {guest.flags[-1]}")
                     case Facing() | Say() | Style():
-                        if isinstance(what, Say) and isinstance(what.text, str):
+                        if isinstance(what, Say) and isinstance(what.text, str):  # pyright: ignore[reportUnnecessaryIsInstance]  # off the wire
                             self.log(f"<{each.name}> {''.join(filter(str.isprintable, what.text))[:200]}")
                         self.server.aside(each.number, what)
                     case _:
@@ -511,7 +511,7 @@ class Host:
 
     def _judge(self, each: Visitor, claim: Proof) -> None:
         parts = (claim.key, claim.answer, claim.password)
-        if not all(isinstance(part, str) and len(part) < 200 for part in parts) or type(claim.species) is not int or type(claim.place) is not int:
+        if not all(isinstance(part, str) and len(part) < 200 for part in parts) or type(claim.species) is not int or type(claim.place) is not int:  # pyright: ignore[reportUnnecessaryIsInstance]  # off the wire
             raise Garbled("no proof at all")
         assert each.line is not None
         said = each.nonce.encode(), each.line.binding

@@ -746,7 +746,7 @@ class Server:
                     guest.spoke = now
                     self._everyone(Said(number, guest.name, text))
             case Style():
-                colours = what.colours if isinstance(what.colours, tuple) else ()
+                colours = what.colours if isinstance(what.colours, tuple) else ()  # pyright: ignore[reportUnnecessaryIsInstance]  # off the wire
                 if len(colours) <= 8 and all(type(c) is int and 0 <= c < 1 << 24 for c in colours):
                     guest.style = Style(_plain(what.title, 24), what.icon if what.icon in ICONS else "", colours)
                     if self._store:
@@ -1509,7 +1509,7 @@ def _plain(text: object, most: int) -> str:
     return "".join(letter for letter in text if letter.isprintable()).strip()[:most] if isinstance(text, str) else ""
 
 
-from . import charges, needs, orbs, rides, sleepers, wagons  # their rules need `confirm`, which is up there
+from . import charges, needs, orbs, rides, sleepers  # their rules need `confirm`, which is up there
 
 
 class LocalPost:

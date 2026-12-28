@@ -141,7 +141,7 @@ def _spread(what: npt.NDArray[np.int64]) -> npt.NDArray[np.int64]:
     wide = 2 * SHINES + 1
     for axis in range(3):
         padded = np.concatenate([np.zeros_like(np.take(what, [0], axis)), np.cumsum(what, axis=axis)], axis=axis)
-        size = what.shape[axis]
+        size = int(what.shape[axis])
         at = np.arange(size)
         what = np.take(padded, np.minimum(at + SHINES + 1, size), axis) - np.take(padded, np.maximum(at - SHINES, 0), axis)
     shares: npt.NDArray[np.int64] = what // wide ** 3

@@ -25,7 +25,7 @@ from ..world.ground import Ground
 from ..world.planet import apart, face_of, home, seen_from
 from ..world.ring import STEPS_PER_M
 from . import poses
-from .bodies import Bodies, Pose, Turn, standing
+from .bodies import Bodies, Turn, standing
 from .company import posed
 from .sparks import LASTS, Bolt, Spark
 

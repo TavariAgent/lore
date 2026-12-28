@@ -1,7 +1,6 @@
 """Draws the live land. Owns the GPU buffers; belongs to the thread with the context."""
 
 import math
-from pathlib import Path
 from typing import Final
 
 import numpy as np

@@ -177,7 +177,9 @@ def _uncrowded(seed: int, lakes: list[Lake], natural: Natural, clear: int, corne
         size = SORTS[number].square
         beside = [{((lake.x + i) // size, (lake.y + j) // size) for i in (-lake.reach, lake.reach) for j in (-lake.reach, lake.reach)}
                   for lake in lakes]
-        great = {(each.x // size, each.y // size): each for each in _in(seed, number, set().union(*beside), natural, clear, corner)}
+        wanted: set[tuple[int, int]] = set()
+        wanted.update(*beside)
+        great = {(each.x // size, each.y // size): each for each in _in(seed, number, wanted, natural, clear, corner)}
         for n, (lake, squares) in enumerate(zip(lakes, beside, strict=True)):
             for each in (great[at] for at in squares if at in great):
                 room = each.reach + lake.reach

@@ -417,6 +417,7 @@ def volcano(seed: int) -> Volcano:
     """The one volcano: somewhere on the northern ice, two thirds of the way out from the pole, with no giant in its way."""
     own = seed ^ NORTH * _FACE_SALT
     middle = FACE_QUADS // 2
+    x, y = middle, middle  # named before the search, which always finds somewhere better
     for n in range(200):
         luck = int(lattice(own, 97, np.array([n]), np.array([0]))[0])
         far = 750_000 + (luck & 0xFFFF) * 150_000 // 0x10000  # 3,000 to 3,600 km

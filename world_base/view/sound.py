@@ -109,8 +109,7 @@ def rain() -> F32:
     hiss = luck.normal(size=long).astype(np.float32)
     drops = np.zeros(long, dtype=np.float32)
     drops[luck.integers(0, long, 2600)] = luck.random(2600).astype(np.float32) ** 3
-    out: F32 = (_smooth(hiss, 14) - 0.6 * _smooth(hiss, 220)) * 0.5 + _smooth(drops, 30) * 0.5
-    return out
+    return ((_smooth(hiss, 14) - 0.6 * _smooth(hiss, 220)) * 0.5 + _smooth(drops, 30) * 0.5).astype(np.float32, copy=False)
 
 
 def thunder() -> F32:

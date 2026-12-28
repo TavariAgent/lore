@@ -2,6 +2,13 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next.
 
+## 0.3.2, mown grass
+
+It plays together with 0.3.0 and 0.3.1.
+
+- **A server no longer dies of mown grass.** About an hour and a half after grass was cut, the server stopped, and stopped again every time it was started. A world this happened to needs nothing done to it: the grass grows back.
+- **Tidier types,** for whoever reads the source: the strict check of the world and the view comes up clean.
+
 ## 0.3.1, sound and a body
 
 It plays together with 0.3.0: a server and its players may have either.

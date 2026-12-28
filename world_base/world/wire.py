@@ -5,9 +5,9 @@ classes named by `carry`. A stranger's bytes can therefore be nonsense, but neve
 """
 
 import struct
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import fields, is_dataclass
-from typing import Any, Final
+from typing import Any, Final, cast
 
 DEEPEST: Final = 12  # rows within rows
 _NONE, _TRUE, _FALSE, _INT, _FLOAT, _TEXT, _ROW, _LIST, _MADE, _BYTES = range(10)
@@ -28,7 +28,7 @@ def carry(*kinds: type) -> None:
             _CARRIED.append(kind)
 
 
-def _parts(kind: type) -> tuple[str, ...]:
+def _parts(kind: type[Any]) -> tuple[str, ...]:
     named: tuple[str, ...] | None = getattr(kind, "_fields", None)
     return named if named is not None else tuple(each.name for each in fields(kind))
 
@@ -41,7 +41,7 @@ def _count(out: bytearray, number: int) -> None:
 
 
 def _write(out: bytearray, what: Any) -> None:
-    kind = type(what)
+    kind = type(cast("object", what))
     if kind in _NUMBER:
         out.append(_MADE)
         out.append(_NUMBER[kind])
@@ -72,8 +72,9 @@ def _write(out: bytearray, what: Any) -> None:
         out += what
     elif isinstance(what, tuple | list):
         out.append(_ROW if isinstance(what, tuple) else _LIST)
-        _count(out, len(what))
-        for each in what:
+        row = cast("Sequence[Any]", what)
+        _count(out, len(row))
+        for each in row:
             _write(out, each)
     else:
         raise TypeError(f"{kind.__name__} does not travel")
@@ -162,4 +163,4 @@ def unpack(data: bytes, allowed: Collection[type] | None = None) -> Any:
 
 
 def travels(kind: type) -> bool:
-    return kind in _NUMBER and (is_dataclass(kind) or hasattr(kind, "_fields"))
+    return kind in _NUMBER and (hasattr(kind, "_fields") or is_dataclass(kind))

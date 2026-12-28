@@ -23,7 +23,7 @@ from .life import Life
 from .mods import BEST, MODS, SINGULAR
 from .planet import apart
 from .ring import STEPS_PER_M
-from .spirits import FULL, _SINE as SINE
+from .spirits import FULL, SINE
 from .things import RUNE, Make, Mod, chosen, gear, make_of
 
 if TYPE_CHECKING:

@@ -125,6 +125,7 @@ def talk(address: str, port: int, what: object, kind: type, waits: float = WAITS
 
 def look(address: str, port: int) -> tuple[list[Row], float]:
     """Everything a server says when it is asked: itself, its list, and how far away it is."""
+    said: Listing
     said, took = talk(address, port, Ask(), Listing)
     if type(said.rows) is not tuple:
         raise ValueError("that is no list")
@@ -198,7 +199,7 @@ class Directory:
             return Heard(REFUSED, place, "whoever keeps this list has taken you off it")
         if not (self.anywhere or public(place)):
             return Heard(REFUSED, place, "nobody outside could reach that address")
-        named = isinstance(said, Row) and isinstance(said.address, str) and web_name(said.address)
+        named = isinstance(said, Row) and isinstance(said.address, str) and web_name(said.address)  # pyright: ignore[reportUnnecessaryIsInstance]  # off the wire
         where = (said.address, 443) if named and said else (place, port)
         if where[0] in self.shunned:
             return Heard(REFUSED, place, "whoever keeps this list has taken you off it")

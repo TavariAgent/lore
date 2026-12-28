@@ -96,8 +96,7 @@ class Mists:
     @staticmethod
     def _between(cloud: _Cloud, now: float) -> Dense:
         part = min(max((now - cloud.since) / TAKES_S, 0.0), 1.0)
-        out: Dense = cloud.was + (cloud.now - cloud.was) * np.float32(part)
-        return out
+        return (cloud.was + (cloud.now - cloud.was) * np.float32(part)).astype(np.float32, copy=False)
 
     def _clouds(self, eye: Spot, now: float) -> list[npt.NDArray[np.float64]]:
         rows: list[npt.NDArray[np.float64]] = []
@@ -113,7 +112,8 @@ class Mists:
             deep = core.copy()  # what is thick all round cannot be seen, unless one stands in it
             for axis in range(3):
                 deep &= np.roll(core, 1, axis) & np.roll(core, -1, axis)
-            i, j, k = (np.arange(size) + 0.5 + at for size, at in zip(dense.shape, corner, strict=True))
+            axes: list[npt.NDArray[np.float64]] = [np.arange(size, dtype=np.float64) + 0.5 + corner[axis] for axis, size in enumerate((ACROSS, ACROSS, TALL))]
+            i, j, k = axes
             deep &= i[:, None, None] ** 2 + j[None, :, None] ** 2 + k[None, None, :] ** 2 > 36
             cells = np.argwhere(seen & ~deep)
             if not len(cells):

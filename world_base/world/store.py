@@ -16,7 +16,7 @@ from dataclasses import asdict
 from pathlib import Path
 from hashlib import blake2b
 from secrets import randbelow, token_bytes
-from typing import Any, Final, NamedTuple
+from typing import Any, Final, NamedTuple, cast
 
 from .body import Body
 from .cells import Removal
@@ -182,7 +182,8 @@ class Store:
         if row[4] and row[4] != self._sealed(row[5], *row[:4]) and row[5] not in self.broken:
             self.broken.append(row[5])
         # By name, so a save from before an attribute existed simply starts it at nothing.
-        kept = {k: tuple(map(int, v)) if isinstance(v, list) else int(v) for k, v in json.loads(row[3]).items() if k in KEPT} if row[3] else None
+        saved: dict[str, Any] = json.loads(row[3]) if row[3] else {}
+        kept = {k: tuple(map(int, cast("list[int]", v))) if isinstance(v, list) else int(v) for k, v in saved.items() if k in KEPT} if row[3] else None
         return Body(*row[:3]), Life(**kept) if kept else None  # type: ignore[arg-type]
 
     def everyone(self) -> list[tuple[str, Body, Life, str]]:
@@ -216,8 +217,13 @@ class Store:
     def works(self) -> list[Work]:
         rows: list[dict[str, Any]] = [json.loads(row[0]) for row in self._db.execute("SELECT what FROM works")]
         # Before there was a word for it, what had been poured was marked by its harm.
-        return [Work(**{**row, "bag": tuple(row["bag"]), "hurt": max(row["hurt"], 0), "poured": row.get("poured", row["hurt"] < 0)}) for row in rows
-                if row["kind"] < len(PIECES)]
+        found: list[Work] = []
+        for row in rows:
+            if row["kind"] < len(PIECES):
+                row.setdefault("poured", row["hurt"] < 0)  # asked before the harm is put right
+                row["bag"], row["hurt"] = tuple(row["bag"]), max(row["hurt"], 0)
+                found.append(Work(**row))
+        return found
 
     def build(self, number: int, work: Work | None) -> None:
         with self._db:

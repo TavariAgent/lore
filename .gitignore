@@ -28,3 +28,6 @@ __pycache__/
 .ruff_cache/
 Thumbs.db
 desktop.ini
+
+# Internal notes, kept on this computer.
+development-notes.md

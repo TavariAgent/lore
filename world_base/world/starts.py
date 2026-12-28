@@ -7,7 +7,7 @@ lives there is a fair match. Whatever hunts there is as strong as that (elites.p
 import json
 from dataclasses import astuple, dataclass
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import numpy as np
 
@@ -96,7 +96,7 @@ def _on(seed: int, face: int) -> tuple[int, int]:
 
 def find_starts(seed: int) -> tuple[Start, ...]:
     """All six, the mildest first. The first is where whoever says nothing begins. Takes a while: see `starts`."""
-    order = np.argsort(lattice(seed, 96, np.arange(len(_NAMES)), np.zeros(len(_NAMES), dtype=np.int64)), kind="stable").tolist()
+    order: list[int] = np.argsort(lattice(seed, 96, np.arange(len(_NAMES)), np.zeros(len(_NAMES), dtype=np.int64)), kind="stable").tolist()
     found: list[Start] = []
     for face in range(FACES):
         x, y = _on(seed, face)
@@ -118,7 +118,7 @@ def starts(seed: int, folder: Path | None = None) -> tuple[Start, ...]:
     """The same, looked up if they came with the game, or have been worked out on this machine before."""
     for where in (SHIPPED, folder):
         try:
-            rows = json.loads(_file(seed, where).read_text(encoding="utf-8")) if where else []
+            rows: Any = json.loads(_file(seed, where).read_text(encoding="utf-8")) if where else []
             old = tuple(Start(str(name), int(x), int(y), tuple(map(int, rings))) for name, x, y, rings in rows)
             if len(old) == FACES:
                 return old

@@ -5,7 +5,7 @@ the GPU draws, in integers. What you see is what you stand on, and a server
 without a GPU gets the same answer.
 """
 
-from functools import lru_cache
+from functools import lru_cache, partial
 from typing import Final
 
 import numpy as np
@@ -71,9 +71,9 @@ class Ground:
         self.field = Field(seed, walls, caves)
         self._tile = lru_cache(maxsize=1024)(self._read)
         self._glance = lru_cache(maxsize=4096)(self._look_down)
-        self._plot = lru_cache(maxsize=1024)(lambda x, y: plot(seed, x, y))
-        self._veins = lru_cache(maxsize=512)(lambda x, y: veins.plot(seed, self.field, self.height, x, y))
-        self._lush = lru_cache(maxsize=32768)(lambda i, j: grass.lush(self, i, j))
+        self._plot = lru_cache(maxsize=1024)(partial(plot, seed))
+        self._veins = lru_cache(maxsize=512)(partial(veins.plot, seed, self.field, self.height))
+        self._lush = lru_cache(maxsize=32768)(partial(grass.lush, self))
         self.works = Works()
         self.taken: set[Name] = set()  # what grew here and does not any more
         self.changes = 0  # deeds done, for whoever draws them
@@ -216,6 +216,8 @@ class Ground:
 
     def plant(self, across: int, along: int, place: int) -> Plant | None:
         """The one by this name, whether or not it still stands."""
+        if place < 0:  # mown grass: taken like a plant, but no plant has this name
+            return None
         if place >= PLACES:
             return veins.vein(self.seed, self.field, self.height, across, along, place - PLACES)
         return self.grown(across >> PLOT_BITS - PLANT_BITS, along >> PLOT_BITS - PLANT_BITS).get((across, along, place))
