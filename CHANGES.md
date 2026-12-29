@@ -13,6 +13,12 @@ The land is another one, so every world begins anew, and it does not play togeth
 - **Kestrel Heath lies somewhere else,** some 7,000 km away: on open grass again, with a giant to be seen and a pond near it. The other five starts are where they were.
 - **Some ground is kept free.** Ruins will stand there one day, so nothing can be built on it. It is less than one part in two hundred of the land, and the game says so if you try.
 
+## 0.3.5, on your feet again
+
+It plays together with 0.3.3 and 0.3.4.
+
+- **Your legs walk again after you sat down.** Whoever had meditated, or sat in a boat or on an engine, stood up but never quite: from then on their legs stayed still and both arms swung together, until the game was started again. It was the same for everybody one saw get up.
+
 ## 0.3.4, less to draw
 
 It plays together with 0.3.3.

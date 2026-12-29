@@ -154,7 +154,7 @@ class People:
         dx, dy = apart(actor.x, actor.y, x, y)
         actor.pace.go(dx / M, dy / M, passed)
         actor.x, actor.y = x, y
-        actor.sitting += (float(sits) - actor.sitting) * min(1.0, passed * 6)
+        actor.sitting = poses.toward(actor.sitting, float(sits), passed * 6)
         if time - actor.checked > 0.25:
             actor.checked, actor.light = time, self._cast.light_on(x, y, round(z))
         who: Intro | None = self._link.known.get(now.number)

@@ -1867,11 +1867,12 @@ class Game:
             self._ferry(self._eye(owed), now, passed)
             self._see_hands(self._eye(owed))
             guarding = 1.0 if self.me.life.guarding else 0.0
-            self.moves.guard += (guarding - self.moves.guard) * min(1.0, passed * 14)
+            self.moves.guard = poses.toward(self.moves.guard, guarding, passed * 14)
             self._burn(now, passed, ticks)
             self._notice(now)
             self._trance(now, passed)
-            self.moves.sitting += (float(self.me.life.sitting > 0 or self.me.life.riding == IN_BOAT or self.me.life.riding == ABOARD and self._carrier() == ON_ENGINE) - self.moves.sitting) * min(1.0, passed * 5)
+            sits = self.me.life.sitting > 0 or self.me.life.riding == IN_BOAT or self.me.life.riding == ABOARD and self._carrier() == ON_ENGINE
+            self.moves.sitting = poses.toward(self.moves.sitting, float(sits), passed * 5)
             self.moves.blade = self._hold(now)
             own = self._eye(owed)
             x, y, z = self._camera(*own)
