@@ -18,7 +18,8 @@ DOES: Final[dict[str, tuple[str, int]]] = {
     "counter": ("Counter", glfw.KEY_C), "use": ("Gather, open, bring, dig, drink", glfw.KEY_E), "take": ("Take what lies in an outline, or drag a body", glfw.KEY_Q),
     "menu": ("Yourself, and every other page", glfw.KEY_TAB), "bag": ("Your bag", glfw.KEY_I), "craft": ("Craft and forge", glfw.KEY_K),
     "condition": ("Your condition: food, water, air", glfw.KEY_U),
-    "build": ("Build", glfw.KEY_B), "turn": ("Turn a piece", glfw.KEY_R), "unbuild": ("Take a piece down", glfw.KEY_X),
+    "build": ("Build", glfw.KEY_B), "turn": ("Turn a piece", glfw.KEY_R), "unbuild": ("Take a piece down, or an outline away", glfw.KEY_X),
+    "snap": ("Building: pieces join what is there, or not", glfw.KEY_GRAVE_ACCENT),
     "lock": ("Lock, or pick a lock", glfw.KEY_Z), "meditate": ("Sit and meditate", glfw.KEY_M), "legend": ("Call a legend", glfw.KEY_G),
     "view": ("See yourself", glfw.KEY_V), "lantern": ("Lantern", glfw.KEY_T), "sound": ("Sound on or off", glfw.KEY_N),
     "relief": ("Depth in the ground, on or off", glfw.KEY_O),
@@ -35,7 +36,7 @@ _NAMED: Final = {
     glfw.KEY_SPACE: "Space", glfw.KEY_LEFT_CONTROL: "Ctrl", glfw.KEY_LEFT_SHIFT: "Shift", glfw.KEY_LEFT_ALT: "Alt", glfw.KEY_TAB: "Tab",
     glfw.KEY_ENTER: "Enter", glfw.KEY_BACKSPACE: "Backspace", glfw.KEY_RIGHT_SHIFT: "Right shift", glfw.KEY_RIGHT_CONTROL: "Right ctrl",
     glfw.KEY_RIGHT_ALT: "Right alt", glfw.KEY_CAPS_LOCK: "Caps lock", glfw.KEY_UP: "Up", glfw.KEY_DOWN: "Down", glfw.KEY_LEFT: "Left",
-    glfw.KEY_RIGHT: "Right", glfw.KEY_SLASH: "/", glfw.KEY_COMMA: "Comma", glfw.KEY_PERIOD: "Period", glfw.KEY_BACKSLASH: "Backslash", glfw.KEY_INSERT: "Insert", glfw.KEY_DELETE: "Delete", glfw.KEY_HOME: "Home",
+    glfw.KEY_RIGHT: "Right", glfw.KEY_SLASH: "/", glfw.KEY_COMMA: "Comma", glfw.KEY_PERIOD: "Period", glfw.KEY_BACKSLASH: "Backslash", glfw.KEY_GRAVE_ACCENT: "Backtick", glfw.KEY_INSERT: "Insert", glfw.KEY_DELETE: "Delete", glfw.KEY_HOME: "Home",
     glfw.KEY_END: "End", glfw.KEY_PAGE_UP: "Page up", glfw.KEY_PAGE_DOWN: "Page down"}
 
 

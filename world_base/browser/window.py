@@ -21,7 +21,7 @@ _CODES: Final[dict[str, int]] = {
     "BracketRight": 93, "Backquote": 96, "IntlBackslash": 162, "Escape": 256, "Enter": 257, "Tab": 258, "Backspace": 259, "Insert": 260, "Delete": 261, "ArrowRight": 262,
     "ArrowLeft": 263, "ArrowDown": 264, "ArrowUp": 265, "PageUp": 266, "PageDown": 267, "Home": 268, "End": 269, "CapsLock": 280, "NumpadEnter": 335,
     "ShiftLeft": 340, "ControlLeft": 341, "AltLeft": 342, "ShiftRight": 344, "ControlRight": 345, "AltRight": 346}
-_NAMES: Final = {"KEY_SPACE": 32, "KEY_COMMA": 44, "KEY_PERIOD": 46, "KEY_SLASH": 47, "KEY_BACKSLASH": 92, "KEY_ESCAPE": 256, "KEY_ENTER": 257, "KEY_TAB": 258,
+_NAMES: Final = {"KEY_SPACE": 32, "KEY_COMMA": 44, "KEY_PERIOD": 46, "KEY_SLASH": 47, "KEY_BACKSLASH": 92, "KEY_GRAVE_ACCENT": 96, "KEY_ESCAPE": 256, "KEY_ENTER": 257, "KEY_TAB": 258,
                  "KEY_BACKSPACE": 259, "KEY_INSERT": 260, "KEY_DELETE": 261, "KEY_RIGHT": 262, "KEY_LEFT": 263, "KEY_DOWN": 264, "KEY_UP": 265, "KEY_PAGE_UP": 266,
                  "KEY_PAGE_DOWN": 267, "KEY_HOME": 268, "KEY_END": 269, "KEY_CAPS_LOCK": 280, "KEY_KP_ENTER": 335, "KEY_LEFT_SHIFT": 340, "KEY_LEFT_CONTROL": 341,
                  "KEY_LEFT_ALT": 342, "KEY_RIGHT_SHIFT": 344, "KEY_RIGHT_CONTROL": 345, "KEY_RIGHT_ALT": 346}

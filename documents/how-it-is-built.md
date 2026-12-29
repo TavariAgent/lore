@@ -121,7 +121,7 @@ asks about water asks `ground.water(x, y)`: swimming, boats, flames, fluids, wha
 - Each of four `SORTS` (great lakes, lakes, ravine pools, ponds) divides a face into squares, and a square holds one or none. It looks for the lowest
   ground in its square, asks the land on two rings around how low it gets, and lies half a metre under that. So nothing has to hold it in.
 - A ravine has no rim along its length, so its pools get a sill of rock at either end. Rivers that step down from one to the next were tried for
-  0.4.0 and left out: floors here fall too steeply and unevenly for a bed on corners 4 m apart, so a tenth of the water stood over its own banks.
+  0.3.5 and left out: floors here fall too steeply and unevenly for a bed on corners 4 m apart, so a tenth of the water stood over its own banks.
 - A smaller lake gives way to a greater one. All keep clear of the seams, so there is nothing to mix there.
 - Finding out about a square costs some 60 places, and is remembered. Round a player that is little. Places scattered over a country would each pay
   for it, so whoever only glances asks `grow(..., wet=False)`.
@@ -702,6 +702,9 @@ What a rule changes outside the player is a **deed**: a `Mark` (this piece becam
 happened there since, and never where the server has spoken of the same thing meanwhile. If it agrees, everyone else hears of it, and it is written down.
 
 - **Outlines** are free, 240 to a neighbourhood. `bring` pays in what is missing from anyone's bag, and what lies there can be robbed.
+- **They go again** by `unplan`, up to 16 in one call and all or none of them, from as far off as `outline` puts them down (`FAR_PLAN`). One's own, or anybody's for an admin, and never what stands. What was brought goes into
+  the bag of whoever takes the outline away, and if there is no room for all of it, nothing happens. An outline does not know who brought what, so one that has something in it goes only from within reach of an arm, like everything that is taken.
+  Else its owner could empty it from outside the house it is in. `why_not_unplan` says what is in the way, to the rules and to the screen.
 - **Locks** are a row of five spirits out of six kinds. Only the server ever knows it. An attempt goes there as a `Rite`, and the answer
   comes back a second later as a `Key`, set for a tick ahead like an attack. Five wrong rows, and that lock is deaf to that player for five minutes.
   There are 7,776 rows, so guessing takes days.
@@ -709,6 +712,17 @@ happened there since, and never where the server has spoken of the same thing me
 - **What grew** and was taken is there again after an hour and a half, unless something was built there or someone stands near.
 
 `view/homes.py` draws them with the shader of the woods, all in one call.
+
+**Joining** is the screen's business alone: the rules take a piece anywhere on the grid. `view/joints.py` tells from the boxes of a piece what it is (`sort_of`: floor, wall, roof, stairs, post, block, leaf, torch), and `_joints` has where one of
+these goes at another, and where one has to look to have it there. So a new row in `PIECES` joins by itself if it has the measures of the others: 3 m long, 3 m high, its foot in the middle. What is a station, a chest, a light or a wagon stands where one likes.
+
+- `hands.planned` takes the joint that is nearest to the look, on its whole way to the ground, so one can look through the outline of a wall at the edge behind it. A joint that several pieces offer counts as nearer, which is why a roof goes over the
+  room and not beside it, and one that wants the piece turned as a little farther. Each has to pass `held_up` and `may_build` and must not be taken, or the next one is tried. With none left, or with the key for it off, the piece hangs where one looks, as it always did.
+- A floor on walls has its top level with theirs, so that the walls of the next storey stand on both, and all storeys are 3 m.
+- Everything near is gathered into arrays once (`Around`), and again only when `works.version` changes or one has walked on 4 m. A picture then costs a few sums over them.
+- Nothing joins across the edge of a face, where the grid turns.
+
+`view/plans.py` is what else goes on with a piece before us: which outline is marked, the key that takes it away and is held for all, and the words for it.
 
 ## Veins and mines
 
@@ -1023,7 +1037,7 @@ The folder `browser/`, and `site/` for what is around it. It is the same game: `
 ## The menus
 
 `view/board.py` paints a page of columns into one picture, and only when something on it changed. `view/pages.py` says what is on each page.
-`view/front.py` is the first page of all. `view/hands.py` works out what a player looks at and could work on.
+`view/front.py` is the first page of all. `view/hands.py` works out what a player looks at and could work on, `view/joints.py` where pieces join, and `view/plans.py` what goes on while one builds.
 
 ## Not here yet
 

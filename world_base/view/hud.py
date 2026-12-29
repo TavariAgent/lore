@@ -111,8 +111,9 @@ def _wrapped(font: Font, words: str, wide: float, kit: Kit, tall: int) -> list[s
 class Words:
     """A block of text that is only drawn again when it changes."""
 
-    def __init__(self, ctx: gl.Context, wide: int, panel: bool, kit: Kit) -> None:
-        self._ctx, self._wide, self._panel, self._kit = ctx, wide, panel, kit
+    def __init__(self, ctx: gl.Context, wide: int, panel: bool, kit: Kit, shaded: bool = False) -> None:
+        """On a panel, or else in the middle, where it may be `shaded`: grass and outlines make small letters hard to read."""
+        self._ctx, self._wide, self._panel, self._kit, self._shaded = ctx, wide, panel, kit, shaded
         self._said: tuple[tuple[Line, ...], float] | None = None
         self.texture: gl.Texture | None = None
 
@@ -138,6 +139,9 @@ class Words:
         pen = ImageDraw.Draw(image)
         if self._panel:
             pen.rounded_rectangle((0, 0, wide - 1, tall + margin - 1), 8 * scale, fill=(12, 12, 16, 165))
+        elif self._shaded:
+            half = max(_long(font, row, self._kit, key) for row, font, _, _, key in rows) / 2 + margin
+            pen.rounded_rectangle((max(wide / 2 - half, 0), margin / 2, min(wide / 2 + half, wide - 1), tall + margin / 2), 8 * scale, fill=(12, 12, 16, 150))
         for row, font, ink, down, key in rows:
             left = margin if self._panel else (wide - _long(font, row, self._kit, key)) / 2
             for piece in _pieces(row, self._kit, key):
@@ -326,7 +330,7 @@ class Hud:
         self._glass_vao, self._text_vao = ctx.vertex_array(self._glass, []), ctx.vertex_array(self._text, [])
         self.quests, self.word, self.sheet = Words(ctx, WIDE, True, kit), Words(ctx, 700, False, kit), Words(ctx, WIDE, True, kit)
         self.typed, self.chat = Words(ctx, 620, True, kit), Words(ctx, 520, True, kit)
-        self.hint = Words(ctx, 760, False, kit)
+        self.hint = Words(ctx, 760, False, kit, shaded=True)
         self._board = Picture(ctx)
         self._tags: dict[tuple[str, str, str], Picture] = {}
 

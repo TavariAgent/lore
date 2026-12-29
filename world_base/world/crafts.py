@@ -20,7 +20,7 @@ from .plants import KINDS, Plant
 from .quests import QUESTS
 from .ring import STEPS_PER_M
 from .shapes import Dice
-from .things import (AXE, FIBRE, BLUE, CRUCIBLE, GEAR, GIVES, GREEN, HOLDS, LEATHER, MOLTEN, PICK, RECIPES, RED, STUFF, Recipe, chosen, count, exchange, family_of, known, make_of,
+from .things import (AXE, Bag, FIBRE, BLUE, CRUCIBLE, GEAR, GIVES, GREEN, HOLDS, LEATHER, MOLTEN, PICK, RECIPES, RED, STUFF, Recipe, chosen, count, exchange, family_of, known, make_of,
                      pairs, real, receive, tier_of, unworn, with_more, without, worth)
 from .works import GHOST, GRID, LOCK, PIECES, Mark, Taken, Work, numbered, opened, settled
 
@@ -37,6 +37,7 @@ STEEP: Final = 7 * STEPS_PER_M // 20
 MOST_THROWN: Final = 24  # kinds of things at once. Of each there may be any number
 MOST_KEYS: Final = 400
 MOST_PLANS: Final = 240  # outlines waiting round one spot
+MOST_GONE: Final = 16  # and as many go at once
 _MINE: Final = {"axe": AXE, "pick": PICK}
 EDGES: Final = (SWORDS, GREATSWORD, DAGGERS)  # what mows well
 ANYWHERE: Final = 1 << 24  # places in one cell of 8 m: see plants.py and veins.py
@@ -364,11 +365,16 @@ def outline(who: Person, kind: int, x: int, y: int, z: int, turn: int) -> bool:
     number = numbered(kind, x, y, z, turn)
     if number in who.ground.works.all or not held_up(who, x, y, z) or not may_build(who, x, y):
         return False
-    if sum(not each.stands for each in who.ground.works.near(x, y, 24 * STEPS_PER_M)) >= MOST_PLANS:
+    if crowded(who, x, y):
         return False  # plans are free, so there has to be an end to them
     who.do(Mark(number, Work(number, kind, x, y, z, turn, who.mark), None))
     who.ready = who.tick + TICKS // 8
     return True
+
+
+def crowded(who: Person, x: int, y: int) -> bool:
+    """Are there as many outlines round here as there may be?"""
+    return sum(not each.stands for each in who.ground.works.near(x, y, 24 * STEPS_PER_M)) >= MOST_PLANS
 
 
 def may_build(who: Person, x: int, y: int) -> bool:
@@ -382,6 +388,60 @@ def held_up(who: Person, x: int, y: int, z: int) -> bool:
     if z <= ground.footing(x, y, z + 2 * STEPS_PER_M) + 2 * STEPS_PER_M:
         return True
     return any(abs(z - each.z) <= 4 * STEPS_PER_M for each in ground.works.near(x, y, 2 * STEPS_PER_M))
+
+
+def as_near_as_plans(who: Person, work: Work) -> bool:
+    """Is it no farther off than an outline may be put down?"""
+    return _reaches(who, work.x, work.y, work.z, FAR_PLAN)
+
+
+def why_not_unplan(who: Person, work: Work) -> str:
+    """What is in the way of taking an outline away again, or nothing."""
+    if work.stands or work.piece.wild:
+        return "It stands already"
+    if work.owner != who.mark and not who.admin:
+        return "Somebody else put it down"
+    if not allowed(who, work) and not who.admin:
+        return "It is locked"
+    if work.bag and not _reaches(who, work.x, work.y, work.z):
+        return "Something lies in it. Step up to it"
+    return "" if _with_all(who.life.bag, work.bag) is not None else "Your bag has no room for what lies in it"
+
+
+def _with_all(bag: Bag, more: Bag) -> Bag | None:
+    """A bag with all of another in it, or nothing if any of that does not fit."""
+    for thing, many in pairs(more):
+        fuller = with_more(bag, thing, many)
+        if fuller is None:
+            return None
+        bag = fuller
+    return bag
+
+
+@confirm
+def unplan(who: Person, *numbers: int) -> bool:
+    """Take outlines away again, from as far off as one puts them down: all of these, or none. One's own, and anybody's for an admin.
+    What was brought to one comes back to whoever takes it away. Nobody knows any more who brought it, so for that they have to stand
+    beside it, as for everything else one takes. Else an owner could empty it from outside the house it is in."""
+    life, gone = who.life, list[Work]()
+    if not 0 < len(numbers) <= MOST_GONE or len(set(numbers)) != len(numbers) or not _idle(who):
+        return False
+    bag: Bag | None = life.bag
+    for number in numbers:
+        work = _find(who, number, FAR_PLAN)
+        if work is None or bag is None or why_not_unplan(who, work):
+            return False
+        bag = _with_all(bag, work.bag)
+        gone.append(work)
+    if bag is None:
+        return False  # it would not all fit, and nothing may be lost
+    life.bag = bag
+    for work in gone:
+        for thing, _ in pairs(work.bag):
+            life.found |= 1 << thing if thing < GEAR else 0
+        who.do(Mark(work.number, None, work))
+    who.ready = who.tick + TICKS // 8
+    return True
 
 
 @confirm
@@ -660,4 +720,4 @@ def claim(who: Person, which: int) -> bool:
     return True
 
 
-__all__ = ["GRID", "become", "claim", "batter", "bring", "craft", "discard", "drink", "gather", "inlay", "keep", "lock", "mend", "outline", "pour", "prefer", "rob", "scoop", "unlock", "use", "wear"]
+__all__ = ["GRID", "become", "claim", "batter", "bring", "craft", "discard", "drink", "gather", "inlay", "keep", "lock", "mend", "outline", "pour", "prefer", "rob", "scoop", "unlock", "unplan", "use", "wear"]

@@ -38,7 +38,7 @@ from ..world.air import warmth
 from ..world.body import EYE, TICKS, UNIT, Body
 from ..world.beasts import spirit
 from ..world.combat import BEADS, BOW, CASTERS, IN_HAND, MELEE, MOSS_STAFF, WAND, Event, gone, window
-from ..world.crafts import POUR_MANA, POURS, STAIR_MANA, batter, bring, gather, may_build, mow, drag, ghost_stairs, outline, pour, rob, scoop, strip, unmoved, use
+from ..world.crafts import POUR_MANA, POURS, STAIR_MANA, MOST_PLANS, batter, bring, crowded, gather, mow, drag, ghost_stairs, outline, pour, rob, scoop, strip, unmoved, use
 from ..world.figures import BODIES, Colour
 from ..world.confirm import Facing, Link, Person, Say, Server, Style, enter
 from ..world.net import NoEntry, own_key, visit
@@ -64,7 +64,6 @@ from ..world.stream import Streamer
 from ..world.surface import U64, Patch
 from ..world.wards import PILE, near_heaps
 from ..world.winds import wind
-from ..world.works import PIECES
 from ..world import terrain, things, weather
 from .blur import Blur
 from .bodies import Bodies
@@ -82,6 +81,7 @@ from .front import Front
 from .kit import Kit
 from .grip import FOLLOW, WAITS, Angles, Grip, way_of
 from .hands import Aim, aimed, hint, middle, planned, slipped
+from .plans import Plans
 from .homes import Homes, Spot
 from .measure import Measure
 from .mists import Mists
@@ -91,7 +91,7 @@ from ..world.charges import CHARGES, hurl
 from .skins import METALS
 from .sparks import Sparks
 from .rides import Rides
-from .hud import FAINT, GOLD, INK, WARN, Gauge, Glass, Hud, Line, Need, quest_lines, trance_lines
+from .hud import FAINT, GOLD, INK, Gauge, Glass, Hud, Line, Need, quest_lines, trance_lines
 from .keys import KEYS
 from .pages import MEASURED, MEASURING, Menu
 from .scene import FOV, WATER, Scene, aim, view_rows
@@ -225,6 +225,7 @@ class Game:
         self.digging = False  # whether they set out to dig
         self.piece = -1  # what we are about to put down
         self.turned, self.lift = 0, 0
+        self.plans = Plans()
         self.plan_at: tuple[Spot, bool] | None = None
         self.changes = 0  # of the world, as far as it is drawn
         self.free = False  # the cursor, to reach for spirits with
@@ -374,7 +375,13 @@ class Game:
         elif does == "ride":
             self._ride()
         elif does == "turn":
-            self.turned = (self.turned + 1) % 4
+            self.turned = self.plans.turn(self.me, self.plan_at[0] if self.plan_at else None, self.turned)
+        elif does == "snap" and self.piece >= 0:
+            self.plans.snap = not self.plans.snap
+            self.sound.play("wield", 0.4)
+        elif does == "unbuild" and self.piece >= 0:
+            if words := self.plans.press():
+                self.say(words, "What stands comes down when no piece hangs before you.", passing=True)
         elif does == "use":
             self._use()
         elif does == "art":
@@ -487,6 +494,7 @@ class Game:
         """Have a piece ready to put down."""
         self._open("")
         self.piece, self.lift = kind, 0
+        self.plans.stop()
 
     def _wield(self, which: int) -> None:
         if wield(self.me, which):
@@ -565,7 +573,9 @@ class Game:
     def _toil(self) -> None:
         """What hands go on doing while a key is held."""
         me, aim = self.me, self.aim
-        if self._held("unbuild") and aim.work and me.tick >= me.ready:
+        if self.piece >= 0:
+            self._unplan()
+        elif self._held("unbuild") and aim.work and me.tick >= me.ready:
             if batter(me, aim.work.number):
                 self.sound.play("blocked" if aim.work.piece.skin in METALS else "dig", 0.8, self._ears(middle(aim.work)))
                 self.sprites.show("smoke_poof", middle(aim.work), 1.2, time.perf_counter(), lit=0.8)
@@ -604,12 +614,25 @@ class Game:
         elif self.digging and me.tick - self.dug > TICKS // 4 and self.strike(True):
             self.dug = me.tick
 
+    def _unplan(self) -> None:
+        """Take outlines away, one or all of ours: see plans.py."""
+        gone, (words, about) = self.plans.hold(self.me, self._held("unbuild"))
+        for work in gone[:4]:  # more would only be noise
+            self.sound.play("dig", 0.6, self._ears(middle(work)))
+        for work in gone:
+            self.sprites.show("smoke_poof", middle(work), 1.2, time.perf_counter(), lit=0.8)
+        if words:
+            self.say(words, about, passing=True)
+
     def _place(self) -> None:
         """Put the piece down that hangs before us."""
         if self.plan_at and self.plan_at[1] and outline(self.me, *self.plan_at[0]):
+            self.turned, self.plans.firm = self.plan_at[0][4], False  # the next one goes on in line
             self.sound.play("wield", 0.8)
         elif self.me.tick >= self.me.ready:
             self.sound.play("no", 0.4)
+            if self.plan_at and crowded(self.me, *self.plan_at[0][1:3]):
+                self.say(f"{MOST_PLANS} outlines wait here", "Bring them what they need, or take some away, and there is room for more.", passing=True)
 
     def _talk(self, key: int) -> None:
         """A key pressed while something is being said, other than its letters."""
@@ -1742,12 +1765,15 @@ class Game:
             self.woods.changed()
         self.aim, self.plan_at = Aim(), None
         if self.piece >= 0:
-            self.plan_at = planned(self.me, eye, self.look, self.piece, self.turned, self.lift)
+            self.plan_at = planned(self.me, eye, self.look, self.piece, self.turned, self.lift, self.plans.snap, self.plans.firm)
+            self.plans.see(self.me, eye, self.look)
         elif not self.fly and not self.free:
             self.aim = aimed(self.me, eye, self.look, self._magma_at)
         self.panes.update(self.body.x, self.body.y)
         plan, good = self.plan_at or (None, True)
-        self.homes.update(self.body.x, self.body.y, plan, good)
+        if plan is None:
+            self.plans.stop()
+        self.homes.update(self.body.x, self.body.y, None if self.plans.going else plan, good, self.plans.marked.number if self.plans.marked else 0, self.plans.going)
 
     def _hint(self) -> tuple[Line, ...]:
         if self.measure.going:
@@ -1756,11 +1782,7 @@ class Game:
         if self.menu.open:
             return ()
         if self.plan_at:
-            piece = PIECES[self.piece]
-            (_, x, y, _, _), good = self.plan_at
-            why = ("Nothing to hold on to here" if may_build(self.me, x, y) else "This ground is everyone's. Build a little further out" if self.ground.shared(x, y)
-                   else "This ground is kept for a ruin. Build a little further out")
-            return ((piece.name.capitalize(), 18, GOLD), ("[left] put it down   [turn] turn   wheel: higher or lower   [right] stop" if good else why, 14 if good else 18, INK if good else WARN))
+            return self.plans.lines(self.me, *self.plan_at, self.lift)
         low = "You are flying, close to the ground   [fly] walk" if self.fly and self.body.grounded else ""
         words = low or hint(self.me, self.aim) or self._aboard() or self._behind()
         return ((words, 15, INK),) if words else ()

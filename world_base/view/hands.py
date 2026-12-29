@@ -17,9 +17,12 @@ from ..world.wagons import weight
 from ..world.wards import PILE, steps
 from ..world.works import Work, numbered, settled, solid_boxes
 from .homes import Spot
+from .joints import around, fills
 
 type Place = tuple[int, int, int]
 _PACE: Final = STEPS_PER_M // 10
+MOST_FAR: Final = FAR_PLAN * 2 // 3  # how far off a piece hangs at most
+BURIED: Final = 3 * STEPS_PER_M // 2  # nothing joins on so far under the ground
 
 
 class Aim(NamedTuple):
@@ -120,24 +123,44 @@ def hint(who: Person, aim: Aim) -> str:
     return f"{name}" + (f"  {use} {does}" if does else "") if does else ""
 
 
-def planned(who: Person, eye: Place, look: tuple[int, int, int], kind: int, turn: int, lift: int) -> tuple[Spot, bool]:
-    """Where a piece would go down, and whether it may."""
-    ground = who.ground
+def planned(who: Person, eye: Place, look: Place, kind: int, turn: int, lift: int, snap: bool = True, firm: bool = False) -> tuple[Spot, bool]:
+    """Where a piece would go down, and whether it may. It joins what is there already, outlines too, if it finds a place for that near
+    where one looks: see joints.py. For that it is turned as it has to be, unless one is `firm` about it."""
+    ground, near = who.ground, around(who.ground.works, eye)
     long = max(1, math.isqrt(sum(part * part for part in look)))
-    most = FAR_PLAN * 2 // 3
+    ends, top = near.stops(eye, look, snap)
     x, y, z = eye
-    for far in range(STEPS_PER_M, most, STEPS_PER_M // 5):
+    far = STEPS_PER_M
+    while far < min(ends, MOST_FAR):
         nx, ny, nz = (at + part * far // long for at, part in zip(eye, look, strict=True))
-        if ground.earth(nx, ny, nz) or (work := ground.works.at(nx, ny, nz)) is not None and work.stands:
+        if ground.earth(nx, ny, nz):
+            top = None
             break
         x, y, z = nx, ny, nz
-    floor = ground.footing(x, y, z)
-    if z - floor < 3 * STEPS_PER_M // 2:  # near the ground, or on top of something: stand on it
+        far += STEPS_PER_M // 5
+    if snap:
+        for spot in near.fits(kind, eye, look, min(ends, far, MOST_FAR), turn, firm):
+            spot = (*spot[:3], spot[3] + lift, spot[4])
+            if spot[1:4] == settled(*spot[1:4]) and not ground.earth(*spot[1:3], spot[3] - min(lift, 0) + BURIED) and _may(who, spot, False):
+                return spot, True
+    if top is not None and ends < MOST_FAR:
+        z = top  # an outline: what goes on it will stand there as soon as it does
+    elif z - (floor := ground.footing(x, y, z)) < 3 * STEPS_PER_M // 2:  # near the ground, or on top of something: stand on it
         z = floor
-    x, y, z = settled(x, y, z + lift)
-    spot = kind, x, y, z, turn
-    good = numbered(*spot) not in ground.works.all and held_up(who, x, y, z) and may_build(who, x, y)
-    return spot, good
+    spot = kind, *settled(x, y, z + lift), turn
+    return spot, _may(who, spot, not snap)
+
+
+def _may(who: Person, spot: Spot, strictly: bool) -> bool:
+    """May it go there? The rules have the last word, and they would let the same wall stand twice in one place, turned half round."""
+    _, x, y, z, _ = spot
+    return (numbered(*spot) not in who.ground.works.all and not taken(who, spot, strictly) and held_up(who, x, y, z) and may_build(who, x, y))
+
+
+def taken(who: Person, spot: Spot, strictly: bool = True) -> bool:
+    """Is there such a piece in this place already? Unless strictly, any other wall counts for a wall, and so on."""
+    kind, x, y, z, turn = spot
+    return any((work.x, work.y, work.z) == (x, y, z) and fills(work, kind, turn, strictly) for work in who.ground.works.near(x, y))
 
 
 def middle(work: Work) -> Place:

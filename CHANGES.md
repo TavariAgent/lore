@@ -1,10 +1,10 @@
 # Changes
 
-A server and everyone on it need the same release. Worlds carry over from one to the next.
+A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
-## 0.4.0, not out yet
+## 0.3.5, a land to build on
 
-The land is another one, so every world begins anew, and it does not play together with anything before it.
+**The land is another one, so every world begins anew, and so does everybody in it.** The old one stays in its file. It does not play together with anything before it: a server and everybody on it need 0.3.5.
 
 - **Rougher ravines.** They wind, get wide and narrow, deep and shallow, with side cuts and broken walls.
 - **More water in them.** Pools lie behind sills of rock along most ravines, more than twice as many as there were.
@@ -12,16 +12,14 @@ The land is another one, so every world begins anew, and it does not play togeth
 - **More in the walls of caves:** half as much again of everything that lies there. The open rock of deserts has half the ore it had, since there was no reason to go anywhere else.
 - **Kestrel Heath lies somewhere else,** some 7,000 km away: on open grass again, with a giant to be seen and a pond near it. The other five starts are where they were.
 - **Some ground is kept free.** Ruins will stand there one day, so nothing can be built on it. It is less than one part in two hundred of the land, and the game says so if you try.
-
-## 0.3.5, on your feet again
-
-It plays together with 0.3.3 and 0.3.4.
-
+- **Pieces join.** Look at the edge of a floor, and the wall before you stands on it, turned to fit. At the end of a wall the next one goes on, and on top of it lies a floor or a roof. Doors find their doorways, posts their corners, stairs the next stairs, and a wall torch has its back to the wall. Outlines count like what stands, so a room is a few looks and as many clicks. The wheel and R do what they did, and **Backtick**, the key under Esc, lets pieces go anywhere again.
+- **Think again, from where you stand.** With a piece before you, the outline you look at is golden, and **X** takes it away, as far off as you can put one down. Hold X, and all of your own near by turn red, and go two seconds later. Let go in time, and they stay. What you brought to one comes back to you, but for that you have to step up to it.
+- **Easier to see what you build.** The piece in your hands is brighter than the outlines that are down already, the line under the crosshair has a shade behind it, and it says why a piece can't go somewhere.
 - **Your legs walk again after you sat down.** Whoever had meditated, or sat in a boat or on an engine, stood up but never quite: from then on their legs stayed still and both arms swung together, until the game was started again. It was the same for everybody one saw get up.
 
 ## 0.3.4, less to draw
 
-It plays together with 0.3.3.
+It was never released by itself. All of it is in 0.3.5.
 
 - **Measure this computer.** If the game is slow, open Settings and click it. For about a minute you stand still while one thing after another is left out of the picture: the ground, trees, grass, bodies, water, rain and more. Then a table says what each of them takes, on your graphics card and in Python, and whether it is the screen or the browser that holds the pictures back. It rains hard meanwhile, but only for you. Esc breaks it off. You can copy the table, and it is sent nowhere.
 - **A browser that does not use your graphics card** is told apart before you play. The page says so if it draws on the processor, which makes the game crawl, and names the card otherwise.

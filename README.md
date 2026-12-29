@@ -77,7 +77,7 @@ How everything works is in the [system guide](documents/system-guide.md).
 The sounds and ground textures in this repository are our own simple ones, made in code. The ones in the installer are bought, so they stay out. Its players can switch between both sets of sounds, under Settings. Everything runs
 without them. The pictures here were taken without them too.
 
-There is a release every week or two. Worlds carry over, but **a server and everyone on it need the same release:** the game says so if they do not. What is new stands in [CHANGES.md](CHANGES.md).
+There is a release every week or two. Worlds carry over unless [CHANGES.md](CHANGES.md) says otherwise, but **a server and everyone on it need the same release:** the game says so if they do not. What is new stands there too.
 
 ## Host it
 

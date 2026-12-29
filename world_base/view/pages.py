@@ -514,6 +514,10 @@ class Menu:
         spell = KEYS.spell
         how = [("Choose a piece", "It hangs before you as an outline. Click to put it down. The wheel lifts and lowers it, "
                 f"{spell('turn')} turns it, right click or {spell('build')} stops."),
+               ("It joins what is there", "Look at the edge of a floor and a wall stands on it, turned to fit. Look at the end of a wall and it goes on, at the top of one and a roof or a floor lies on it. "
+                f"Outlines count too. {spell('snap')} lets go of that, and brings it back."),
+               ("Think again", f"With a piece before you, {spell('unbuild')} takes away the golden outline you look at, however far off. Held, all of yours near by, once they have been red for two seconds. "
+                "If something lies in one, step up to it, and you get that back."),
                ("Bring what it needs", f"Hold {spell('use')} on an outline. Anyone may help, a few planks at a time, and once it has everything it stands."),
                ("Mind what you leave", f"What lies in an outline can be taken by anyone, with {spell('take')}. So can what is in a chest."),
                ("Lock it", f"{spell('lock')} locks a piece with a row of five spirits. Whoever learns the row, or guesses it, has a key for good. "
@@ -699,7 +703,7 @@ class Menu:
                  ("Carry", f"Stone and wood are heavy. Build a wagon, fill it, and pull it with {spell('take')}. It comes aboard with you, too. Who carries more than half of what they can, and eats and drinks, grows stronger by the hour."),
                  ("Blow up", f"What a sprite leaves becomes a charge in a cauldron, and {spell('throw')} throws it. It goes off after two and a half seconds, and walls are no match for it. Be elsewhere."),
                  ("Fly far", f"With a navigation orb a blimp finds its own way, while you sleep too. Click where to on the {spell('map')} page."),
-                 ("Build", f"{spell('build')} puts down outlines. {spell('use')} brings them what they need."),
+                 ("Build", f"{spell('build')} puts down outlines, which join what is there, and {spell('unbuild')} takes them away again. {spell('use')} brings them what they need."),
                  ("Pour", f"With a staff in hand, hold {spell('pour')}. Tide gives water, ember gives magma, which burns wood until its heat is spent and then is volcanic rock. Moss gives sap, which sets into wood."),
                  ("With others", f"{spell('talk')} to say something. Other players can hurt you, but not near home.")]
         leave = (Entry("Leave the game", do=self.game.leave, ink=GOLD), Entry("Your body stays where it is, asleep. So lie down behind a door that locks.", ink=FAINT, size=13))

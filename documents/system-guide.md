@@ -40,7 +40,8 @@ All of these can be changed on the Settings page (Tab).
 | **E** | hold it on what grows to take it, on an outline to bring what it needs, on water to drink, on bare ground to dig. Doors, chests, beds and work places open |
 | **Q** | take what lies in an outline. On a body or a wagon: pull it, or let go |
 | **B** | build. **R** turns a piece, the wheel lifts it |
-| **X, held** | take a piece down |
+| **Backtick** | under Esc. While you build: pieces join what is there, or go anywhere |
+| **X, held** | take a piece down. While you build: press it to take away the golden outline, hold it for all of yours near by |
 | **Z** | lock a piece, or say a lock its row. On a body: look through it |
 | **Left Alt** | do what a unique piece can do |
 | **H, held** | let a staff pour |
@@ -746,8 +747,12 @@ A piece that takes a unique rune is unique from then on, or stays what it was if
 **Anyone can build, anywhere but at the starts.** Nobody needs to be an admin for it. The first 40 m round each of the six starts are everyone's, so walk a little further out.
 
 1. **B**, and choose a piece. It hangs before you as an outline. R turns it, the wheel lifts it, click puts it down. That is free.
+   **It joins what is there,** outlines too. Look near the edge of a floor and a wall stands on it, near the end of a wall and it goes on in line, at its top and a floor or a roof lies on it. It turns by itself to fit. If you turn it, it stays as you
+   turned it until it is down. **Backtick** lets it go anywhere on the grid, and back. Benches, chests, beds, lights and wagons always stand where you look, only a wall torch looks for a wall.
 2. **Hold E** on the outline to bring what it needs. A few planks at a time will do, and anyone can help. Once it has everything, it stands.
 3. **X** takes your own work apart and gives everything back.
+
+**To take outlines away,** have any piece before you. The one you look at is golden, and X takes it away, up to 14 m off. Hold X, and all of your own that near turn red. Two seconds later they are gone, unless you let go. If something lies in one, step up to it first: you get back what is in it, whoever brought it.
 
 **For a home of your own:**
 

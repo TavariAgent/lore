@@ -16,20 +16,22 @@ from .woods import Rows, Woods, bevelled, plain_boxes
 
 SEEN_M: Final = 420.0
 NEAR_M: Final = 40.0
-NEAR, FAR, PLAN, OPEN, BARRED = range(5)  # how a piece is drawn. The last is an outline where it may not go
-_HOWS: Final = 5
+NEAR, FAR, PLAN, OPEN, BARRED, MARKED, HELD = range(7)  # how a piece is drawn. The last three are outlines: where it may not go or is about to be gone, the one a key would take away, and the one before us
+_HOWS: Final = 7
+_LIGHT: Final = {PLAN: ("ghost", 0.01), BARRED: ("barred", -0.01), MARKED: ("marked", -0.02), HELD: ("held", 0.0)}  # and how much smaller than the real one, in metres, so that the two never fight over the same spot
 _DOOR: Final = ((-5, -1, 0, -3, 9, 18),)  # turned on its hinge
 type Spot = tuple[int, int, int, int, int]  # kind, x, y, z, quarter turns
 
 
 def _rows(kind: int, how: int) -> Rows:
     piece = PIECES[kind]
-    boxes = _DOOR if how == OPEN else (*piece.boxes, *piece.panes) if how in (PLAN, BARRED) else piece.boxes
+    boxes = _DOOR if how == OPEN else (*piece.boxes, *piece.panes) if how in _LIGHT else piece.boxes
     if not boxes:  # all of it is glass: see glass.py
         return np.zeros((0, 8), dtype=np.float32)
     at = np.array(boxes, dtype=np.float32) / 8
-    if how in (PLAN, BARRED):  # a hair smaller than the real one, so that the two never fight over the same spot
-        return plain_boxes(at[:, :3] + 0.01, at[:, 3:] - 0.01, LAYER["ghost" if how == PLAN else "barred"])
+    if how in _LIGHT:
+        look, less = _LIGHT[how]
+        return plain_boxes(at[:, :3] + less, at[:, 3:] - less, LAYER[look])
     skin = LAYER[piece.skin]
     if how == FAR:
         return plain_boxes(at[:, :3], at[:, 3:], skin)
@@ -59,18 +61,19 @@ class Homes:
         return self._ctx.vertex_array(self._woods.program, [(self._mesh, "3f 3f 2f", "in_position", "in_normal", "in_look"),
                                                             (self._spots, "4f/i", "in_spot")])
 
-    def update(self, x: int, y: int, plan: Spot | None, good: bool = True) -> None:
-        """Gather what stands round here, and the piece about to be put down, red where it may not be."""
-        now = self._ground.works.version, x >> 13, y >> 13, plan, good
+    def update(self, x: int, y: int, plan: Spot | None, good: bool = True, marked: int = 0, going: tuple[int, ...] = ()) -> None:
+        """Gather what stands round here, and the piece about to be put down, red where it may not be. One outline may be marked, and any number about to go."""
+        now = self._ground.works.version, x >> 13, y >> 13, plan, good, marked, going
         if now == self._was:
             return
         self._was, self._anchor, self._count = now, (x, y), 0
         near = self._ground.works.in_sight(x, y, round(SEEN_M * STEPS_PER_M))
         self.fires = [((work.x, work.y, work.z + work.piece.boxes[-1][5] * STEPS_PER_M // 8), work.piece.glow / 10)
                       for work in near if work.stands and work.piece.glow]
-        found = [self._drawn(work, x, y) for work in near if not work.moves]  # bodies and wagons are drawn as what they are: see cast.py and carts.py
+        lit = {marked: MARKED} | dict.fromkeys(going, BARRED)
+        found = [self._drawn(work, x, y, lit) for work in near if not work.moves]  # bodies and wagons are drawn as what they are: see cast.py and carts.py
         if plan is not None:
-            found.append((plan[0] * _HOWS + (PLAN if good else BARRED), *apart(x, y, *plan[1:3]), plan[3], plan[4]))
+            found.append((plan[0] * _HOWS + (HELD if good else BARRED), *apart(x, y, *plan[1:3]), plan[3], plan[4]))
         if not found:
             return
         table = np.array(found, dtype=np.int64)
@@ -88,9 +91,9 @@ class Homes:
         self._vao.orders(orders)
         self._count = len(orders)
 
-    def _drawn(self, work: Work, x: int, y: int) -> tuple[int, int, int, int, int]:
+    def _drawn(self, work: Work, x: int, y: int, lit: dict[int, int]) -> tuple[int, int, int, int, int]:
         dx, dy = apart(x, y, work.x, work.y)
-        how = PLAN if not work.stands else OPEN if work.open and work.piece.opens else NEAR if max(abs(dx), abs(dy)) < NEAR_M * STEPS_PER_M else FAR
+        how = lit.get(work.number, PLAN) if not work.stands else OPEN if work.open and work.piece.opens else NEAR if max(abs(dx), abs(dy)) < NEAR_M * STEPS_PER_M else FAR
         return work.kind * _HOWS + how, dx, dy, work.z, work.turn
 
     def draw(self, target: gl.Framebuffer, eye: tuple[int, int, int], yaw: float, pitch: float, time: float, lantern: float,
