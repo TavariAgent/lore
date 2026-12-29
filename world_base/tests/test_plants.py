@@ -102,13 +102,11 @@ def test_no_tree_hangs_in_the_air_from_afar(kind):
 
 
 def test_trees_stand_on_the_land_that_is_drawn():
-    from world_base.view.woods import _STANDS, Woods, _land_under
+    from world_base.view.woods import _land_under
+    from world_base.world.plots import STANDS, find
     from world_base.world.segments import STRIDES, WIDTH_M
     from world_base.world.surface import generate
-    woods = Woods.__new__(Woods)
-    woods._ground, (hx, hy) = Ground(2026), find_home(2026)
-    key = woods._middle = hx >> PLOT_BITS, hy >> PLOT_BITS
-    rows, plants = woods._grow(key)[1]
+    rows = find(LAND, (False, HOME[0] >> PLOT_BITS, HOME[1] >> PLOT_BITS))[1].rows
     for level in (1, 2):
         wide = WIDTH_M[level] * M
         step = STRIDES[level] * 4 * M
@@ -117,11 +115,91 @@ def test_trees_stand_on_the_land_that_is_drawn():
             corners = generate(2026, np.array([[level, sx, sy]])).heights[0]
             a, b = (row[0] - sx * wide) // step + 1, (row[1] - sy * wide) // step + 1
             four = [int(corners[b + q, a + p]) for p, q in ((0, 0), (1, 0), (0, 1), (1, 1))]
-            assert min(four) - 1 <= row[_STANDS + level] <= max(four) + 1
+            assert min(four) - 1 <= row[STANDS + level] <= max(four) + 1
     here = {(2, int(rows[0, 0]) // (WIDTH_M[2] * M), int(rows[0, 1]) // (WIDTH_M[2] * M))}
     assert _land_under(rows[:1], here).tolist() == [2] and _land_under(rows[:1], set()).tolist() == [3]
-    woods._middle = key[0] + 50, key[1]
-    assert woods._grow(key)[1] is None  # left behind: not worked out at all
+
+
+def _woods(ground):
+    from world_base.view.woods import Woods
+    from world_base.world.runner import InlineRunner
+    woods = Woods.__new__(Woods)
+    woods._ground, woods._nature, woods._jobs = ground, ground.twin(), InlineRunner()
+    woods._plots, woods._asked, woods._stale = {}, set(), False
+    return woods
+
+
+def test_a_plot_comes_in_two_parts_and_nothing_is_missing():
+    from world_base.world.plots import STANDS, find
+    adit = LAND.field.caves.nearest_mine(*HOME)
+    across, along = adit[0] >> PLOT_BITS, adit[1] >> PLOT_BITS
+    props = []
+    for i in (-1, 0, 1):
+        at = across + i, along
+        (_, above), (_, below) = (find(LAND, (part, *at)) for part in (False, True))
+        assert above.plants == list(LAND.grown(*at).values()) and below.plants == list(LAND.veins(*at).values())
+        left = LAND.field.caves.props(at[0] << PLOT_BITS, at[1] << PLOT_BITS, 1 << PLOT_BITS)
+        assert len(above.rows) == len(above.plants) and len(below.rows) == len(below.plants) + len(left)
+        for part in (above, below):
+            assert part.rows[: len(part.plants), STANDS].tolist() == [LAND.stands(each) for each in part.plants]
+            assert part.rows[: len(part.plants), :3].tolist() == [[each.x, each.y, each.z] for each in part.plants]
+        assert below.rows[len(below.plants):, :3].tolist() == [[each.x, each.y, each.z] for each in left] and (below.rows[:, 4] >= 4).all()
+        props += left
+    assert props
+
+
+def test_what_was_taken_or_dug_while_a_job_was_away_is_gone_when_it_comes_back():
+    from world_base.world.plots import STANDS, find
+    tree, land = _tree(), LAND.twin()
+    woods, what = _woods(land), (False, tree.x >> PLOT_BITS, tree.y >> PLOT_BITS)
+    woods._middle = what[1:]
+    n = list(land.grown(*what[1:])).index(tree.name)
+
+    def stands():
+        return bool(woods._plots[what][0][n, STANDS])
+    found = find(woods._nature, what)
+    hole = Removal(tree.x, tree.y, tree.z, 2 * M)
+    land.field.remove(hole)
+    woods._take_in(*found)
+    assert not stands() and found[1].plants[n] == tree
+    land.field.restore(hole)
+    woods.changed([(tree.x >> 14, tree.y >> 14)])
+    assert stands()
+    land.taken.add(tree.name)
+    woods.changed()
+    assert not stands()
+    woods._middle = what[1] + 50, what[2]
+    woods._plots.clear()
+    woods._take_in(*find(woods._nature, what))
+    assert not woods._plots  # we are somewhere else by now
+
+
+def test_whoever_draws_waits_for_the_ore_and_the_rest_do_not(monkeypatch):
+    """It takes a third of a second to find under a mountain. Hands and gas ask for it in every frame, in a world of one's own even on the thread that draws."""
+    from random import Random
+
+    from world_base.view.hands import ARMS
+    from world_base.world import veins
+    from world_base.world.caves import Caves
+    from world_base.world.damp import Damp
+    from world_base.world.fluids import Fluids
+    from world_base.world.runner import InlineRunner
+    adit = LAND.field.caves.nearest_mine(*HOME)
+    ore = next(each for i in (0, -1, 1, -2, 2) for each in LAND.veins((adit[0] >> PLOT_BITS) + i, adit[1] >> PLOT_BITS).values() if each.z < LAND.height(each.x, each.y) - 3 * M)
+    spot = ore.x, ore.y, ore.z
+    drawn = Ground(SEED, caves=Caves(SEED, InlineRunner()))
+    assert LAND.mapped(*spot[:2], ARMS) and not drawn.mapped(*spot[:2], ARMS) and not drawn.twin().mapped(*spot[:2], ARMS)
+    whole, asked = veins.plot, []
+    monkeypatch.setattr(veins, "plot", lambda *what: asked.append(what[-2:]) or whole(*what))
+    Damp(drawn.twin(), Fluids(drawn), Random(1)).look([spot])
+    assert not asked
+    for i in (-1, 0, 1):
+        for j in (-1, 0, 1):
+            across, along = (spot[0] >> PLOT_BITS) + i, (spot[1] >> PLOT_BITS) + j
+            drawn.learn(across, along, veins=LAND.veins(across, along))
+    asked.clear()
+    assert drawn.mapped(*spot[:2], ARMS) and drawn.twin().mapped(*spot[:2], ARMS)
+    assert ore in drawn.veins_near(*spot, ARMS) and drawn.veins_near(*spot, ARMS) == LAND.veins_near(*spot, ARMS) and not asked
 
 
 def _sea(least, most, count=8, warm=True):

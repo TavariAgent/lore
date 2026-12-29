@@ -39,8 +39,8 @@ type Place = tuple[float, float, float]  # metres from the camera
 
 
 def light_at(ground: Ground, x: int, y: int, z: int) -> tuple[float, float]:
-    """How much sky and how much sun reaches a body: all of it, unless it is in a hole."""
-    if z >= ground.height(x, y) - M // 4 or not ground.broken(x, y):
+    """How much sky and how much sun reaches a body: all of it, unless it is in a hole that we know of."""
+    if z >= ground.height(x, y) - M // 4 or not ground.known(x, y, 27 * M) or not ground.broken(x, y):
         return 1.0, 1.0
     clear = 0
     for dx, dy, dz in _WAYS_UP:
@@ -165,7 +165,7 @@ class Cast:
                 done = min(1.0, 1 - left / lunge.leap)
                 along = done * max(far - (g.size // 2 + 3 * M // 4), 0) / far
                 x, y, _ = home(x + round(to_x * along), y + round(to_y * along))
-                z = z + ((body.z + M - g.size // 2 if flies else max(me.ground.footing(x, y, body.z + M // 2), 0)) - z) * done
+                z = z + ((body.z + M - g.size // 2 if flies else max(me.ground.seems(x, y, body.z + M // 2), 0)) - z) * done
                 if slime:
                     z += math.sin(done * math.pi) * (M + g.size // 2)
                 mood, part = ("leap", max(0.0, done)) if left > 0 else ("bay", 0.0)

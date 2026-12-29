@@ -3,6 +3,7 @@ import pytest
 
 moderngl = pytest.importorskip("moderngl")
 
+from world_base.tests.test_caves import LAND, MOUTH, unseen  # noqa: E402, F401
 from world_base.tests.test_planet import beside  # noqa: E402
 from world_base.view import gl  # noqa: E402
 from world_base.view.scene import FOV, MOVES_M, TURNS, Scene, Sight, in_sight, view_rows  # noqa: E402
@@ -98,6 +99,62 @@ def test_grass_is_asked_about_a_little_at_a_time(ctx, monkeypatch):
     while counts[-1]:
         picture(0.0)
     assert max(counts) == module._NEW and sum(counts) == len(grass._round)
+
+
+def test_drawing_never_works_out_caves(ctx, unseen):
+    """Grass, trees, walls and light come a little later where nobody has been, and are what they would have been."""
+    from world_base.view.cast import light_at
+    from world_base.view.grass import Grass
+    ground, aside = unseen
+    x, y = next((MOUTH[0] + i * 40 * STEPS_PER_M, MOUTH[1] + j * 40 * STEPS_PER_M) for i in range(-40, 40) for j in range(-40, 40)
+                if LAND.grass(MOUTH[0] + i * 40 * STEPS_PER_M >> 11, MOUTH[1] + j * 40 * STEPS_PER_M >> 11) > 60)
+    z = ground.top(x, y) + 2 * STEPS_PER_M
+    grass, woods, target = Grass(ctx, ground), Woods(ctx, ground), ctx.begin((64, 36))
+    woods._jobs = InlineRunner()  # as in a browser, where they are done between two pictures
+
+    def picture():
+        ground.known(x, y, 320 * STEPS_PER_M)
+        ground.field.explore(x, y)
+        ground.field.pump()
+        woods.update(x, y, 2.0, set())
+        light_at(ground, MOUTH[0], MOUTH[1], MOUTH[2])
+        ground.seems(*MOUTH)
+        grass.draw(target, (x, y, z), (0.0, 0.0, 0.0), 0.0, 0.0, 0.0, (0.0, 0.0), 0.0, [])
+    picture()
+    assert not grass._known and not woods._plots and not woods.settled and light_at(ground, *MOUTH) == (1.0, 1.0)
+    for _ in range(400):
+        aside.work()
+        picture()
+        if woods._plots and grass._at[2]:
+            break
+    whole = Grass(ctx, LAND)
+    assert len(grass._known) == len(grass._round) and grass._known == {at: whole._ask(*at) for at in grass._known}
+    assert light_at(ground, *MOUTH) == light_at(LAND, *MOUTH)
+
+
+def test_what_lies_in_the_walls_is_looked_for_only_close_by(ctx):
+    """Under a mountain it takes twenty times as long as the trees on top, and nobody sees it from afar."""
+    from world_base.view.woods import FAR_M, PLOT_M, SMALL_M
+    woods = Woods(ctx, LAND.twin())
+    asked = []
+
+    class Never:
+        def submit(self, what, wanted=None):
+            asked.append(what.args[1])
+            woods._plots[what.args[1]] = None
+
+        def drain(self):
+            return []
+    woods._jobs, woods._stale, woods._gathered = Never(), False, float("inf")
+    for _ in range(80):
+        woods.update(*MOUTH[:2], 2.0, set())
+        woods._asked.clear()
+    px, py = woods._middle
+    trees, below = ({what[1:] for what in asked if what[0] == which} for which in (False, True))
+    for found, reach in ((trees, FAR_M), (below, SMALL_M)):  # wherever on the plot one stands, all within reach is there
+        wide = int(np.ceil(reach / PLOT_M))
+        assert {(px + i, py + j) for i in range(-wide, wide + 1) for j in range(-wide, wide + 1) if np.hypot(max(abs(i) - 1, 0), max(abs(j) - 1, 0)) * PLOT_M < reach} <= found
+    assert len(below) < 25 < len(trees)
 
 
 def centre_colour(ctx, fbo, scene, x, y, z, pitch):

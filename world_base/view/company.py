@@ -107,7 +107,7 @@ class Company:
 
     def _floor(self, follower: Follower) -> float:
         body = self._me.body
-        floor = max(self._me.ground.footing(follower.x, follower.y, body.z + M), 0)
+        floor = max(self._me.ground.seems(follower.x, follower.y, body.z + M), 0)
         # Over a hole or up a wall it would leave the player: there it floats, as spirits can.
         return min(max(floor, body.z - 2 * M), body.z + 2 * M)
 

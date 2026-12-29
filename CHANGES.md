@@ -16,6 +16,9 @@ The rules changed, so it does not play together with anything before it: a serve
 - **A day lasts half an hour** and not an hour, so nights are shorter and come more often. Hunger, thirst and rot go as fast as they did, by your own clock. The hour in your world will be another one, once.
 - **Toxic rain** is rarer, and over sooner.
 - **Coming back to a server no longer makes you untouchable.** Whoever left and came back could not be struck by anything for as long as they had been there before.
+- **No more standing still when you come down from a flight.** Where nobody had been yet, the picture could stop for up to several seconds, because the caves below you had to be found first. Now that is done on the side while you are still up there, and grass and trees come a moment later if they have to. The caves are the same.
+- **Mines and mountains no longer bring a browser to its knees.** By a mine there were one or two pictures a second for 40 seconds and more, because the page looked for every vein of ore for 600 m around by itself. Helpers in the background do that now, only for what is near enough to see, and the trees no longer wait for it.
+- **Trees by a mine stand there within seconds on a desktop too,** and rock is cut into cells four times as fast. Every cave, every hole and every vein is where it was.
 
 ## 0.3.6, land without holes
 

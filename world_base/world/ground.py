@@ -6,7 +6,7 @@ without a GPU gets the same answer.
 """
 
 from functools import lru_cache, partial
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 import numpy as np
 
@@ -14,14 +14,18 @@ from . import grass, terrain, veins
 from .air import LAKES_KEEP_ICE, mean
 from .biomes import COLD_BITS, name_at, pack
 from .cells import CELL_BITS
-from .caves import Caves
+from .caves import Caves, those_of
 from .field import Field, Job
 from .plants import CELL_BITS as PLANT_BITS, PLACES, PLOT_BITS, Name, Plant, Plot, plot
+from .kept import Kept
 from .planet import apart, home
 from .ring import LOCAL_BITS, QUAD_BITS, QUADS_PER_TILE, STEPS_PER_M
 from .runner import Runner, job
 from .terrain import FROZEN, SEA_LEVEL
 from .works import Deed, Mark, Work, Works
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 _LOCAL: Final = (1 << QUAD_BITS) - 1
 
@@ -60,6 +64,11 @@ def _corner(x: int, y: int) -> int:
     return qy * _SIDE + qx
 
 
+@lru_cache(maxsize=2)
+def _nature(seed: int) -> "Ground":
+    return Ground(seed, caves=those_of(seed))
+
+
 class Ground:
     """Heights for one seed. Works out a whole tile at a time and remembers it.
 
@@ -72,8 +81,8 @@ class Ground:
         self.field = Field(seed, walls, caves)
         self._tile = lru_cache(maxsize=1024)(self._read)
         self._glance = lru_cache(maxsize=4096)(self._look_down)
-        self._plot = lru_cache(maxsize=1024)(partial(plot, seed))
-        self._veins = lru_cache(maxsize=512)(partial(veins.plot, seed, self.field, self.height))
+        self._plot: Kept[tuple[int, int], Plot] = Kept(lambda at: plot(seed, *at), 1024)
+        self._veins: Kept[tuple[int, int], Plot] = Kept(lambda at: veins.plot(seed, self.field, self.height, *at), 512)
         self._lush = lru_cache(maxsize=32768)(partial(grass.lush, self))
         self.works = Works()
         self.taken: set[Name] = set()  # what grew here and does not any more
@@ -83,8 +92,12 @@ class Ground:
     def twin(self) -> "Ground":
         """The same land and caves with its own digging. Nature is worked out once for both."""
         other = Ground(self.seed, caves=self.field.caves)
-        other._tile, other._plot, other._lush = self._tile, self._plot, self._lush
+        other._tile, other._plot, other._veins, other._lush = self._tile, self._plot, self._veins, self._lush
         return other
+
+    def __reduce__(self) -> "tuple[Callable[[int], Ground], tuple[int]]":
+        """Sent to somebody who works elsewhere, it is the land as nature made it, and they have that already."""
+        return _nature, (self.seed,)
 
     def _read(self, tile_x: int, tile_y: int) -> tuple[list[int], list[int], list[int] | None]:
         along = np.arange(_SIDE, dtype=np.int64)
@@ -143,6 +156,15 @@ class Ground:
         """Near a hole, where the simple surface is no longer the whole answer."""
         return self.field.woken(x, y)
 
+    def known(self, x: int, y: int, reach: int = 0) -> bool:
+        """Can all that hangs on caves be asked here, and up to `reach` to every side, without waiting for it? Whoever only draws asks this first, and if not,
+        draws it a little later: from then on it is being worked out. Bodies, tools and servers just ask. `reach` is half a kilometre at most."""
+        return self.field.known(x, y, reach)
+
+    def seems(self, x: int, y: int, z: int) -> int:
+        """`footing` for whoever only draws: the simple surface, as long as nothing else is known."""
+        return self.footing(x, y, z) if self.known(x, y, STEPS_PER_M) else self.height(x, y)
+
     def footing(self, x: int, y: int, z: int) -> int:
         """What feet at height z stand on: the first floor below, or the top of the wall they
         are in. Untouched ground answers with its surface at once."""
@@ -182,8 +204,7 @@ class Ground:
 
     def grown(self, across: int, along: int) -> Plot:
         """What nature put on a plot, whatever became of it since."""
-        found: Plot = self._plot(across, along)
-        return found
+        return self._plot((across, along))
 
     def stands(self, plant: Plant) -> bool:
         """Is it still there? It may be taken, or have had the ground dug from under it."""
@@ -207,8 +228,26 @@ class Ground:
 
     def veins(self, across: int, along: int) -> Plot:
         """What shows in the walls of the caves and mines under a plot."""
-        found: Plot = self._veins(across, along)
-        return found
+        return self._veins((across, along))
+
+    def learn(self, across: int, along: int, grown: Plot | None = None, veins: Plot | None = None) -> None:
+        """Take in what somebody else has found on a plot, or under it."""
+        for kept, found in ((self._plot, grown), (self._veins, veins)):
+            if found is not None:
+                kept.put((across, along), found)
+
+    def mapped(self, x: int, y: int, reach: int) -> bool:
+        """Is it known what lies in the walls round here? Where somebody draws, a job sees to that (view/woods.py), and one waits for it. Everywhere else it always counts as
+        known, and whoever asks works it out. Only what lies on this face is waited for: there are no caves near its edges."""
+        if not self.field.caves.drawn:
+            return True
+        x, y, _ = home(x, y)
+        near = {(x + dx, y + dy) for dx in (-reach, reach) for dy in (-reach, reach)}
+        return not self._veins.lacking({(at_x >> PLOT_BITS, at_y >> PLOT_BITS) for at_x, at_y in near if home(at_x, at_y)[:2] == (at_x, at_y)})
+
+    def meddled(self, plant: Plant) -> bool:
+        """Was it taken, or was anything dug in its column? If not, it stands or hangs as it always did."""
+        return plant.name in self.taken or self.field.dug(*(plant.root or (plant.x, plant.y))[:2])
 
     def veins_near(self, x: int, y: int, z: int, reach: int) -> list[Plant]:
         """Those within reach of somebody underground."""

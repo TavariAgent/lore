@@ -29,9 +29,9 @@ function begin(each) {
   each.worker.onmessage = ({ data }) => {
     if (data.broken) { fall(each, data.broken); return; }
     if (data.ready) { each.ready = true; each.tries = 0; } else {
-      const { who } = each.jobs.shift();
+      const { who, number } = each.jobs.shift();
       if (!done.has(who)) done.set(who, []);
-      done.get(who).push(data.out);
+      done.get(who).push([number, data.out]);
     }
     hand(each);
   };
@@ -64,8 +64,9 @@ const lore = globalThis.lore = {
   send: (data) => { if (line?.readyState !== 1 || line.bufferedAmount > 1 << 20) return line?.readyState > 1; line.send(data); return true; },
   hear: () => heard.length ? heard.shift() : closed ? new Uint8Array(0) : undefined,
   hang_up: () => line?.close(),
-  give: (who, job) => { waiting.push({ who, job }); workers.forEach(hand); },
-  spare: (who) => { const at = workers.some((each) => each.ready) ? -1 : waiting.findIndex((job) => job.who === who); return at < 0 ? undefined : waiting.splice(at, 1)[0].job; },  // nobody is there: then we do it
+  give: (who, number, job) => { waiting.push({ who, number, job }); workers.forEach(hand); },
+  waive: (number) => { const at = waiting.findIndex((job) => job.number === number); if (at >= 0) waiting.splice(at, 1); },  // nobody wants it any more. Whoever has begun it finishes it
+  spare: (who) => { const at = workers.some((each) => each.ready) ? -1 : waiting.findIndex((job) => job.who === who); if (at < 0) return undefined; const { number, job } = waiting.splice(at, 1)[0]; return [number, job]; },  // nobody is there: then we do it
   done: (who) => { const all = done.get(who) ?? []; done.set(who, []); return all; },
 };
 

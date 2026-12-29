@@ -393,6 +393,7 @@ class Field:
         self._explored: dict[Column, bool] = {}  # columns near the player: does it hold cave walls?
         self._middle: Column | None = None
         self._ahead: Iterator[Column] = iter(())
+        self._next: Column | None = None  # the first of them, while its caves are still being worked out
         self._exploring: set[int] = set()
         self._saved: dict[Column, set[Column]] = {}  # columns of loaded holes, by bucket
 
@@ -494,13 +495,17 @@ class Field:
         if middle != self._middle:
             self._middle = middle
             near = (_beside(middle, i, j) for i, j in _OUTWARD)
-            self._ahead = iter([*(each[0] for each in near if each), *self._saved_near(middle)])
+            self._ahead, self._next = iter([*(each[0] for each in near if each), *self._saved_near(middle)]), None
         while len(self._exploring) < _AT_ONCE:
-            column = next(self._ahead, None)
+            column = self._next or next(self._ahead, None)
+            self._next = None
             if column is None:
                 break
             if column in self._explored or column in self._dug:
                 continue
+            if not self.caves.known(column):  # or every job would stand and wait for the same patch
+                self._next = column
+                break
             self._explored[column] = True  # until its job says otherwise
             self._submit(self._walls, self._jobs, column, {})
             self._exploring.add(self._jobs)
@@ -540,6 +545,7 @@ class Field:
 
     def pump(self) -> list[Strike]:
         """What to draw anew: finished caves, and strikes whole and in the order they were made."""
+        self.caves.hear()
         if self._walls is None:
             return []
         ready: list[Strike] = []
@@ -568,6 +574,17 @@ class Field:
         fresh = [c for c in cutouts if self._shown.get(c.column, -1) < number]
         self._shown.update((c.column, number) for c in fresh)
         return fresh
+
+    def known(self, x: int, y: int, reach: int = 0) -> bool:
+        """Are the caves here worked out, and so far to every side? See `Caves.known`."""
+        spots = ((0, 0), (-reach, -reach), (reach, -reach), (-reach, reach), (reach, reach)) if reach else ((0, 0),)
+        homes = (home(x + dx, y + dy) for dx, dy in spots)
+        return all([self.caves.known((at_x >> CHUNK_BITS, at_y >> CHUNK_BITS)) for at_x, at_y, _ in homes])  # every one, so that all are begun at once
+
+    def dug(self, x: int, y: int) -> bool:
+        """Has anybody taken ground away in this 16 m column? Never mind the caves."""
+        x, y, _ = home(x, y)
+        return (x >> CHUNK_BITS, y >> CHUNK_BITS) in self._woken
 
     def woken(self, x: int, y: int) -> bool:
         """Is there any hole in this 16 m column?"""

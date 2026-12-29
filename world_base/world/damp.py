@@ -161,6 +161,8 @@ class Damp:
                 old.still = False
                 del self.pockets[name]
         for x, y, z in people:
+            if not self.ground.mapped(x, y, WAKES):
+                continue  # in a world of one's own this is the thread that draws, and it comes back to this
             for vein in self.ground.veins_near(x, y, z, WAKES):
                 if vein.kind != _SULFUR or vein.name in self.pockets:
                     continue

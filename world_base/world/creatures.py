@@ -610,6 +610,8 @@ class Wild:
                     self.paths.drain()
                     self.paths.submit(partial(self.ground.scout, body.x, body.y, *(-part for part in apart(body.x, body.y, *passed[number]))))
                 continue  # whoever flies past at this pace sees none of it, and finding out what is there takes long
+            if not self.ground.known(body.x, body.y, 100 * M):
+                continue  # in a world of one's own this is the thread that draws. A server of its own always knows: see caves.py
             for kind, each in enumerate(KINDS):
                 if sum(c.kind == kind and far_from(body, c) < SEEN for c in self.creatures.values()) >= each.crowd:
                     continue

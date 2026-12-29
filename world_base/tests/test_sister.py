@@ -141,11 +141,10 @@ def test_a_runner_sends_a_job_by_its_row(monkeypatch):
 
 
 def test_the_games_jobs_are_certified():
-    from world_base.view.woods import Woods
-    from world_base.world import field, fog, nests, stream
+    from world_base.world import caves, field, fog, nests, plots, stream
     from world_base.world.ground import Ground
-    rows = [each.__passage__ for each in (stream._made, field._build, fog.standing, nests.survey, Ground.scout, Woods._grow)]
-    assert [row.name for row in rows if row.urgent] == ["_grow"]
+    rows = [each.__passage__ for each in (stream._made, field._build, fog.standing, nests.survey, Ground.scout, caves._find, plots.find)]
+    assert [row.name for row in rows if row.urgent] == ["_find", "find"]
 
 
 def test_plots_behind_us_make_room_at_once():
@@ -159,16 +158,18 @@ def test_plots_behind_us_make_room_at_once():
 
     class Never:
         def submit(self, what, wanted=None):
-            asked.append((what.args[0], wanted))
+            asked.append((what.args[1], wanted))
 
         def drain(self):
             return []
     woods = Woods.__new__(Woods)
-    woods._ground, woods._jobs, woods._plots, woods._asked = Ground(2026), Never(), {}, set()
+    woods._ground = woods._nature = Ground(2026)
+    woods._jobs, woods._plots, woods._asked = Never(), {}, set()
     woods._stale, woods._resettled, woods._anchor, woods._gathered = False, False, HOME, time.perf_counter() + 1e6
     woods.update(*HOME, 100, set(), 500)
     first = set(woods._asked)
     woods.update(*HOME, 100, set(), 500)
-    assert len(first) == 6 and woods._asked == first and all(wanted() for _, wanted in asked)
+    assert [what[0] for what, _ in asked] == [False] * 6 + [True] * 3  # trees do not wait for what lies in the walls below
+    assert len(first) == 9 and woods._asked == first and all(wanted() for _, wanted in asked)
     woods.update(HOME[0] + int(40 * PLOT_M) * STEPS_PER_M, HOME[1], 100, set(), 500)
-    assert len(woods._asked) == 6 and not woods._asked & first and [wanted() for _, wanted in asked] == [False] * 6 + [True] * 6
+    assert len(woods._asked) == 9 and not woods._asked & first and [wanted() for _, wanted in asked] == [False] * 9 + [True] * 9

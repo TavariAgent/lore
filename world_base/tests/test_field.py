@@ -7,11 +7,12 @@ import pytest
 
 from world_base.world.biomes import find_home
 from world_base.world.body import TICKS, UNIT, Body, Intent, advance
-from world_base.world.cells import CELL, CHUNK_BITS, WHOLE, Removal, carve
+from world_base.world.cells import CELL, CHUNK_BITS, FULL, RAGGED, SIDE, WHOLE, Removal, carve
 from world_base.world.edges import wall
 from world_base.world.field import Field
 from world_base.world.ground import Ground
 from world_base.world.impact import ROCK_STRENGTH, SOIL_STRENGTH, crater
+from world_base.world.noise import lattice
 from world_base.world.ring import STEPS_PER_M as M
 from world_base.world.runner import InlineRunner
 
@@ -54,6 +55,37 @@ def test_order_never_matters_and_cells_come_in_sizes():
         again, _ = carve(SEED, (0, 0, 0), tuple(balls))
         assert np.array_equal(gone, again)
     assert {1, 2, 4} <= set(np.unique(size).tolist()) <= set(WHOLE)
+
+
+def plainly(chunk, removals):
+    """What `carve` finds, cell by cell and size by size, with nothing left out. Every hole ever dug hangs on this rule."""
+    middle = (np.arange(SIDE, dtype=np.int64) << 9) + CELL // 2
+    fill = np.full((SIDE,) * 3, FULL, dtype=np.int64)
+    for r in removals:
+        x, y, z = (middle + (c << CHUNK_BITS) - at for c, at in zip(chunk, (r.x, r.y, r.z), strict=True))
+        beyond = ((x * x)[:, None, None] + (y * y)[:, None] + z * z - r.radius * r.radius) // (2 * r.radius)
+        fill = np.minimum(fill, np.clip(FULL // 2 + beyond * FULL // CELL, 0, FULL))
+    gone, size = np.zeros((SIDE,) * 3, dtype=bool), np.zeros((SIDE,) * 3, dtype=np.uint8)
+    for across, whole in WHOLE.items():
+        many = SIDE // across
+        average = fill.reshape(many, across, many, across, many, across).mean(axis=(1, 3, 5)).astype(np.int64)
+        limit = np.full_like(average, whole)
+        if across in (2, 4):
+            gx, gy, gz = np.meshgrid(*(np.arange(many) + c * many for c in chunk), indexing="ij")
+            limit += ((lattice(SEED, 40 + across, gx, gy * 0x10001 + gz).view(np.int64) & 0xFF) * 2 * RAGGED >> 8) - RAGGED
+        for settled, is_gone in ((average >= limit, False), (average <= FULL - limit if across > 1 else average < limit, True)):
+            wide = settled.repeat(across, 0).repeat(across, 1).repeat(across, 2) & (size == 0)
+            gone[wide], size[wide] = is_gone, across
+    return gone, size
+
+
+def test_cells_come_out_as_the_rule_has_them_to_the_last_one():
+    rng = np.random.default_rng(8)
+    for n in range(150):
+        chunk = tuple(int(at) for at in rng.integers(-60_000, 3_000_000, 3))
+        balls = tuple(Removal(*((c << CHUNK_BITS) + int(at) for c, at in zip(chunk, rng.integers(-20 * M, 36 * M, 3), strict=True)), int(np.exp(rng.uniform(5.3, 10.6)))) for _ in range(n % 7))
+        for ours, theirs in zip(carve(SEED, chunk, balls), plainly(chunk, balls), strict=True):
+            assert ours.dtype == theirs.dtype and np.array_equal(ours, theirs)
 
 
 @pytest.mark.parametrize("radius", [2, 5, 9])

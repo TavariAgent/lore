@@ -134,6 +134,8 @@ def shelter(ground: "Ground", x: int, y: int, z: int) -> int:
     if ground.works.all and any(work.stands for work in ground.works.near(x, y, 6 * M)):
         if any(ground.works.at(x, y, at, solid=True) is not None for at in range(head, head + 24 * M, M // 4)):
             return 0
+    if z > top + 100 * M:
+        return 256  # no tree is so high, and whether one still stands may hang on caves where nobody has been
     if any(plant.is_tree and plant.z > z - 8 * M for plant in ground.plants_near(x, y, 5 * M // 2)):
         return 100
     return 256

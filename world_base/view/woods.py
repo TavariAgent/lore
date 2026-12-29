@@ -13,14 +13,14 @@ from typing import Final
 import numpy as np
 import numpy.typing as npt
 
-from ..world import terrain
-from ..world.cells import CHUNK_BITS
+from ..world.cells import CHUNK, CHUNK_BITS
 from ..world.ground import Ground
 from ..world.planet import home
 from ..world.plants import BY_NAME, KINDS, PLOT_BITS, Plant
-from ..world.ring import I64, QUAD_BITS, STEPS_PER_M
-from ..world.runner import Runner, SisterRunner, job
-from ..world.segments import STRIDES, WIDTH_M
+from ..world.plots import LEVELS, STANDS, Found, Name, What, find
+from ..world.ring import I64, STEPS_PER_M
+from ..world.runner import Runner, SisterRunner
+from ..world.segments import WIDTH_M
 from ..world.shapes import SHAPES, Leaves, shapes
 from ..world.stream import Key
 from . import gl
@@ -31,17 +31,16 @@ from .kit import Kit
 from .skins import FINE, LAYER, SKINS, pages
 
 type Rows = npt.NDArray[np.float32]
-type Name = tuple[int, int]
-type Grown = tuple[I64, list[Plant]]  # rows for what grows, veins and what miners left; and the plants, which come first
+type Held = tuple[I64, list[Plant], I64]  # as in plots.Found, with whether each of the plants stood before anybody came
 
 NEAR_M: Final = 32.0  # broken edges
 MIDDLE_M: Final = 150.0
 FAR_M: Final = 620.0  # and none beyond this
 SMALL_M: Final = 90.0  # flowers and stones
+BELOW_M: Final = 150.0  # what sits in the walls of caves is looked for this far out. It takes long to find, and shows no farther than small things do
 PLOT_M: Final = 1 << PLOT_BITS - 10
 TOO_FAST: Final = 900.0  # m/s: a wood is behind us before it has grown
-LAND_LEVELS: Final = 3  # things grow on land drawn this coarse, and on none coarser
-_STANDS: Final = 6  # the column of a row that says whether it still stands; the ground at the other levels follows
+_AT_ONCE: Final = (6, 3)  # plots under way: with what grows on them, and with what lies below
 _LANTERN: Final = BY_NAME["lantern"]
 _FACES: Final = [(axis, sign) for axis in range(3) for sign in (-1, 1)]
 SHADE_SIDE: Final = 512  # the map of shade, in halves of a metre
@@ -167,8 +166,8 @@ def _drawn(kind: str, n: int) -> tuple[Rows, Rows, Rows]:
 
 def _land_under(plants: I64, live: Container[Key]) -> I64:
     """Which size of land is drawn under each plant: the finest that stands there, or none of these."""
-    level = np.full(len(plants), LAND_LEVELS, dtype=np.int64)
-    for each in range(LAND_LEVELS - 1, -1, -1):
+    level = np.full(len(plants), LEVELS, dtype=np.int64)
+    for each in range(LEVELS - 1, -1, -1):
         wide = WIDTH_M[each] * STEPS_PER_M
         there, which = np.unique(plants[:, 0] // wide << 32 | plants[:, 1] // wide, return_inverse=True)
         stands = np.array([(each, at >> 32, at & 0xFFFFFFFF) in live for at in there.tolist()], dtype=np.bool_)
@@ -179,6 +178,7 @@ def _land_under(plants: I64, live: Container[Key]) -> I64:
 class Woods:
     def __init__(self, ctx: gl.Context, ground: Ground, kit: Kit | None = None) -> None:
         self._ctx, self._ground = ctx, ground
+        self._nature = ground.twin()  # the same land with nothing taken and nothing dug, for the jobs
         self.program = ctx.program(vertex_shader=WOOD_VERTEX, fragment_shader=WOOD_FRAGMENT)
         colours, reliefs, suits = pages(kit)
         self.texture, self.forms = (ctx.texture_array((FINE, FINE, len(SKINS)), 4, each, smaller=True) for each in (colours, reliefs))
@@ -206,9 +206,10 @@ class Woods:
         self.shade = ctx.texture((SHADE_SIDE, SHADE_SIDE), 1, bytes(SHADE_SIDE * SHADE_SIDE))
         self.shade.looked_at(min_filter=gl.NEAREST, mag_filter=gl.NEAREST, wrap_x="clamp_to_edge", wrap_y="clamp_to_edge")
         self._stamps: dict[tuple[int, int, int], tuple[int, int, npt.NDArray[np.uint8]]] = {}
-        self._plots: dict[Name, Grown] = {}
-        self._asked: set[Name] = set()
-        self._jobs: Runner[tuple[Name, Grown | None]] = SisterRunner("grow")
+        self._plots: dict[What, Held] = {}
+        self._asked: set[What] = set()
+        self._later = False  # whether some have to wait until the caves below them are known
+        self._jobs: Runner[tuple[What, Found]] = SisterRunner("grow")
         self._middle = (0, 0)  # the plot the player is on, for jobs to look at
         self._anchor = (1 << 60, 0)
         self._stale, self._count, self._resettled, self._gathered = True, 0, False, 0.0
@@ -230,11 +231,19 @@ class Woods:
     def changed(self, columns: Iterable[Name] | None = None) -> None:
         """Something was taken, or grew back, or lost its ground: anywhere, or in these columns of 16 m."""
         shift = PLOT_BITS - CHUNK_BITS
-        touched = set(self._plots) if columns is None else {(a >> shift, b >> shift) for a, b in columns}
-        for key in touched & self._plots.keys():
-            rows, plants = self._plots[key]
-            rows[: len(plants), _STANDS] = [self._ground.stands(p) for p in plants]
-            self._stale = True
+        touched = None if columns is None else {(a >> shift, b >> shift) for a, b in columns}
+        for what, held in self._plots.items():
+            if touched is None or what[1:] in touched:
+                self._look_again(held)
+                self._stale = True
+
+    def _look_again(self, held: Held) -> None:
+        """Which of these still stand? Only where somebody took or dug does that have to be asked, and there the caves are known."""
+        rows, plants, ever = held
+        rows[: len(plants), STANDS] = ever
+        for n, plant in enumerate(plants):
+            if self._ground.meddled(plant):
+                rows[n, STANDS] = self._ground.stands(plant)
 
     def resettled(self) -> None:
         """The land that is drawn has changed, and what stands on it may have to move."""
@@ -243,48 +252,12 @@ class Woods:
     @property
     def settled(self) -> bool:
         """Nothing is still being worked out."""
-        return not self._asked and not self._stale and not self._resettled
+        return not self._asked and not self._later and not self._stale and not self._resettled
 
-    def _near(self, key: Name) -> bool:
+    def _near(self, what: What) -> bool:
         """Is the player still where this plot is wanted? A plot is always the same, so one that is given up is lost to nobody."""
-        return max(abs(key[0] - self._middle[0]), abs(key[1] - self._middle[1])) <= math.ceil(FAR_M / PLOT_M) + 1
-
-    @job(urgent=True)
-    def _grow(self, key: Name) -> tuple[Name, Grown | None]:
-        """Runs elsewhere, ahead of the land: it takes a moment, and would wait for half a second behind that.
-        Whether caves have swallowed any of it takes the longest, so that is asked here too."""
-        if not self._near(key):
-            return key, None  # the player is somewhere else by now
-        ground = self._ground
-        plants = list(ground.grown(*key).values())
-        above, wide = len(plants), 1 << PLOT_BITS
-        plants += ground.veins(*key).values()
-        left = ground.field.caves.props(key[0] << PLOT_BITS, key[1] << PLOT_BITS, wide)
-        found = [(p.x, p.y, p.z, p.kind * SHAPES + p.shape, p.turn, int(p.is_tree), int(ground.stands(p)), 0, 0) for p in plants]
-        if not self._near(key):
-            return key, None  # nobody can stop a job from outside, so it looks again half way
-        # Under the ground no sky shines on it, which `turn` says too: see WOOD_VERTEX.
-        found += [(p.x, p.y, p.z, BY_NAME[p.kind] * SHAPES + (p.x + p.y >> 11) % SHAPES, p.turn, 0, 1, 0, 0) for p in left]
-        rows = np.array(found, dtype=np.int64).reshape(-1, 9)
-        rows[above:, 4] += 4
-        for level in range(1, LAND_LEVELS):
-            rows[above:, _STANDS + level] = rows[above:, 2]
-            if above:
-                rows[:above, _STANDS + level] = self._drawn_height(key, rows[:above, 0], rows[:above, 1], STRIDES[level])
-        return key, (rows, plants)
-
-    def _drawn_height(self, key: Name, x: I64, y: I64, stride: int) -> I64:
-        """How high the land is drawn at these places of a plot, where its quads are this many times wider."""
-        bits = QUAD_BITS + stride.bit_length() - 1
-        across = np.arange((1 << PLOT_BITS - bits) + 1, dtype=np.int64)
-        i, j = np.meshgrid((key[0] << PLOT_BITS - bits) + across, (key[1] << PLOT_BITS - bits) + across, indexing="ij")
-        height = terrain.grow(self._ground.seed, i * stride, j * stride, stride).height.astype(np.int64)
-        a, b = (x >> bits) - i[0, 0], (y >> bits) - j[0, 0]
-        u, v = x & (1 << bits) - 1, y & (1 << bits) - 1
-        h00, h10, h01, h11 = height[a, b], height[a + 1, b], height[a, b + 1], height[a + 1, b + 1]
-        rise = np.where(u >= v, (h10 - h00) * u + (h11 - h10) * v, (h01 - h00) * v + (h11 - h01) * u)
-        out: I64 = h00 + (rise >> bits)
-        return out
+        reach = BELOW_M if what[0] else FAR_M
+        return max(abs(what[1] - self._middle[0]), abs(what[2] - self._middle[1])) <= math.ceil(reach / PLOT_M) + 1
 
     def update(self, x: int, y: int, height_m: float, live: Container[Key], speed_m: float = 0.0) -> None:
         """Have what grows round here worked out, a few plots at a time, and gather what is to be drawn.
@@ -292,50 +265,68 @@ class Woods:
         `live` is the land that stands. Everything is put on the ground as it is drawn there.
         """
         self._middle = x >> PLOT_BITS, y >> PLOT_BITS
-        for key, found in self._jobs.drain():
-            self._asked.discard(key)
-            if found is not None:
-                for n, plant in enumerate(found[1]):  # it may have been taken in the meantime
-                    if plant.name in self._ground.taken:
-                        found[0][n, _STANDS] = 0
-                self._plots[key] = found
-                self._stale = True
-        reach = FAR_M if height_m < 1500 and speed_m < TOO_FAST else 0.0
-        px, py = x >> PLOT_BITS, y >> PLOT_BITS
-        many = math.ceil(reach / PLOT_M)
-        want = [(px + i, py + j) for i in range(-many, many + 1) for j in range(-many, many + 1)
-                if math.hypot(max(abs(i) - 1, 0), max(abs(j) - 1, 0)) * PLOT_M < reach]
-        self._asked = {key for key in self._asked if self._near(key)}  # what is behind us makes room at once
-        if len(self._asked) < 6:
-            for key in sorted(want, key=lambda at: (at[0] - px) ** 2 + (at[1] - py) ** 2):
-                if key not in self._plots and key not in self._asked:
-                    if home(key[0] << PLOT_BITS, key[1] << PLOT_BITS)[:2] != (key[0] << PLOT_BITS, key[1] << PLOT_BITS):
-                        continue  # it lies on the next face, and shows once we are there
-                    self._asked.add(key)
-                    self._jobs.submit(partial(self._grow, key), partial(self._near, key))
-                    if len(self._asked) >= 6:
-                        break
-        for key in [key for key in self._plots if max(abs(key[0] - px), abs(key[1] - py)) > many + 2]:
-            del self._plots[key]
+        for what, found in self._jobs.drain():
+            self._asked.discard(what)
+            self._take_in(what, found)
+        self._asked = {what for what in self._asked if self._near(what)}  # what is behind us makes room at once
+        self._later = False
+        slow = height_m < 1500 and speed_m < TOO_FAST
+        for below, reach in ((False, FAR_M), (True, BELOW_M)):
+            self._ask(below, reach if slow else 0.0)
         now = time.perf_counter()
         moved = max(abs(x - self._anchor[0]), abs(y - self._anchor[1])) > max(6.0, speed_m * 0.1) * STEPS_PER_M
         if self._stale or ((moved or self._resettled) and now - self._gathered > 0.06):
             self._gathered = now
             self._gather(x, y, live)
 
+    def _take_in(self, what: What, found: Found) -> None:
+        """What a job has found. It knows nothing of what has been taken or dug, before it began or in the meantime."""
+        below, across, along = what
+        plot = {plant.name: plant for plant in found.plants}
+        self._ground.learn(across, along, **{"veins" if below else "grown": plot})  # in a browser it was found by somebody who shares nothing with us
+        if self._near(what):
+            held = found.rows, found.plants, found.rows[: len(found.plants), STANDS].copy()
+            self._look_again(held)
+            self._plots[what] = held
+            self._stale = True
+
+    def _ask(self, below: bool, reach: float) -> None:
+        """Have plots worked out that lie this near, the nearest first, and let far ones go."""
+        px, py = self._middle
+        many, half = math.ceil(reach / PLOT_M), 1 << PLOT_BITS - 1
+        room = _AT_ONCE[below] - sum(what[0] == below for what in self._asked)
+        want = [(i * i + j * j, (below, px + i, py + j)) for i in range(-many, many + 1) for j in range(-many, many + 1)
+                if math.hypot(max(abs(i) - 1, 0), max(abs(j) - 1, 0)) * PLOT_M < reach] if room > 0 else []
+        for _, what in sorted(want, key=lambda each: each[0]):
+            if what in self._plots or what in self._asked:
+                continue
+            corner = what[1] << PLOT_BITS, what[2] << PLOT_BITS
+            if home(*corner)[:2] != corner:
+                continue  # it lies on the next face, and shows once we are there
+            if not self._ground.known(corner[0] + half, corner[1] + half, half + CHUNK):
+                self._later = True  # what stands on it, and what lies in the walls under it, both hang on the caves
+                continue
+            self._asked.add(what)
+            self._jobs.submit(partial(find, self._nature, what), partial(self._near, what))
+            room -= 1
+            if not room:
+                break
+        for what in [what for what in self._plots if what[0] == below and max(abs(what[1] - px), abs(what[2] - py)) > many + 2]:
+            del self._plots[what]
+
     def _gather(self, x: int, y: int, live: Container[Key]) -> None:
         self._stale, self._resettled, self._anchor, self._count = False, False, (x, y), 0
         if not self._plots:
             return
-        all_of = np.concatenate([rows for rows, _ in self._plots.values()])
+        all_of = np.concatenate([rows for rows, _, _ in self._plots.values()])
         dx, dy = (all_of[:, 0] - x) / STEPS_PER_M, (all_of[:, 1] - y) / STEPS_PER_M
-        plot = np.repeat(np.arange(len(self._plots), dtype=np.int64), [len(rows) for rows, _ in self._plots.values()])
+        plot = np.repeat(np.arange(len(self._plots), dtype=np.int64), [len(rows) for rows, _, _ in self._plots.values()])
         far = np.hypot(dx, dy)
         seen = (all_of[:, 6] > 0) & (far < np.where(all_of[:, 5] > 0, FAR_M, SMALL_M))
         level = _land_under(all_of, live)
-        seen &= level < np.where(all_of[:, 5] > 0, LAND_LEVELS, 1)
+        seen &= level < np.where(all_of[:, 5] > 0, LEVELS, 1)
         all_of, dx, dy, far, level, plot = all_of[seen], dx[seen], dy[seen], far[seen], level[seen], plot[seen]
-        foot = np.choose(level, [all_of[:, 2], *(all_of[:, _STANDS + each] for each in range(1, LAND_LEVELS))])
+        foot = np.choose(level, [all_of[:, 2], *(all_of[:, STANDS + each] for each in range(1, LEVELS))])
         self._shade(all_of[far < SHADE_M / 2 + 12], x, y)
         hangs = all_of[all_of[:, 3] // SHAPES == _LANTERN]
         self.lanterns = [(int(row[0]), int(row[1]), int(row[2]) + 9 * STEPS_PER_M // 5) for row in hangs]

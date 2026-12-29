@@ -40,7 +40,8 @@ from ..world.air import warmth
 from ..world.body import EYE, TICKS, UNIT, Body
 from ..world.beasts import spirit
 from ..world.combat import BEADS, BOW, CASTERS, IN_HAND, MELEE, MOSS_STAFF, WAND, Event, aim_of, gone, window
-from ..world.crafts import POUR_MANA, POURS, STAIR_MANA, MOST_PLANS, batter, bring, crowded, gather, mow, drag, ghost_stairs, outline, pour, rob, scoop, strip, unmoved, use
+from ..world.caves import Caves, Find
+from ..world.crafts import ARMS, POUR_MANA, POURS, STAIR_MANA, MOST_PLANS, batter, bring, crowded, gather, mow, drag, ghost_stairs, outline, pour, rob, scoop, strip, unmoved, use
 from ..world.figures import BODIES, Colour
 from ..world.confirm import Facing, Link, Person, Say, Server, Style, enter
 from ..world.net import NoEntry, own_key, visit
@@ -110,6 +111,7 @@ SEED: Final = 2026
 UPLOADS_PER_FRAME: Final = 512
 PEAK_M: Final = 300.0  # hills this tall show up from beyond the horizon
 CAVES_SEEN: Final = 300 * STEPS_PER_M  # higher than this, no cave is worth building
+CAVES_AHEAD: Final = 3000 * STEPS_PER_M  # and higher than this, none is worth finding. One can come down from here in a second
 SCALE: Final = (0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24)  # half tones: any order of these sounds like a tune
 TURN: Final = 0.0022  # radians per pixel
 LANDS: Final = (*Biome, "Lake", "Ravine Pool", *(f"{each} {kind}" for kind in ("Mountains", "Ravine") for each in Biome))
@@ -156,7 +158,7 @@ class Game:
         self.kit = Kit()
         self.scene = Scene(self.ctx, kit=self.kit, seed=SEED)
 
-        self.ground = arrived[0] if arrived else Ground(SEED, SisterRunner[Job]("cut"))
+        self.ground = arrived[0] if arrived else Ground(SEED, SisterRunner[Job]("cut"), Caves(SEED, SisterRunner[Find]("caves")))
         self.streamer = Streamer(SEED, SisterRunner[tuple[Patch, U64]]("generate"), None)
         self.bedrock: bool | None = None  # whether the card lays the base of the land. Not known yet
         self.server: Server | None = None
@@ -927,7 +929,7 @@ class Game:
         self.leapt = {at for at in self.leapt if abs(at) > me.tick - TICKS}
         near = {(x, y): (part, fire) for x, y, _, _, part, fire, _ in self.link.pools}
         for (x, y), (part, fire) in self.stirring.items():
-            at = x, y, self.ground.footing(x, y, self.body.z)
+            at = x, y, self.ground.seems(x, y, self.body.z)
             if fire < 256 <= near.get((x, y), (0, 0))[1]:
                 self.sound.play("cleansed")
                 self.sprites.show("holy_beam", at, 7.0, now, stand=True)
@@ -1358,7 +1360,7 @@ class Game:
                     kind, rank = divmod(creature - 1, 4)
                     self.sound.play("sworn")
                     x, y, z = self._ahead(self.yaw + ARRIVES[AXES if rank == LEGEND else kind // 2], 0.0, 4.0)  # where company.py lets it appear
-                    self.sprites.show("holy_beam", (x, y, self.ground.footing(x, y, z)), 6.0, now, stand=True)
+                    self.sprites.show("holy_beam", (x, y, self.ground.seems(x, y, z)), 6.0, now, stand=True)
                     self.say(KINDS[kind].beasts[rank], f"A {RANKS[rank]} of {KINDS[kind].name} " + (
                         "is bound to you, and cannot die." if rank == LEGEND else "stays with you, for as long as it lives."))
                 case Event.MOURNED:
@@ -1466,7 +1468,7 @@ class Game:
         if self.outside:
             return self.body.x, self.body.y, self.body.z
         x, y, z = self._ahead(self.yaw, 0.0, 3.0)
-        return x, y, self.ground.footing(x, y, z)
+        return x, y, self.ground.seems(x, y, z)
 
     def _spark(self, sheet: str, creature: int, now: float) -> None:
         for person in self.me.crowds.get(self.link.beat, ()):
@@ -1588,7 +1590,8 @@ class Game:
             side = back // 5
             at = (x - (east * back - round(math.cos(self.heading) * LOOK) * side) // LOOK,
                   y - (north * back + round(math.sin(self.heading) * LOOK) * side) // LOOK, z - up * back // LOOK + back // 9)
-            if self.ground.solid(at[0], at[1], at[2] - STEPS_PER_M // 5):
+            low = at[2] - STEPS_PER_M // 5
+            if low < self.ground.height(*at[:2]) and not self.ground.known(*at[:2]) or self.ground.solid(*at[:2], low):
                 break
             best = at
         return best
@@ -1829,7 +1832,7 @@ class Game:
         if self.piece >= 0:
             self.plan_at = planned(self.me, eye, self.look, self.piece, self.turned, self.lift, self.plans.snap, self.plans.firm)
             self.plans.see(self.me, eye, self.look)
-        elif not self.fly and not self.free:
+        elif not self.fly and not self.free and self.ground.known(self.body.x, self.body.y, 2 * ARMS):
             self.aim = aimed(self.me, eye, self.look, self._magma_at)
         self.panes.update(self.body.x, self.body.y)
         plan, good = self.plan_at or (None, True)
@@ -1977,6 +1980,8 @@ class Game:
             self.scene.apply(change)
             if change.props or change.retired:
                 self.woods.resettled()
+            if clearance < CAVES_AHEAD and (speed := self._speed()) < 1000:  # so that they are known before anybody is down there, or stands before them
+                self.ground.known(x, y, round(min(max(speed, 320.0), 480.0)) * STEPS_PER_M)
             if clearance < CAVES_SEEN:
                 self.ground.field.explore(x, y)
             for hit in self.ground.field.pump():

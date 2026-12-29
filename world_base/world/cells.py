@@ -15,10 +15,11 @@ import numpy as np
 import numpy.typing as npt
 
 from .noise import lattice
-from .ring import FACE_STEPS, I64, STEPS_PER_M
+from .ring import FACE_STEPS, STEPS_PER_M
 
 type Bools = npt.NDArray[np.bool_]
 type Bytes = npt.NDArray[np.uint8]
+type Shorts = npt.NDArray[np.int16]
 type Chunk = tuple[int, int, int]
 
 CELL_BITS: Final = 9  # the smallest cell is 2**9 steps, half a metre
@@ -32,6 +33,7 @@ FULL: Final = 256
 # How full a cube must be, on average, to count as whole. Large cubes must be nearly
 # perfect, small ones may round off more, and the smallest just picks a side.
 WHOLE: Final = {32: FULL, 16: FULL, 8: 246, 4: 226, 2: 192, 1: 128}
+_PORTION: Final = 2048  # cells looked at together: 16 KB of whole numbers
 RAGGED: Final = 22  # each 1 m and 2 m cube is a little stricter or looser than the next
 
 
@@ -45,18 +47,27 @@ class Removal:
     radius: int
 
 
-def _fill(chunk: Chunk, removals: tuple[Removal, ...]) -> I64:
-    """How full each smallest cell is, 0 to FULL, after every removal. Overlaps take the least."""
+def _fill(chunk: Chunk, removals: tuple[Removal, ...]) -> Shorts:
+    """How full each smallest cell is, 0 to FULL, after every removal. Overlaps take the least.
+
+    A ball changes nothing half a cell beyond its edge, so only the box round it is looked at, and of that no more at once than `_PORTION`.
+    """
     middle = (np.arange(SIDE, dtype=np.int64) << CELL_BITS) + CELL // 2
-    left = np.full((SIDE, SIDE, SIDE), FULL, dtype=np.int64)
+    left = np.full((SIDE, SIDE, SIDE), FULL, dtype=np.int16)
     for r in removals:
-        dx = middle + (chunk[0] << CHUNK_BITS) - r.x
-        dy = middle + (chunk[1] << CHUNK_BITS) - r.y
-        dz = middle + (chunk[2] << CHUNK_BITS) - r.z
-        square = (dx * dx)[:, None, None] + (dy * dy)[:, None] + dz * dz
-        # (d^2 - r^2) / 2r is the distance past the edge, near enough at the edge.
-        beyond = (square - r.radius * r.radius) // (2 * r.radius)
-        np.minimum(left, np.clip(FULL // 2 + beyond * FULL // CELL, 0, FULL), out=left)
+        reach = r.radius + CELL
+        off = [middle + (c << CHUNK_BITS) - at for c, at in zip(chunk, (r.x, r.y, r.z), strict=True)]
+        (i0, i1), (j0, j1), (k0, k1) = (np.searchsorted(each, (-reach, reach)).tolist() for each in off)
+        if i0 == i1 or j0 == j1 or k0 == k1:
+            continue
+        flat = (off[1][j0:j1] ** 2)[:, None] + off[2][k0:k1] ** 2 - r.radius * r.radius
+        step = max(_PORTION // flat.size, 1)
+        for i in range(i0, i1, step):
+            n = min(i + step, i1)
+            # (d^2 - r^2) / 2r is the distance past the edge, near enough at the edge.
+            beyond = ((off[0][i:n] ** 2)[:, None, None] + flat) // (2 * r.radius)
+            part = left[i:n, j0:j1, k0:k1]
+            np.minimum(part, np.clip(FULL // 2 + beyond * FULL // CELL, 0, FULL).astype(np.int16), out=part)
     return left
 
 
@@ -66,27 +77,34 @@ def carve(seed: int, chunk: Chunk, removals: tuple[Removal, ...]) -> tuple[Bools
 
     Works from the largest cube down. A cube is settled as soon as its average says it is
     whole or gone; the rest split in eight. Results are remembered: treat them as read-only.
+
+    Every wall, every ore and every step in a cave comes through here, on all cores at once. So it only looks at what is not settled yet: on Windows
+    all threads wait at one lock for arrays over 16 KB, and one of whole numbers for every cell has 256.
     """
-    fill = _fill(chunk, removals)
-    gone = np.zeros_like(fill, dtype=np.bool_)
-    size = np.zeros(fill.shape, dtype=np.uint8)
-    for across, whole in WHOLE.items():
+    sums: list[npt.NDArray[np.integer]] = [_fill(chunk, removals)]  # over cubes of 1, 2, 4 ... cells
+    while len(sums[-1]) > 1:
+        half = len(sums[-1]) // 2
+        sums.append(sums[-1].reshape(half, 2, half, 2, half, 2).sum(axis=(1, 3, 5), dtype=np.int32))
+    gone, size = np.zeros((1, 1, 1), dtype=np.bool_), np.zeros((1, 1, 1), dtype=np.uint8)
+    for turn, (across, whole) in enumerate(WHOLE.items()):
         count = SIDE // across
-        mean = fill.reshape(count, across, count, across, count, across).mean(axis=(1, 3, 5))
-        average = mean.astype(np.int64)  # sums of small integers over a power of two: exact
+        if turn:
+            gone, size = gone.repeat(2, 0).repeat(2, 1).repeat(2, 2), size.repeat(2, 0).repeat(2, 1).repeat(2, 2)
+        at = np.flatnonzero(size == 0)  # what is still open
+        if not len(at):
+            continue
+        level = across.bit_length() - 1
+        average = sums[level].ravel()[at].astype(np.int64) >> 3 * level
         limit = np.full_like(average, whole)
         if across in (2, 4):
-            at = np.arange(count, dtype=np.int64)
-            gx, gy, gz = np.meshgrid(*(at + (c * count) for c in chunk), indexing="ij")
+            gx, gy, gz = (each + c * count for each, c in zip(np.unravel_index(at, size.shape), chunk, strict=True))
             luck = lattice(seed, 40 + across, gx, gy * 0x10001 + gz).view(np.int64) & 0xFF
             limit += (luck * 2 * RAGGED >> 8) - RAGGED
         solid, empty = average >= limit, average <= FULL - limit
         if across == 1:
             empty = ~solid
-        for settled, is_gone in ((solid, False), (empty, True)):
-            wide = settled.repeat(across, 0).repeat(across, 1).repeat(across, 2) & (size == 0)
-            gone[wide] = is_gone
-            size[wide] = across
+        size.reshape(-1)[at[solid | empty]] = across
+        gone.reshape(-1)[at[empty]] = True
     return gone, size
 
 

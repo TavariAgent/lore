@@ -12,6 +12,7 @@ from typing import Final
 import numpy as np
 import numpy.typing as npt
 
+from ..world.cells import CHUNK_BITS
 from ..world.terrain import DRY
 from ..world.grass import BITS, PATCH
 from ..world.ground import Ground
@@ -27,7 +28,8 @@ BLADE: Final = 24  # corners of one: four cells, each a face
 # Up to so many patches away, a patch has so many blades, and each is so many times as wide.
 _BANDS: Final = ((5.0, 84, 1.0), (11.0, 40, 1.45), (FAR + 0.0, 16, 2.3))
 _NEW: Final = 90  # patches asked about in one picture
-_LONGEST: Final = 0.005  # and seconds. Where nobody has been, each may have to look at the caves below first
+_LONGEST: Final = 0.005  # and seconds. Where nobody has been, each may have to look at the land first
+_COLUMN: Final = CHUNK_BITS - BITS
 
 
 class Grass:
@@ -72,6 +74,7 @@ class Grass:
         if self._at != (mid_i, mid_j, 1):
             new, until = 0, clock.perf_counter() + _LONGEST
             found: list[tuple[int, ...]] = []
+            sure: dict[tuple[int, int], bool] = {}  # by column: whether its caves are known. Where they are not, grass comes a little later
             for a, b in self._round:
                 at = mid_i + a, mid_j + b
                 known = self._known.get(at)
@@ -79,13 +82,17 @@ class Grass:
                     if new < _NEW and clock.perf_counter() > until:
                         new = _NEW  # the rest in the next one
                     if new < _NEW:
-                        new += 1
-                        known = self._known[at] = self._ask(*at)
-                        self._asked[at] = now
+                        column = at[0] >> _COLUMN, at[1] >> _COLUMN
+                        if column not in sure:
+                            sure[column] = self._ground.known(at[0] << BITS, at[1] << BITS)
+                        if sure[column]:
+                            new += 1
+                            known = self._known[at] = self._ask(*at)
+                            self._asked[at] = now
                 if known and known[4]:
                     found.append((*at, *known))
             self._lay = np.array(found, dtype=np.int64).reshape(-1, 9)
-            self._at = mid_i, mid_j, int(new < _NEW)
+            self._at = mid_i, mid_j, int(new < _NEW and all(sure.values()))
         lay = self._lay
         if not len(lay):
             return

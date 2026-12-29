@@ -1,0 +1,78 @@
+"""What stands on a plot of 128 m, ready to be drawn: two jobs, one for what grows there and one for what sits in the walls under it.
+
+Nothing here knows about drawing, so a browser can send both to a worker. They see the land as nature made it. What somebody took or dug since then
+is known only to whoever asks (view/woods.py), and is taken off what comes back.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Final
+
+import numpy as np
+
+from . import terrain
+from .ground import Ground
+from .plants import BY_NAME, PLOT_BITS, Plant
+from .ring import I64, QUAD_BITS
+from .runner import job
+from .segments import STRIDES
+from .shapes import SHAPES
+
+type Name = tuple[int, int]
+type What = tuple[bool, int, int]  # what lies below, or what grows; and the plot
+
+LEVELS: Final = 3  # things grow on land drawn this coarse, and on none coarser
+STANDS: Final = 6  # the column of a row that says whether it stands; the ground at the coarser levels follows
+_WIDTH: Final = STANDS + LEVELS
+
+
+@dataclass(frozen=True, slots=True)
+class Found:
+    """A row for each: place, kind and shape, turn, whether it is a tree, whether it stands, and how high the ground is drawn there at each coarser level."""
+
+    rows: I64
+    plants: list[Plant]  # those of the first rows. What miners left has rows and no plant: nobody takes it
+
+
+@job(urgent=True)
+def find(ground: Ground, what: What) -> tuple[What, Found]:
+    """Runs elsewhere, ahead of the land: it takes a moment, and would wait for half a second behind that. Under a mountain full of caves the walls take
+    twenty times as long as all that grows on it, so whoever draws asks for them only close by."""
+    below, across, along = what
+    return what, (_below if below else _above)(ground, across, along)
+
+
+def _above(ground: Ground, across: int, along: int) -> Found:
+    plants = list(ground.grown(across, along).values())
+    rows = _rows([(p.x, p.y, p.z, p.kind * SHAPES + p.shape, p.turn, int(p.is_tree), int(ground.stands(p)), 0, 0) for p in plants])
+    if plants:
+        for level in range(1, LEVELS):
+            rows[:, STANDS + level] = _drawn_height(ground.seed, (across, along), rows[:, 0], rows[:, 1], STRIDES[level])
+    return Found(rows, plants)
+
+
+def _below(ground: Ground, across: int, along: int) -> Found:
+    """Under the ground no sky shines on it, which `turn` says too: see WOOD_VERTEX."""
+    plants = list(ground.veins(across, along).values())
+    found = [(p.x, p.y, p.z, p.kind * SHAPES + p.shape, p.turn + 4, int(p.is_tree), int(ground.stands(p)), p.z, p.z) for p in plants]
+    left = ground.field.caves.props(across << PLOT_BITS, along << PLOT_BITS, 1 << PLOT_BITS)
+    found += [(p.x, p.y, p.z, BY_NAME[p.kind] * SHAPES + (p.x + p.y >> 11) % SHAPES, p.turn + 4, 0, 1, p.z, p.z) for p in left]
+    return Found(_rows(found), plants)
+
+
+def _rows(found: Sequence[tuple[int, ...]]) -> I64:
+    return np.array(found, dtype=np.int64).reshape(-1, _WIDTH)
+
+
+def _drawn_height(seed: int, plot: Name, x: I64, y: I64, stride: int) -> I64:
+    """How high the land is drawn at these places of a plot, where its quads are this many times wider."""
+    bits = QUAD_BITS + stride.bit_length() - 1
+    across = np.arange((1 << PLOT_BITS - bits) + 1, dtype=np.int64)
+    i, j = np.meshgrid((plot[0] << PLOT_BITS - bits) + across, (plot[1] << PLOT_BITS - bits) + across, indexing="ij")
+    height = terrain.grow(seed, i * stride, j * stride, stride).height.astype(np.int64)
+    a, b = (x >> bits) - i[0, 0], (y >> bits) - j[0, 0]
+    u, v = x & (1 << bits) - 1, y & (1 << bits) - 1
+    h00, h10, h01, h11 = height[a, b], height[a + 1, b], height[a, b + 1], height[a + 1, b + 1]
+    rise = np.where(u >= v, (h10 - h00) * u + (h11 - h10) * v, (h01 - h00) * v + (h11 - h01) * u)
+    out: I64 = h00 + (rise >> bits)
+    return out

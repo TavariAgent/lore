@@ -351,18 +351,95 @@ def test_jobs_can_be_sent_to_a_worker():
     import sys
 
     from world_base.tests.test_confirm import HOME, LAND
-    from world_base.world import field, fog, stream
+    from world_base.world import caves, field, fog, plots, stream
     from world_base.world.surface import I64
 
     assert I64 is not None
+    wide = caves.LATTICE * caves.PATCH << caves.QUAD_BITS
+    adit = LAND.field.caves.nearest_mine(*HOME)
+    mine = adit[0] // wide, adit[1] // wide
     jobs = [(fog.standing, (2026, 5, 6)), (stream._made, (2026, stream.np.array([[0, HOME[0] >> 17, HOME[1] >> 17]]), None)),
-            (field._build, (1, 2026, LAND.field.caves, (HOME[0] >> 14, HOME[1] >> 14), {}, {}, frozenset()))]
+            (field._build, (1, 2026, LAND.field.caves, (HOME[0] >> 14, HOME[1] >> 14), {}, {}, frozenset())), (caves._find, (LAND.field.caves, mine)),
+            *((plots.find, (LAND, (below, adit[0] >> 17, adit[1] >> 17))) for below in (False, True))]
     code = """
 import pickle, sys
 for each in ("moderngl", "glfw", "PIL", "miniaudio", "cryptography"):
     sys.modules[each] = None
 jobs = pickle.loads(sys.stdin.buffer.read())
-print(len([pickle.dumps(job(*given)) for job, given in jobs]))
+made = [pickle.dumps(job(*given)) for job, given in jobs]
+for each in made[-3:]:
+    print(each.hex())
+print(len(made))
 """
     done = subprocess.run([sys.executable, "-c", code], input=pickle.dumps(jobs), capture_output=True, check=False)
-    assert done.stdout.strip().endswith(b"3"), done.stderr.decode()[-900:]
+    lines = done.stdout.split()
+    assert lines and lines[-1] == b"6", done.stderr.decode()[-900:]
+    (at, patch), *grown = (pickle.loads(bytes.fromhex(line.decode())) for line in lines[-4:-1])
+    ours = LAND.field.caves.patch(*mine)
+    assert at == mine and patch.adit == ours.adit is not None and patch.props == ours.props and patch.lodes == ours.lodes
+    assert all((getattr(patch, name) == getattr(ours, name)).all() for name in ("x", "y", "z", "radius", "mouths"))
+    for (what, theirs), (_, given) in zip(grown, jobs[-2:], strict=True):
+        same = plots.find(*given)[1]
+        assert what == given[1] and theirs.plants == same.plants and (theirs.rows == same.rows).all() and len(same.rows) and theirs.rows.flags.writeable
+
+
+def test_the_page_sends_jobs_and_takes_back_what_nobody_wants(monkeypatch):
+    """The part of it that is Python. `Lore` does what site/boot.js does with them."""
+    import importlib
+    import pickle
+    import sys
+    from functools import partial
+    from types import ModuleType, SimpleNamespace
+
+    class There:  # as Pyodide hands over what belongs to the page
+        def __init__(self, what):
+            self.what = what
+
+        def to_py(self):
+            return self.what
+
+    class Lore:
+        hands, ready = 3, True
+
+        def __init__(self):
+            self.waiting, self.made = [], []
+
+        def give(self, who, number, job):
+            self.waiting.append((who, number, job))
+
+        def waive(self, number):
+            self.waiting = [each for each in self.waiting if each[1] != number]
+
+        def spare(self, who):
+            at = None if self.ready else next((each for each in self.waiting if each[0] == who), None)
+            if at is None:
+                return None
+            self.waiting.remove(at)
+            return There([*at[1:]])
+
+        def done(self, who):
+            mine, self.made = [each[1:] for each in self.made if each[0] == who], [each for each in self.made if each[0] != who]
+            return There([[number, memoryview(data)] for number, data in mine])
+
+    lore, js, ffi = Lore(), ModuleType("js"), ModuleType("pyodide.ffi")
+    js.lore, ffi.to_js = lore, bytes
+    for name, module in (("js", js), ("pyodide", ModuleType("pyodide")), ("pyodide.ffi", ffi)):
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.delitem(sys.modules, "world_base.browser.elsewhere", raising=False)
+    elsewhere = importlib.import_module("world_base.browser.elsewhere")
+    monkeypatch.delitem(sys.modules, "world_base.browser.elsewhere")
+    trees, land, here = elsewhere.Elsewhere("grow"), elsewhere.Elsewhere("generate"), elsewhere.Elsewhere("path")
+    wanted = SimpleNamespace(first=True, second=True)
+    trees.submit(partial(divmod, 7, 2), lambda: wanted.first)
+    trees.submit(partial(divmod, 8, 3), lambda: wanted.second)
+    land.submit(partial(divmod, 9, 4))
+    here.submit(partial(divmod, 5, 5))
+    assert [each[1] for each in lore.waiting] == [1, 2, 3] and here.drain() == [(1, 0)] and trees.drain() == []
+    who, number, job = lore.waiting.pop(0)  # a worker begins the first, and then nobody wants either
+    wanted.first = wanted.second = False
+    assert trees.drain() == [] and [each[1] for each in lore.waiting] == [3]
+    lore.made.append((who, number, elsewhere.work(job)))
+    assert trees.drain() == [(3, 1)] and land.drain() == [] and not trees._doubtful  # what was begun still comes, and whoever asked knows what to do with it
+    lore.ready = False
+    assert land.drain() == [(2, 1)] and not lore.waiting  # there is no worker: we do it
+    assert pickle.loads(elsewhere.work(pickle.dumps(partial(divmod, 1, 0))))[0] is False

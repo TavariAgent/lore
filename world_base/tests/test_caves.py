@@ -1,15 +1,22 @@
 """Caves are in mountains and ravine edges above the sea, and nowhere else."""
 
+import random
+import threading
+import time
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
+from world_base.world import caves as module
 from world_base.world import field as fields
-from world_base.world import terrain
+from world_base.world import fiends, herds, terrain, weather
 from world_base.world.actions import LOOK, blast, walk
 from world_base.world.biomes import find_home
 from world_base.world.body import TICKS, UNIT, Body
 from world_base.world.caves import BED, EDGE, FOOT, GRAIN, LATTICE, PATCH, Caves
 from world_base.world.confirm import Server, enter
+from world_base.world.creatures import Wild
 from world_base.world.ground import Ground
 from world_base.world.noise import ONE
 from world_base.world.ring import QUAD_BITS, STEPS_PER_M as M
@@ -21,6 +28,40 @@ LAND = Ground(SEED)
 CAVES = LAND.field.caves
 MOUTH = CAVES.nearest_mouth(*HOME)
 WIDE = LATTICE * PATCH
+
+
+class Later:
+    """Runs jobs when it is told to, as a pool with a lot to do would."""
+
+    room = 32
+
+    def __init__(self):
+        self.jobs, self.done, self.at_work = [], [], False
+
+    def submit(self, job, wanted=None):
+        self.jobs.append((job, wanted))
+
+    def drain(self):
+        done, self.done = self.done, []
+        return done
+
+    def work(self):
+        jobs, self.jobs, self.at_work = self.jobs, [], True
+        self.done += [job() for job, wanted in jobs if wanted is None or wanted()]
+        self.at_work = False
+
+
+@pytest.fixture
+def unseen(monkeypatch):
+    """A land where nobody has been, and where only jobs may work out caves."""
+    aside = Later()
+    caves = Caves(SEED, aside)
+
+    def only_aside(px, py):
+        assert aside.at_work, "whoever draws has worked out a patch"
+        return Caves._patch(caves, px, py)
+    monkeypatch.setattr(caves, "_patch", only_aside)
+    return Ground(SEED, Later(), caves), aside
 
 
 def some_patches(kind, count=6):
@@ -124,3 +165,98 @@ def test_caves_are_drawn_near_a_player_and_let_go(monkeypatch):
     assert all(not len(drawn[column].vertices) and not drawn[column].opened for column in held)
     visit(*MOUTH[:2])
     assert held == {column for column, cut in drawn.items() if len(cut.vertices)}
+
+
+@pytest.mark.parametrize("spot", [(3, 5), (0, 0), (MOUTH[0] // (WIDE << QUAD_BITS), MOUTH[1] // (WIDE << QUAD_BITS))])
+def test_in_portions_the_land_is_the_same(spot):
+    along = np.arange(-60, 200, dtype=np.int64) * GRAIN
+    x, y = np.meshgrid(spot[0] * WIDE + along, spot[1] * WIDE + along, indexing="ij")
+    for wet in (True, False):
+        whole, some = terrain.grow(SEED, x, y, wet=wet), module._land(SEED, x, y, wet=wet)
+        for name in ("height", "humidity", "mountain", "ravine", "water", "cold"):
+            one, other = getattr(whole, name), getattr(some, name)
+            assert one.dtype == other.dtype and np.array_equal(one, other)
+
+
+def test_a_patch_is_worked_out_once_however_many_ask(monkeypatch):
+    made, caves = [], Caves(SEED)
+
+    def slowly(px, py):
+        made.append((px, py))
+        time.sleep(0.05)
+    monkeypatch.setattr(caves, "_patch", slowly)
+    threads = [threading.Thread(target=caves.patch, args=(4, 4)) for _ in range(8)]
+    for each in threads:
+        each.start()
+    for each in threads:
+        each.join()
+    assert made == [(4, 4)]
+    for n in range(module._KEPT):
+        caves._patches.put((n, 9), None)
+    caves.patch(4, 4)
+    assert made == [(4, 4)] * 2 and len(caves._patches) == module._KEPT  # it was forgotten, and nothing else came of that
+
+
+def test_when_one_breaks_the_next_who_asks_tries_again(monkeypatch):
+    caves = Caves(SEED)
+    monkeypatch.setattr(caves, "_patch", lambda *_: 1 // 0)
+    with pytest.raises(ZeroDivisionError):
+        caves.patch(4, 4)
+    monkeypatch.setattr(caves, "_patch", lambda *_: None)
+    assert caves.patch(4, 4) is None
+
+
+def test_whoever_only_draws_waits_for_a_job_and_then_sees_the_same(unseen):
+    ground, aside = unseen
+    x, y, z = way_in()[-1]
+    assert not ground.known(x, y) and not ground.known(x, y, 100 * M)
+    assert ground.seems(x, y, z) == ground.height(x, y)
+    ground.field.explore(x, y)
+    assert not ground.field._walls.jobs  # no wall is begun that would have to wait for it
+    assert 0 < len(aside.jobs) <= module._SOUGHT
+    aside.work()
+    ground.field.pump()
+    assert ground.known(x, y) and ground.seems(x, y, z) == LAND.footing(x, y, z) < ground.height(x, y)
+    ground.field.explore(x, y)
+    assert ground.field._walls.jobs and ground.field.caves.column((x >> 14, y >> 14)) == CAVES.column((x >> 14, y >> 14))
+
+
+def test_a_patch_that_nobody_asks_for_any_more_is_not_begun(unseen):
+    ground, aside = unseen
+    assert not ground.known(*MOUTH[:2])
+    for _ in range(module._PATIENCE + 1):
+        ground.field.pump()
+    aside.work()
+    assert not aside.done and not ground.known(*MOUTH[:2]) and aside.jobs  # and may be asked for again
+
+
+def test_without_anybody_who_draws_the_answer_is_there_at_once():
+    ground = Ground(SEED)
+    assert ground.known(*MOUTH[:2]) and not len(ground.field.caves._patches)  # it is as good as known
+    assert ground.broken(*MOUTH[:2]) and ground.seems(*MOUTH) == ground.footing(*MOUTH)
+
+
+def test_a_world_of_ones_own_wakes_when_its_caves_are_known(unseen, monkeypatch):
+    """There the server lives on the thread that draws. It asks a little later, and gets the whole answer."""
+    ground, aside = unseen
+    land = ground.twin()
+    now = [0.0]
+    server = Server(land, lambda: now[0], wild=Wild(land, random.Random(1), scouts=Later()))
+    x, y = MOUTH[0] - 60 * M, MOUTH[1]
+    me = Body(x, y, ground.height(x, y) + 30 * M)
+    people, came = {1: SimpleNamespace(body=me)}, []
+    monkeypatch.setattr(fiends, "gather", lambda *_: came.append(1))
+    monkeypatch.setattr(herds, "gather", lambda *_: None)
+    server.wild._settle(people)
+    assert not came and not server.wild._nests and aside.jobs
+    aside.work()
+    ground.field.pump()
+    server.wild._settle(people)
+    assert came and server.wild._nests
+
+
+def test_high_up_nothing_is_overhead_and_no_cave_is_asked_about(unseen):
+    ground, _ = unseen
+    x, y, _ = MOUTH
+    top = ground.height(x, y)
+    assert weather.shelter(ground, x, y, top + 101 * M) == 256 == weather.shelter(LAND, x, y, top + 99 * M)

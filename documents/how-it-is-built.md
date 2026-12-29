@@ -207,7 +207,12 @@ Whoever submits one may say how to tell whether it is still `wanted`, and what i
 
 Trees go the same way (`view/woods.py`), in the fast lane: what is far away by the time a job starts is dropped, and makes room at once for what lies ahead. A plot always
 comes out the same, so nothing is lost by it. Caves are asked about in the job and never by the
-frame, and everything is put on the land **as it is drawn there**, coarse or fine, so nothing floats.
+frame, and a plot is only begun when the caves below it are known. Everything is put on the land **as it is drawn there**, coarse or fine, so nothing floats.
+
+**A plot has two jobs** (`world/plots.py`): one for what grows on it, and one for what lies below, ore and what miners left. The first takes 15 ms. The second takes 0.1 s under a mountain
+full of caves and three times that in a browser, but it shows only within 90 m, so it is asked for within 150 m and the trees do not wait for it. Both see the land as nature made it. What was
+taken or dug since then is known to the one who draws, and is taken off when the job comes back, so nothing done in the meantime is missed. What a job found is handed to the `Ground` too
+(`learn`), since hands and gas ask for the same veins. In a world of one's own they wait until `ground.mapped` says that those are known.
 
 ## The view
 
@@ -239,7 +244,9 @@ ball with a place and a size, and everything else is worked out from it:
 1. **Cells** (`cells.py`): what is left is covered by cubes from 16 m down to half a
    metre. The largest cube whose average is close enough to whole takes the wall, and
    smaller ones fill in around it. Overlapping removals are free, and their order never
-   matters, so a client and a server agree. `CELL_BITS` sets the finest size.
+   matters, so a client and a server agree. `CELL_BITS` sets the finest size. `carve` looks only at the box
+   round each ball and at the cubes that are not settled yet. That is four times as fast as looking at all of
+   them, and its arrays stay small. `test_field.py` has the rule written out plainly, and both must agree.
 2. **Edges** (`edges.py`): each wall face pulls back from every edge that is not flat, and
    the gap is stitched shut. On an outer edge the stitch is a bevel. On an inner edge it
    is a triangle that fills the notch. The surface has no holes, whatever cells meet.
@@ -304,6 +311,12 @@ Twelve checked cell by cell held one loose crumb of rock between them.
 The result is a list of balls, the same thing digging makes, so cells, walls, light and
 collision treat both alike and you can dig out of a cave. Nothing is stored or sent. Every
 machine works out the same caves from the seed. Walls are built within 160 m of the player.
+
+**Known or not.** Caves come in patches of 960 m, and one takes 0.1 to 0.5 s to work out. `Caves.patch` answers in full, however long that takes, and if somebody is at that patch already it
+waits for theirs. Bodies, tools and servers ask that way. Whoever only draws first asks `ground.known(x, y)`. If the answer is no, a job is begun that finds the patch and hands it over
+(in a browser from a worker), and what hangs on it is drawn a little later: grass, plots of trees, the walls of caves, the shade on a body. `ground.seems` is `footing` for them. From 3 km up the
+game asks ahead for what lies below, so that it is known before anybody lands. In a world of one's own the server lives on the thread that draws, so there new creatures wait for the same.
+Without somebody who draws, everything counts as known. A patch is grown in portions of 2,048 places, for the same reason as segments are made one by one.
 
 ## confirm
 
@@ -650,6 +663,8 @@ In `world_base/world`, which never needs a GPU (`world_base/view` does):
 | `ground.py` | exact ground height at any point, and what holds you up |
 | `body.py` | walking, jumping, swimming, flying, from intent |
 | `caves.py` | where the caves are |
+| `kept.py` | what is worked out once and remembered, however many threads ask |
+| `plots.py` | the jobs that find what stands on a plot, and what lies in the walls below it |
 | `confirm.py` | packets, seals, the server, and putting players back |
 | `actions.py` | everything a player can do |
 | `things.py` | materials, gear, recipes, bags |
@@ -1061,7 +1076,7 @@ The folder `browser/`, and `site/` for what is around it. It is the same game: `
 |---|---|
 | `wide.py` | whole numbers that nobody gave a size have 32 bits there. It makes them 64 again, or another planet would grow |
 | `window.py` | GLFW, by the same names, out of a canvas and what the page hears |
-| `elsewhere.py`, `site/worker.js` | the thread pool: workers with a Python of their own. A job has to be a function and its arguments, so that it can be sent. Jobs that are not are done in between, a few milliseconds in each frame. `boot.js` keeps a job until it is done and gives it only to a worker that has said it is ready, so a worker that breaks or never comes costs time and no land |
+| `elsewhere.py`, `site/worker.js` | the thread pool: workers with a Python of their own. A job has to be a function and its arguments, so that it can be sent. Jobs that are not are done in between, a few milliseconds in each frame. `boot.js` keeps a job until it is done and gives it only to a worker that has said it is ready, so a worker that breaks or never comes costs time and no land. What is not wanted any more is taken back, if nobody has begun it (`waive`) |
 | `play.py` | the browser's own WebSocket as a `Wire`, and the loop |
 
 - **`Game.frames`** gives the browser its time back after each picture. On a desktop `run` simply asks for the next.

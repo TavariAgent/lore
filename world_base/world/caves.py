@@ -18,12 +18,15 @@ Where a piece may not be, nothing that would have come out of it is there either
 A cave is nothing but removals, the same balls that digging makes, so cells, walls,
 shade and collision need know nothing about it. It is a pure function of the seed:
 nothing is stored, nothing is sent, and a client and a server have the same caves.
+
+They are worked out a patch at a time, and one takes a moment. Whoever stands, digs or judges asks and waits for it. Whoever only draws asks `known` first.
+That has them worked out by a job if they are not, and what hangs on them is drawn a little later.
 """
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass, field
-from functools import lru_cache
+from dataclasses import dataclass, field, fields
+from functools import lru_cache, partial
 from typing import Final
 
 import numpy as np
@@ -32,11 +35,14 @@ import numpy.typing as npt
 from . import terrain
 from .mines import Cube, Lode, Prop, dig
 from .cells import CELL, CHUNK, CHUNK_BITS, Bools, Chunk, Removal
+from .kept import Kept
 from .noise import ONE, lattice
 from .planet import apart
 from .ring import FACE_QUADS, I64, QUAD_BITS, STEPS_PER_M
+from .runner import BROWSER, Runner, job
 
 type Column = tuple[int, int]
+type At = tuple[int, int]  # where a patch lies, counted in patches
 
 M: Final = STEPS_PER_M
 LATTICE: Final = 24  # quads between points: 96 m
@@ -47,6 +53,10 @@ _READ: Final = LATTICE // GRAIN  # readings to a cell
 _MARGIN: Final = 32  # readings beyond a patch, so its neighbours come out the same
 _CELLS: Final = FACE_QUADS // LATTICE  # points across a face
 _PATCHES: Final = _CELLS // PATCH
+_KEPT: Final = 256  # patches that are remembered
+_SOUGHT: Final = 4  # and that are worked out aside at once, for whoever draws
+_PATIENCE: Final = 20  # pictures after which one that nobody has asked for again is not wanted any more
+_PORTION: Final = 2048  # readings at once: 16 KB. For any larger array all threads wait at one lock on Windows
 
 EDGE: Final = 10  # readings from a ravine's bed that still count as its edge: 80 m
 FOOT: Final = 2  # readings into the bed that do too: 16 m
@@ -115,22 +125,79 @@ def _way(seed: int, salt: int, key: tuple[I64, I64], start: I64, end: I64, sway:
     return at
 
 
+def _land(seed: int, x: I64, y: I64, wet: bool = True) -> terrain.Land:
+    """The land of a whole patch. With every core at work this way takes a third as long."""
+    if BROWSER:  # nobody there to wait for
+        return terrain.grow(seed, x, y, wet=wet)
+    east, north = x.ravel(), y.ravel()
+    some = [terrain.grow(seed, east[n : n + _PORTION], north[n : n + _PORTION], wet=wet) for n in range(0, x.size, _PORTION)]
+    return terrain.shaped(terrain.Land(*(np.concatenate([getattr(one, part.name) for one in some]) for part in fields(terrain.Land))), x.shape)
+
+
+@lru_cache(maxsize=1 << 14)
+def _patches(column: Column, spare: int = 0) -> tuple[At, ...]:
+    """Every patch whose balls may touch a column, or anything so many steps beside it."""
+    cell = LATTICE << QUAD_BITS
+    near = [sorted({p for d in (-cell - spare, 0, cell + spare) if (p := ((c << CHUNK_BITS) + CHUNK // 2 + d) // (cell * PATCH)) % (2 * _PATCHES) < _PATCHES}) for c in column]
+    return tuple((px, py) for px in near[0] for py in near[1])
+
+
 @lru_cache(maxsize=2)
-def _those_of(seed: int) -> "Caves":
+def those_of(seed: int) -> "Caves":
     return Caves(seed)
 
 
 class Caves:
-    """The caves of one seed. Safe to ask from any thread."""
+    """The caves of one seed. Safe to ask from any thread, but for `known` and `hear`: those are for the one that draws.
 
-    def __init__(self, seed: int) -> None:
+    `aside` runs the jobs that work them out ahead for it. Leave it out where nobody draws: then all of them are as good as known, and whoever asks waits.
+    """
+
+    def __init__(self, seed: int, aside: "Runner[Find] | None" = None) -> None:
         self._seed = seed
-        self.patch: Callable[[int, int], Patch | None] = lru_cache(maxsize=256)(self._patch)
+        self._aside = aside
+        self._patches: Kept[At, Patch | None] = Kept(lambda at: self._patch(*at), _KEPT)
+        self._sought: dict[At, int] = {}  # which jobs are to find, and the picture that last asked for each
+        self._picture = 0
         self.column: Callable[[Column], dict[int, tuple[Removal, ...]]] = lru_cache(maxsize=1 << 15)(self._column)
 
     def __reduce__(self) -> "tuple[Callable[[int], Caves], tuple[int]]":
         """Sent to somebody who works elsewhere, it is the ones they have already."""
-        return _those_of, (self._seed,)
+        return those_of, (self._seed,)
+
+    def patch(self, px: int, py: int) -> Patch | None:
+        """All that belongs to one patch, at once. If somebody is at it already we wait for theirs, which comes sooner than one of our own."""
+        return self._patches((px, py))
+
+    @property
+    def drawn(self) -> bool:
+        """Is there somebody who draws, and has things worked out ahead of that?"""
+        return self._aside is not None
+
+    def known(self, column: Column) -> bool:
+        """May one ask about this column, and those beside it, without waiting? If not, that is seen to: ask again in the next picture."""
+        if self._aside is None:
+            return True
+        lacking = self._patches.lacking(_patches(column, CHUNK * 3 // 2))
+        for at in lacking:
+            fresh = at not in self._sought
+            if fresh and len(self._sought) >= _SOUGHT:
+                continue
+            self._sought[at] = self._picture  # before the job is begun, for that looks whether it is still sought
+            if fresh:
+                self._aside.submit(partial(_find, self, at), partial(self._sought.__contains__, at))
+        return not lacking
+
+    def hear(self) -> None:
+        """Once in every picture: take in what the jobs have found, and forget what nobody asks for any more."""
+        if self._aside is None:
+            return
+        for at, found in self._aside.drain():
+            self._patches.put(at, found)  # in a browser it was found by somebody who shares nothing with us
+            self._sought.pop(at, None)
+        self._picture += 1
+        for at in [at for at, asked in self._sought.items() if self._picture - asked > _PATIENCE]:
+            del self._sought[at]
 
     def _patch(self, px: int, py: int) -> Patch | None:
         seed = self._seed
@@ -138,11 +205,11 @@ class Caves:
         along = np.arange(-_MARGIN, PATCH * _READ + _MARGIN + 1, dtype=np.int64) * GRAIN
         # A look from afar first. Most of the world has nothing to offer.
         rough = np.meshgrid(*(c + along[::4] for c in corner), indexing="ij")
-        far = terrain.grow(seed, rough[0], rough[1], wet=False)
+        far = _land(seed, rough[0], rough[1], wet=False)
         if not ((far.mountain > ONE // 4) | (far.ravine > ONE // 4)).any():
             return None
         fine = np.meshgrid(*(c + along for c in corner), indexing="ij")
-        land = terrain.grow(seed, fine[0], fine[1])
+        land = _land(seed, fine[0], fine[1])
         height = land.height
         bed = land.ravine > BED
         # The edge of a ravine is its walls, and the foot of them where they meet the bed.
@@ -305,23 +372,19 @@ class Caves:
 
     def _column(self, column: Column) -> dict[int, tuple[Removal, ...]]:
         """The balls that touch each 16 m chunk of a column, by the chunk's height."""
-        cell = LATTICE << QUAD_BITS
-        wide = cell * PATCH
         middle = [(c << CHUNK_BITS) + CHUNK // 2 for c in column]
-        near = [sorted({p for d in (-cell, 0, cell) if (p := (m + d) // wide) % (2 * _PATCHES) < _PATCHES}) for m in middle]
         found: dict[int, list[Removal]] = {}
-        for px in near[0]:
-            for py in near[1]:
-                patch = self.patch(px, py)
-                if patch is None:
-                    continue
-                reach = patch.radius + CELL + CHUNK // 2
-                off = [np.abs(at - m) for at, m in zip((patch.x, patch.y), middle, strict=True)]
-                for n in np.flatnonzero((off[0] <= reach) & (off[1] <= reach)).tolist():
-                    ball = Removal(int(patch.x[n]), int(patch.y[n]), int(patch.z[n]), int(patch.radius[n]))
-                    tall = ball.radius + CELL
-                    for cz in range((ball.z - tall) >> CHUNK_BITS, ((ball.z + tall) >> CHUNK_BITS) + 1):
-                        found.setdefault(cz, []).append(ball)
+        for px, py in _patches(column):
+            patch = self.patch(px, py)
+            if patch is None:
+                continue
+            reach = patch.radius + CELL + CHUNK // 2
+            off = [np.abs(at - m) for at, m in zip((patch.x, patch.y), middle, strict=True)]
+            for n in np.flatnonzero((off[0] <= reach) & (off[1] <= reach)).tolist():
+                ball = Removal(int(patch.x[n]), int(patch.y[n]), int(patch.z[n]), int(patch.radius[n]))
+                tall = ball.radius + CELL
+                for cz in range((ball.z - tall) >> CHUNK_BITS, ((ball.z + tall) >> CHUNK_BITS) + 1):
+                    found.setdefault(cz, []).append(ball)
         return {cz: tuple(balls) for cz, balls in found.items()}
 
     def at(self, chunk: Chunk) -> tuple[Removal, ...]:
@@ -396,3 +459,12 @@ class Caves:
                 mx, my, mz = patch.mouths[int(np.argmin(far))].tolist()
                 return mx, my, mz
         return None
+
+
+type Find = tuple[At, Patch | None]
+
+
+@job(urgent=True)
+def _find(caves: Caves, at: At) -> Find:
+    """Runs elsewhere, ahead of the land: grass, trees and cave walls all wait for it."""
+    return at, caves.patch(*at)

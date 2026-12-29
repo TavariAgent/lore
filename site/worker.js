@@ -13,7 +13,7 @@ import sys
 sys.path.insert(0, "/lore")
 from world_base.browser.wide import widen
 widen()
-from world_base.world import field, stream, surface
+from world_base.world import field, plots, stream, surface
 from world_base.browser.elsewhere import work
 `);
       work = py.runPython("lambda job: work(job.to_bytes())");

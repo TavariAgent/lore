@@ -36,7 +36,9 @@ class Aim(NamedTuple):
 def aimed(who: Person, eye: Place, look: tuple[int, int, int], magma_at: Callable[[int, int, int], bool] = lambda _x, _y, _z: False) -> Aim:
     """The first thing along the way one looks that hands could do something with."""
     ground = who.ground
-    near = [*ground.plants_near(who.body.x, who.body.y, ARMS), *ground.veins_near(*eye, ARMS)]
+    near = ground.plants_near(who.body.x, who.body.y, ARMS)
+    if ground.mapped(*eye[:2], ARMS):
+        near += ground.veins_near(*eye, ARMS)
     dry = eye[2] > ground.water(*eye[:2])
     long = max(1, math.isqrt(sum(part * part for part in look)))
     works = bool(ground.works.near(who.body.x, who.body.y, ARMS))
