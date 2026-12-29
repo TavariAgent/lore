@@ -2,7 +2,9 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next.
 
-## 0.3.3, not out yet
+## 0.3.3, hands on the shafts
+
+The rules changed, so it does not play together with anything before it: a server and everybody on it need 0.3.3. Worlds carry over.
 
 - **Any name may come in.** On Windows, somebody whose name has a letter from another country stopped a server that runs without a window, and an emoji in the chat threw out whoever said it.
 - **A page that is open when the server changes to a new release** loads it by itself. The link to the installer leads to the release that runs there.
