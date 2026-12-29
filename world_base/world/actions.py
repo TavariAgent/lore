@@ -9,7 +9,7 @@ import numpy as np
 
 from .blade import LOOK, Arc, Way, dot, is_look, length, meets, throw
 from .body import EYE, TICKS, UNIT, Intent, advance
-from . import grass, guardians, leaps, mods, needs, rides, runes, skills, spirits, wagons
+from . import grass, guardians, injuries, leaps, mods, needs, rides, runes, skills, spirits, wagons
 from .cells import Removal
 from .combat import (BEADS, BOW, CASTERS, COUNTERS, DAGGERS, EMBER_STAFF, FISTS, FLOW, GREATSWORD, IN_HAND, MELEE, MOSS_STAFF, MOST_FLOW,
                      ONE_HANDED, SWORDS, TIDE_STAFF, WAND, Blow, Event, Felt, Rite, breathe, cut, rise, set_on, suffer, use_up)
@@ -79,12 +79,12 @@ def walk(who: Person, east: int, north: int, up: int, jump: bool, fast: bool, fl
         life.wings = life.leapt = 0
     else:
         leaps.leap(who, bool(jump), up < 0)
-    running = bool(fast) and not fly and not life.wings and not guarding and not life.winded and wagons.light(who) and (east != 0 or north != 0) and (
+    running = bool(fast) and not fly and not life.wings and not guarding and not life.winded and not life.sprain and wagons.light(who) and (east != 0 or north != 0) and (
         life.riding in (rides.ON_FOOT, rides.IN_BOAT))  # an engine does not tire anybody
     if guarding:  # half speed behind a shield
         east, north = east - east // 2, north - north // 2
-    if not (fly or life.riding):  # and slower with a body, a wagon, or a mountain of stone in one's bag
-        left = wagons.hauling(who) * wagons.burden(life)
+    if not (fly or life.riding):  # and slower with a body, a wagon, or a mountain of stone in one's bag, on a bad foot, and in the cold
+        left = injuries.pace(life, wagons.hauling(who), wagons.burden(life))
         if left < 10_000:
             east, north = (part * left // 10_000 if part >= 0 else -(-part * left // 10_000) for part in (east, north))
     aboard = life.riding in (rides.ON_ENGINE, rides.IN_BLIMP, rides.ABOARD) and not (fly or guarding)  # there one may sit and steer
@@ -96,8 +96,12 @@ def walk(who: Person, east: int, north: int, up: int, jump: bool, fast: bool, fl
     if life.riding:
         rides.carry_on(who, east, north, running if life.riding == rides.IN_BOAT else bool(fast), up)
     else:
+        fell = who.body.rise
         advance(who.body, Intent(east, north, up, bool(jump), running or bool(fast and fly), bool(fly), bool(life.wings) or who.tick < life.gliding,
                                  min(mods.total(life, "speed").of(100), FASTEST) * (leaps.pace(mods.unique(life, "glide")) if life.wings else 100) // 100, bool(mods.unique(life, "treads water"))), who.ground)
+        if not (fly or life.safe) and injuries.lands_hard(who.body, who.ground, fell):
+            life.sprain = injuries.SPRAINED
+            who.felt.append(Felt(Event.SPRAINED))
     if who.body.grounded:
         life.gliding = life.wings = 0
     if who.body.turn != turn:  # over an edge of the planet the old ways mean something else

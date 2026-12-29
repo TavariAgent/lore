@@ -11,6 +11,8 @@ only what the server's flame does counts.
 
 Fire takes away as much of a slime as its force is worth, as a blade does, but it boils it
 off instead of cutting it, so what is left stays in one piece.
+
+An arrow is quicker than a flame, and falls on its way: a little from a full draw, four times that from a weak one.
 """
 
 from collections.abc import Iterable
@@ -34,6 +36,8 @@ ARROW_KIND: Final = 3
 COLD_KINDS: Final = (ARROW_KIND, 6, 7)  # an arrow, and what flies from the tide and the moss staff: everything else is fire
 ENERGY: Final = {ARROW_KIND: FORCE, 6: COLD, 7: FORCE}  # and what hurts in it, if it is not heat
 QUICK: Final = 2  # an arrow goes this many times as fast
+FALLS: Final = 6  # metres a second, each second, that an arrow of a full draw falls faster
+LIMP: Final = 4  # and one of hardly any draw so many times that
 SPEED: Final = 28 * M // 64  # a tick
 RANGE: Final = 160  # ticks: 70 m
 GIRTH: Final = 3 * M // 10
@@ -137,6 +141,11 @@ def bent(trail: Trail, far: int, along: int) -> tuple[int, int]:
     return right * scale // (2 * LOOK), up * scale // (2 * LOOK)
 
 
+def fallen(power: int, halves: int) -> int:
+    """How far an arrow has dropped below its aim after so many half ticks, in steps. The weaker the draw, the more."""
+    return M * FALLS * (256 * LIMP - (LIMP - 1) * power) * halves * halves // (256 * 2 * 128 * 128)
+
+
 def _at(flame: Flame, start: tuple[int, int, int], along: int) -> tuple[int, int, int]:
     way = flame.way
     flat = isqrt(way[0] * way[0] + way[1] * way[1])
@@ -158,7 +167,10 @@ def fly(flame: Flame, ground: Ground, near: Iterable[Target], ticks: int) -> Bur
     for _ in range(ticks):
         flame.flown += 1
         for half in (1, 2):  # a bend makes for long steps
-            x, y, z = _at(flame, flame.start, (flame.flown * 2 - 2 + half) * pace // 2)
+            halves = flame.flown * 2 - 2 + half
+            x, y, z = _at(flame, flame.start, halves * pace // 2)
+            if flame.kind == ARROW_KIND:
+                z -= fallen(flame.power, halves)
             water = ground.water(x, y)
             wet = z < water and ground.height(x, y) < water
             if wet or ground.solid(x, y, z) or flame.flown > RANGE:

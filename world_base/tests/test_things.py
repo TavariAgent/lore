@@ -63,7 +63,8 @@ def near_plant(who, *names):
 
 
 def put(table, who, x, y, z=None):
-    """Stand somewhere else, on both sides."""
+    """Stand somewhere else, on both sides, and at the same tick: a life remembers where it was just now."""
+    quiet(table, who)
     for person in (who, table.guest(who.link).person):
         person.body.x, person.body.y = person.life.pace_x, person.life.pace_y = x, y
         person.body.z = person.ground.footing(x, y, 1 << 60) if z is None else z

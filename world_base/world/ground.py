@@ -28,6 +28,7 @@ _LOCAL: Final = (1 << QUAD_BITS) - 1
 _SIDE: Final = QUADS_PER_TILE + 1
 
 COMMONS: Final = 40 * STEPS_PER_M  # round each place where newcomers arrive
+HAVEN: Final = 100 * STEPS_PER_M  # and this near them nobody is hurt by another, nothing new comes for anyone, and whoever falls keeps their things
 STEP_UP: Final = 6 * STEPS_PER_M // 10  # a walker climbs a broken cell this tall
 TALL: Final = 18 * STEPS_PER_M // 10
 _GIRTH: Final = 4 * STEPS_PER_M // 10
@@ -97,6 +98,10 @@ class Ground:
     def shared(self, x: int, y: int) -> bool:
         """Is this everyone's, so that nobody may wall it in or dig it away?"""
         return any(max(map(abs, apart(*each, x, y))) < COMMONS for each in self.commons)
+
+    def haven(self, x: int, y: int) -> bool:
+        """Is this near enough to a start to be safe? Both sides know the starts, so they agree on it."""
+        return any(max(map(abs, apart(*each, x, y))) < HAVEN for each in self.commons)
 
     def height(self, x: int, y: int) -> int:
         """Ground height in steps, at a position in steps. The seabed counts as ground."""

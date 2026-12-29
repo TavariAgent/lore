@@ -43,10 +43,10 @@ def pass_seconds(who, seconds, spends=0):
 
 def test_hunger_and_thirst_go_by_what_a_body_does_and_only_survival_starves():
     who, busy = someone(survival=1), someone(survival=1)
-    pass_seconds(who, needs.DAY)
-    pass_seconds(busy, needs.DAY // 2, spends=160)  # as much as running takes
-    assert 79 * POINT < who.life.fed < 81 * POINT and 59 * POINT < who.life.watered < 61 * POINT  # five days, and two and a half
-    assert 49 * POINT < busy.life.fed < 51 * POINT and busy.life.watered < 3 * POINT  # one, and a half
+    pass_seconds(who, 2 * needs.DAY)
+    pass_seconds(busy, needs.DAY, spends=160)  # as much as running takes
+    assert 79 * POINT < who.life.fed < 81 * POINT and 59 * POINT < who.life.watered < 61 * POINT  # ten days, and five
+    assert 49 * POINT < busy.life.fed < 51 * POINT and busy.life.watered < 3 * POINT  # two, and one
     assert who.life.vigour == 100 * POINT
     who.life.fed = who.life.watered = 0
     for minute in range(60):
@@ -72,7 +72,7 @@ def test_water_and_food_are_counted_by_the_day():
     pass_seconds(who, needs.DAY)
     life = who.life
     assert life.day == 1 and life.eaten == life.lost == 0 and life.eaten_was == 41 * POINT and life.drunk_was == 24 * POINT
-    assert 19 * POINT < life.burnt_was < 21 * POINT and 39 * POINT < life.lost_was < 41 * POINT
+    assert 9 * POINT < life.burnt_was < 11 * POINT and 19 * POINT < life.lost_was < 21 * POINT
     assert life.steady == 1 << 16
     life.watered = 0
     pass_seconds(who, 600)

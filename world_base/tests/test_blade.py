@@ -233,11 +233,11 @@ def test_everything_that_can_be_felt_can_be_shown():
         sound=SimpleNamespace(play=lambda name, *_: heard.append(name)), sprites=SimpleNamespace(show=lambda *_, **__: None),
         _laugh=lambda _: heard.append("laugh"), ground=SimpleNamespace(footing=lambda *_: 0),
         _spark=lambda *_: None, _ahead=lambda *_: (0, 0, 0), yaw=0.0, pitch=0.0, body=SimpleNamespace(x=0, y=0, z=0),
-        moves=SimpleNamespace(counter=0.0, wound=0.0), _in_view=lambda: (0, 0, 0), grip=Grip(held=True), say=lambda words, *_, **__: said.append(words),
+        moves=SimpleNamespace(counter=0.0, wound=0.0), _in_view=lambda: (0, 0, 0), grip=Grip(held=True), say=lambda words, *_, **__: said.append(words), _once=lambda _, about: about,
         menu=SimpleNamespace(chosen=0), known_levels={name: 0 for name in ATTRIBUTES}, known_quests={quest.name for quest in QUESTS},
         known_skills={skill.name: 0 for skill in skills.SKILLS}, seared=-9.0, stuns=0, fire=SimpleNamespace(throw=lambda *_, **__: None, glow=lambda *_: None))
     Game._feel(game, 5.0)
-    assert shown == [7, 7] and {"Knocked out", "Dodged", "Blocked", "Countered!", "Rooster", "Your Rooster is gone"} <= set(said)
+    assert shown == [7, 7] and {"Knocked out", "Dodged", "Blocked", "Countered!", "Rooster", "Your Rooster is gone", "Bleeding", "You sprained an ankle"} <= set(said)
     assert set(heard) <= set(SOUNDS) and len(heard) >= len(Event) - 3
     assert not game.me.felt and not game.grip.held and game.moves.wound == 5.0
 

@@ -436,8 +436,11 @@ live toward the same tick, so a counter is judged exactly, lag or none.
   `turned_back` and `window` are worked out, and every weapon has them.
 - **Shield** lets a fifth through and costs stamina for the rest.
 - **A sprint** aside, once it has leapt, is a dodge. A walk is not.
+- **Some aim ahead** (`Threat.share`, in percent, from `elites.leads`: `LEADS` says how much for which rank, `WAVERS` how much it varies). The server picks the share, and both sides work out the place as it leaps (`_take_aim`). `Life.trod` keeps where somebody was at the last three
+  eighths of a second, and how far they came since, times the leap, times the share, is how far ahead of them it goes. If a wall is in between it tries half of that, and then none. Whoever went faster than `FASTEST` was put somewhere and did not run, so nothing leads them.
+  A blow that leads has an aim of its own (`led`), so that a common one close by does not change it: `aim_of` gives either, for the rule, the creature and the picture. It reaches less far than it leads (`_reach`), or stopping would not help. A share of 0 is what there was before.
 - **A swing** is judged by where the player saw each creature, not where it has got to since.
-- Knocked out means waking where you first began, no worse off.
+- Knocked out means waking where you first began, no worse off. Within `HAVEN` (`ground.py`) of a start one keeps one's things as well (`Ground.haven`; the starts come with `Welcome`), and there no creature begins to hunt anyone (`Wild.leaves`).
 
 ### A swing
 
@@ -495,7 +498,7 @@ creatures as they really are, players too. The player's own machine flies a copy
 Fire boils a slime smaller instead of cutting it apart, and goes on burning it for two seconds,
 half as much again. Walls shelter. It teaches no Predation. It hurts other players, but not whoever threw it.
 
-Bow and staves use the same rule with a `kind`: an arrow flies twice as fast, bursts small and costs an arrow instead of mana, an ember
+Bow and staves use the same rule with a `kind`: an arrow flies twice as fast, falls (`FALLS`, and up to `LIMP` times that from a bow that is hardly bent), bursts small and costs an arrow instead of mana, an ember
 hits harder than the wand, tide and moss less, and those two set nothing alight.
 
 It bends. While it gathers, the places the mouse slid through are kept, 16 of them. In flight it is
@@ -663,6 +666,7 @@ In `world_base/world`, which never needs a GPU (`world_base/view` does):
 | `damp.py` | gas in old mines, and how it burns |
 | `energy.py` | joules: kinds of energy, what armour turns aside and what it takes |
 | `herds.py` | deer and wolves |
+| `injuries.py` | bleeding, sprains, cold in the legs, and the one floor under all that slows |
 | `fiends.py` | what hunts at night, sharks, and guardians of the dead |
 | `elites.py` | those with a name: levels, strength, what they leave |
 | `wards.py` | bodies, how they rot, and the spirits in mythic pieces |
@@ -810,7 +814,7 @@ second `creatures.py` asks a runner beside the server to work out what they will
 
 `terrain._poles` presses the land down into a ring of sea round the middle of the two faces at the ends (`POLE_SEA`) and gives every place a `cold` from 0 to 31. All that asks how warm, how frozen or what grows takes it from `Ground.clime`. The land outside the ring is bit for bit what it was.
 
-`fiends.dweller` says who lives on a patch of 96 m, by a hash of the patch and of how many times three days have passed (`MOVES_IN`). So millions of them need no row in the save. Only those that fell are written down, until the next move, and one that felled a player, since that one keeps its level.
+`fiends.dweller` says who lives on a patch of 96 m, by a hash of the patch and of how many times six days, three hours, have passed (`MOVES_IN`). So millions of them need no row in the save. Only those that fell are written down, until the next move, and one that felled a player, since that one keeps its level.
 
 ### The volcano
 
@@ -848,7 +852,7 @@ goes on from cell to cell, shared by however many the front has, and one part in
 
 ## Deer and wolves
 
-`herds.py`. A `Kind` with the manner `roams`. A deer is what a rabbit is, with more breath and without a lunge, and its `kin` says which: the numbers are those of `creatures.KIN`. A wolf looks for whatever is `hostile` and bites it. When a player strikes an animal, everyone in its pack has a `grudge` and is `sore` for a while: deer keep farther away, and wolves use the same `Threat` as everything else.
+`herds.py`. A `Kind` with the manner `roams`. A deer is what a rabbit is, with more breath and without a lunge, and its `kin` says which: the numbers are those of `creatures.KIN`. A wolf looks for whatever is `hostile` and bites it. `PACK` is how many come, the smaller of two throws, and `SPREAD` how far apart. When a player strikes an animal, everyone in its pack has a `grudge` and is `sore` for a while: deer keep farther away, and wolves use the same `Threat` as everything else.
 
 **What taming needs.** An animal that belongs to somebody has to be written down: a number, an owner, a level, who its parents were and what it is bonded to. The nearest thing there is to that is a wagon, a `Work` that moves. An egg is a `Work` that does not, with a time in it. So the way is short: the animal is a `Creature` while somebody is near, and a row in the save otherwise, as an elite is.
 
@@ -895,7 +899,7 @@ Which spirit is in a mythic piece is a hash of the piece, without its wear. Whoe
 
 A blow at another player is a `Threat` like a creature's, told to them 26 ticks ahead and set on their own clock, so it can be countered,
 blocked or stepped out of exactly. The attacker's side only says "I swung there": who was in the way is judged from where the
-attacker saw them. What flies is flown by the server. `Server.pvp` turns all of it off, and within `HAVEN` (100 m) of home it never happens
+attacker saw them. What flies is flown by the server. `Server.pvp` turns all of it off, and within `HAVEN` (100 m) of a start it never happens
 on a hosted server.
 
 ## Needs and emissions
@@ -905,6 +909,9 @@ on a hosted server.
 **Food and water** go by what a body does. `Life.spend` is the one place where stamina goes, and it adds to `toil`. Once a second `_use` turns that, and the little that rest takes, into 64ths of a point, and keeps the remainder. `REST`, `WORK`,
 `FOOD_LASTS` and `WATER_LASTS` set the pace. The same function counts what went out, and `_take_in` what came in: `eaten`, `burnt`, `drunk` and `lost` for this day of their life, and the same with `_was` for the last. `steady` is a slow average of having had enough, and
 `diet` of how good the food was (`Food.worth`). They are under the seal and in the save, and no rule reads them yet: that is where conditions of the body can start.
+
+**What stays with somebody** is `injuries.py`: `bleeding`, `sprain` and `numb` in the `Life`, all in seconds. `needs.live` counts them once a second, a blow or a fall sets the first two, and `needs.tend` undoes them with what `CURES` says. `numb` grows while the air pulls `chill`
+below `FREEZES`; `SLOWS_AFTER` and `SLOWEST_AFTER` are the minutes until that slows. **All that slows goes through `injuries.pace`**, with one floor (`LEAST`) under it. A new thing that slows belongs there, too. Heat has no field: `dries` says how much more one sweats, by `chill`.
 
 What comes at a body from outside is an **emission**, and has two numbers:
 

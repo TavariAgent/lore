@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 from typing import Final, NamedTuple
 
 from ..world.things import ARMOUR, FISTS, family_of, in_arms, pairs
-from ..world.combat import DAGGERS, ONE_HANDED, BEADS, SWORDS, Threat, gone
+from ..world.combat import DAGGERS, ONE_HANDED, BEADS, SWORDS, Threat, aim_of, gone
 from ..world.confirm import Link, Person
 from ..world.creatures import BEATS, KIN_NAMES, KINDS, LARGEST, Glimpse, Kind, Mood, glimpsed
 from ..world.beasts import BEASTS, DEER as DEERS, WOLF
@@ -149,8 +149,8 @@ class Cast:
         heading = g.heading / 65536 * math.tau
         if lunge is not None:
             left = lunge.at - me.tick - owed
-            to_x, to_y = apart(lunge.x, lunge.y, *((me.life.aim_x, me.life.aim_y) if me.life.aimed and left <= lunge.leap
-                                                   else (body.x, body.y)))
+            on, aim_x, aim_y, aim_z = aim_of(me.life, lunge.at)
+            to_x, to_y = apart(lunge.x, lunge.y, *((aim_x, aim_y) if on and left <= lunge.leap else (body.x, body.y)))
             far = math.hypot(to_x, to_y) or 1.0
             x, y, z = lunge.x, lunge.y, lunge.z
             flies = glimpsed(g).manner in ("flies", "swims")
@@ -159,9 +159,9 @@ class Cast:
                 mood, part = ("gather", min(max((lunge.windup - left) / lunge.windup, 0.0), 1.0)) if left > 0 else ("bay", 0.0)
                 if left <= 0 and time - actor.landed > 0.5:
                     actor.landed = time
-                    aim = (me.life.aim_x, me.life.aim_y, me.life.aim_z + M) if me.life.aim_x else (body.x, body.y, body.z + M)
+                    aim = (aim_x, aim_y, aim_z + M) if aim_x else (body.x, body.y, body.z + M)
                     self.bolts.append(Bolt((x, y, round(z) + g.size // 2), aim, g.kin, time))
-            elif left <= lunge.leap and me.life.aimed or left <= 0:
+            elif left <= lunge.leap and on or left <= 0:
                 done = min(1.0, 1 - left / lunge.leap)
                 along = done * max(far - (g.size // 2 + 3 * M // 4), 0) / far
                 x, y, _ = home(x + round(to_x * along), y + round(to_y * along))

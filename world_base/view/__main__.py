@@ -32,14 +32,14 @@ from engine_tools.type_sis.cleanup import cleanup
 
 from ..world.actions import (BALM_MANA, BLAST_MOST, DIG, FIRE_FOCUS, FIRE_MANA, balm, blast, counter, dig, flame_blast, hold_back, kindle, loom, meeting,
                              sit, spirit_fire, still_water, strike, summon, swing, to_hand, touch, walk, wield)
-from ..world import admin, heavens, mods, needs, orbs, skills, spirits, wagons
+from ..world import admin, heavens, injuries, mods, needs, orbs, skills, spirits, wagons
 from ..world.bars import BARS, FOCUS, HEALTH, MANA, SPIRIT, STAMINA
 from ..world.biomes import Biome, nearest
 from ..world.blade import LOOK, STAB, SWEEP, Arc, dot, length, throw
 from ..world.air import warmth
 from ..world.body import EYE, TICKS, UNIT, Body
 from ..world.beasts import spirit
-from ..world.combat import BEADS, BOW, CASTERS, IN_HAND, MELEE, MOSS_STAFF, WAND, Event, gone, window
+from ..world.combat import BEADS, BOW, CASTERS, IN_HAND, MELEE, MOSS_STAFF, WAND, Event, aim_of, gone, window
 from ..world.crafts import POUR_MANA, POURS, STAIR_MANA, MOST_PLANS, batter, bring, crowded, gather, mow, drag, ghost_stairs, outline, pour, rob, scoop, strip, unmoved, use
 from ..world.figures import BODIES, Colour
 from ..world.confirm import Facing, Link, Person, Say, Server, Style, enter
@@ -256,6 +256,7 @@ class Game:
         self.bomb = 0  # which kind of charge the hand goes for
         self.starts = starts(SEED, SAVES)
         self.stuns = 0  # how often that was explained
+        self.warned: set[str] = set()  # and what else was, once
         self.flames: list[Flame] = []  # our own, flown here so they leave the hand at once
         self.shown: list[tuple[Burst, float]] = []  # bursts of our own that we have already seen
         self.words: list[tuple[Line, ...]] = []  # said one after another, the first one now
@@ -1292,6 +1293,20 @@ class Game:
         dx, dy = apart(self.body.x, self.body.y, *self.before[:2])
         return math.hypot(dx, dy) / STEPS_PER_M * TICKS
 
+    def _once(self, what: str, about: str) -> str:
+        """An explanation, but only the first time."""
+        first = what not in self.warned
+        self.warned.add(what)
+        return about if first else ""
+
+    def _weathered(self) -> None:
+        """The first time the cold or the heat gets to somebody, say so."""
+        life = self.me.life
+        if "cold" not in self.warned and injuries.chilled(life):
+            self.say("The cold slows you", self._once("cold", "A fire, warm clothes or a roof get it out of your legs again. U says how much it is."))
+        if "heat" not in self.warned and life.chill >= needs.DRIES:
+            self.say("The heat dries you out", self._once("heat", "All work costs you more water here, the hotter the more. Carry a flask. U says how much it is."))
+
     def say(self, words: str, about: str = "", passing: bool = False) -> None:
         """Something `passing` is not worth waiting for: the next word takes its place."""
         if self.passing and len(self.words) == 1:
@@ -1398,7 +1413,7 @@ class Game:
                     self.sound.play("knocked out")
                     self.sprites.show("teleport_in", self._in_view(), 3.0, now, stand=True)
                     lies = bool(near_heaps(me))
-                    self.say("Knocked out", "What you had lies where you fell, for anyone to take." if lies else "You wake where you last slept.")
+                    self.say("Knocked out", "You still have all you carried: this near a start nobody loses anything." if creature else "What you had lies where you fell, for anyone to take." if lies else "You wake where you last slept.")
                 case Event.STUNNED:
                     self.sound.play("blast", 0.5)
                     self.grip.drop()
@@ -1408,6 +1423,12 @@ class Game:
                     self.fire.throw((self.body.x, self.body.y, self.body.z + STEPS_PER_M), 40, 0.6, 3.0, 0.03, 0.7, blue=6.0)
                     self.say("Stunned", "Meet a bolt with a counter, block it, or be elsewhere when it lands." if self.stuns < 3 else "", passing=True)
                     self.stuns += 1
+                case Event.BLED:
+                    self.say("Bleeding", self._once("bled", "A bandage stops it, made of 4 fibre. See U."), passing=True)
+                case Event.SPRAINED:
+                    self.moves.wound = now
+                    self.sound.play("hurt", 0.7)
+                    self.say("You sprained an ankle", self._once("sprained", "No running for some minutes, or until you put on a splint: 2 sticks and a cord. See U."))
                 case Event.HELD:
                     self.moves.wound = now
                     self.grip.drop()
@@ -1481,7 +1502,7 @@ class Game:
         horn = -1.0
         for threat in sorted(me.threats.values(), key=lambda each: -each.at):  # the soonest has the last word
             left = threat.at - me.tick - owed
-            if 0 <= left <= threat.windup and (left > threat.leap or life.aimed) and not gone(me, threat):
+            if 0 <= left <= threat.windup and (left > threat.leap or aim_of(life, threat.at)[0]) and not gone(me, threat):
                 horn = left / TICKS
         return Glass(tuple(gauges), horn, window(me) / TICKS,
                      self.moves.flash(now), life.held in MELEE and bool(meeting(me, self.link.beat, self._coming(), MELEE[life.held].reach)), *self._stroke(now),
@@ -1496,6 +1517,7 @@ class Game:
                 ("meat", life.fed, (196, 122, 64), life.survival or life.fed < 60 * POINT, life.fed < 20 * POINT),
                 ("drop", life.watered, (66, 132, 220), life.survival or life.watered < 60 * POINT, life.watered < 20 * POINT),
                 ("bubbles", life.breath, (130, 196, 226), life.breath < full, life.breath < 40 * POINT),
+                ("blood", life.bleeding * full // injuries.BLEEDS, (204, 28, 34), life.bleeding, True),
                 ("skull", life.toxin, (112, 176, 60), life.toxin > 2 * POINT, life.toxin > needs.SICK),
                 ("flake" if life.chill < 0 else "flame", abs(life.chill), (120, 190, 240) if life.chill < 0 else (232, 110, 50), abs(life.chill) > 12 * POINT, abs(life.chill) > needs.SICK)):
             if seen:
@@ -1717,6 +1739,7 @@ class Game:
         if self.over.toxic > 40 and not self.sickly:
             self.say("The sky turns green", "Toxic rain is on its way. Find a roof, or a cave. Even a tree helps.")
         self.sickly = self.over.toxic > 20
+        self._weathered()
         if not self.dark and not self.lamp and heavens.sun(self.link.age, x, y)[2] < -0.05 and not self.words:
             self.dark = True
             self.say("Night falls", f"{KEYS.spell('lantern')} lights your lantern.", passing=True)
@@ -1832,6 +1855,10 @@ class Game:
         work = self.ground.works.all.get(life.dragging) if life.dragging else None
         if work is not None:
             return f"{work.piece.name.capitalize() if work.piece.rolls else 'A body'} behind you   [take] let go"
+        if life.bleeding:
+            return "You are bleeding   [condition] see to it"
+        if life.sprain:
+            return f"A sprained ankle, {life.sprain // 60 + 1} minutes more   [condition] see to it"
         if (left := wagons.burden(life)) < 100:
             return f"You carry {wagons.weight(life.bag) // 10} kg, and {wagons.carries(life) // 10} is what you carry with ease: {100 - left} % slower"
         return ""

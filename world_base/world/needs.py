@@ -20,7 +20,7 @@ counts yet. They are there for whatever is to build on them.
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from . import bars, mods
+from . import bars, injuries, mods
 from .air import DEGREE
 from .clouds import GASES
 from .combat import Event, Felt, Reading, harm
@@ -56,10 +56,10 @@ EMISSIONS: Final = (
     Emission("Life", "Heals, and washes poison out", ()))
 MOST_KEPT: Final = 80  # percent that gear can keep off at all
 
-DAY: Final = 3600  # seconds of a life that are counted as one day, as long as one of the world's
+DAY: Final = 1800  # seconds of a life that are counted as one day, as long as one of the world's
 REST: Final = 10  # what a body uses in a second of doing nothing
 WORK: Final = 4  # and for each so many 64ths of a point of stamina it spends, one more
-FOOD_LASTS: Final = 28  # of that for a 64th of a point of food: a full belly lasts 5 days, and one of doing all one can
+FOOD_LASTS: Final = 28  # of that for a 64th of a point of food: a full belly lasts 10 days, and two of doing all one can
 WATER_LASTS: Final = 14  # and of water, half as long
 STARVES, PARCHES = 6, 9  # 64ths of a point of health a second, with nothing left of either
 ENOUGH: Final = 25 * POINT  # with this much of both, a day is a good one
@@ -68,6 +68,7 @@ KCAL, ML = 100, 50  # in a point of food, and of water
 SAME_AGAIN: Final = 15  # percent worse a meal is that is the same as the last
 CLEARS: Final = 11  # poison that leaves in a second
 CHOKES: Final = 50  # percent of good air, below which breath runs out
+DRIES: Final = 25 * POINT  # heat that makes one drink twice as much, at rest at most, and for all the work one does once more for each time as much again
 SICK: Final = 50 * POINT  # poison, or heat or cold, before it hurts
 WETS: Final = 12 * DEGREE  # how much colder the hardest rain feels, and half of that in snow
 COOL_BELOW, WARM_ABOVE = 8, 32  # degrees in which nobody needs anything
@@ -122,11 +123,17 @@ def _toward(life: Life) -> int:
     return min(round(max(warm - high, 0) * 5), 100) * POINT * 100 // least
 
 
+def dries(life: Life, working: bool = False) -> int:
+    """Percent of the usual that the heat has them sweat. Lying still that is twice as much at most, and at work there is no end to it."""
+    more = max(life.chill, 0) * 100 // DRIES
+    return 100 + (more if working else min(more, 100))
+
+
 def _use(life: Life) -> None:
     """A second's worth of food and water, and the count of it."""
     work, life.toil = life.toil // WORK, life.toil % WORK
     burn, life.burn = divmod(life.burn + REST * (2 if life.chill < -SICK // 2 else 1) + work, FOOD_LASTS)
-    sweat, life.sweat = divmod(life.sweat + (REST + work) * (2 if life.chill > SICK // 4 else 1), WATER_LASTS)
+    sweat, life.sweat = divmod(life.sweat + REST * dries(life) + work * dries(life, True), WATER_LASTS * 100)
     burn, sweat = min(burn, life.fed), min(sweat, life.watered)
     life.fed, life.watered = life.fed - burn, life.watered - sweat
     life.burnt, life.lost = life.burnt + burn, life.lost + sweat
@@ -162,7 +169,7 @@ def _take_in(life: Life, food: Food, thing: int) -> None:
 
 def lasts(life: Life) -> tuple[float, float]:
     """In how many days food and water would run out if they did nothing."""
-    return (life.fed * FOOD_LASTS / REST / DAY, life.watered * WATER_LASTS / REST / DAY / (2 if life.chill > SICK // 4 else 1))
+    return (life.fed * FOOD_LASTS / REST / DAY, life.watered * WATER_LASTS / REST / DAY * 100 / dries(life))
 
 
 def live(who: Person, under: bool = False) -> None:
@@ -173,16 +180,18 @@ def live(who: Person, under: bool = False) -> None:
     if life.safe:
         life.fed = life.watered = life.breath = FULL_OF
         life.toxin = life.chill = 0
+        injuries.healed(life)
         return
     hurt = 0
     if who.tick % 64 == 0:
         _use(life)
         _train(who)
         life.toxin = max(life.toxin - CLEARS, 0)
-        gap = _toward(life) - life.chill
+        gap = (pulls := _toward(life)) - life.chill
         life.chill += max(min((abs(gap) + 127) // 128, 96), 1) * (1 if gap > 0 else -1) if gap else 0
         if life.survival:  # nobody starves in the tutorial, they only get weak: see `Life.nourished`
             hurt += (STARVES if not life.fed else 0) + (PARCHES if not life.watered else 0)
+        hurt += injuries.second(life, pulls <= -injuries.FREEZES)
         hurt += max(life.toxin - SICK, 0) // 40 + max(abs(life.chill) - SICK, 0) // 45
     good = 0 if under else life.air_good
     held = min(mods.unique(life, "suppression"), mods.NO_BREATH) if good < CHOKES else 0
@@ -293,6 +302,21 @@ def eat(who: Person, thing: int) -> bool:
     return True
 
 
+@confirm
+def tend(who: Person, thing: int) -> bool:
+    """See to a wound, with what is made for it."""
+    life, what = who.life, injuries.CURES.get(thing)
+    if what is None or who.tick < who.ready or not getattr(life, what):
+        return False
+    left = with_more(life.bag, thing, -1)
+    if left is None:
+        return False
+    life.bag = left
+    setattr(life, what, 0)
+    who.ready = who.tick + 64
+    return True
+
+
 def at_water(who: Person) -> str:
     """What there is to drink here: "fresh", "salt", "ice", or nothing."""
     body, ground = who.body, who.ground
@@ -326,4 +350,4 @@ def sip(who: Person) -> bool:
     return True
 
 
-__all__ = ["eat", "live", "read", "sip"]
+__all__ = ["eat", "live", "read", "sip", "tend"]

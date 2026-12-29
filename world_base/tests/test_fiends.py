@@ -26,6 +26,7 @@ from world_base.world.wards import PILE, spirit_in
 from world_base.world.works import BY_NAME, GHOST, Work
 
 SKELETON, GHOUL, BAT, SHARK, GUARDIAN = range(2, 7)
+HOUR = round(heavens.DAY / wards.HOURS)  # beats: bodies go by real hours
 STILL = (0, 0, 0, False, False, False, False)
 
 
@@ -389,10 +390,10 @@ def test_a_guardian_lets_go_once_the_body_is_bones_or_somebody_beat_it():
     me, c, spot, thief = guarded(table)
     number = c.body
     works = table.server._ground.works
-    table.server.since += int(4.9 * heavens.DAY)
+    table.server.since += int(4.9 * HOUR)
     live(table, thief, me, ticks=80)
     assert len(guards(table)) == 1 and wards.stage(works.all[number], table.server.age) == 1
-    table.server.since += int(0.2 * heavens.DAY)
+    table.server.since += int(0.2 * HOUR)
     live(table, thief, me, ticks=80)
     assert not guards(table) and wards.stage(works.all[number], table.server.age) == 2 and works.all[number].bag
     take_all(table, thief, number)
@@ -452,14 +453,14 @@ def test_a_body_rots_and_what_was_made_to_last_does_not():
     body = things_replace(body, fell=1)
 
     def left(hours):
-        now = wards.decayed(body, 1 + int(hours * heavens.DAY))
+        now = wards.decayed(body, 1 + int(hours * HOUR))
         return now and {thing for thing, _ in things.pairs(now.bag)}
 
     assert left(0.1) == set(bag[::2]) and things.RAW_MEAT not in left(2)
     assert things.LEATHER not in left(10) and wooden not in left(10) and things.IRON in left(10)
     assert left(500) == {things.DIAMOND, mithril, mythic}  # and there they lie, for whoever finds the bones
-    assert [wards.stage(body, 1 + int(hours * heavens.DAY)) for hours in (0.5, 2, 8, 30)] == [0, 1, 2, 3]
-    assert wards.decayed(things_replace(body, bag=()), 1 + int(40 * heavens.DAY)) is not None and wards.decayed(things_replace(body, bag=()), 1 + int(60 * heavens.DAY)) is None
+    assert [wards.stage(body, 1 + int(hours * HOUR)) for hours in (0.5, 2, 8, 30)] == [0, 1, 2, 3]
+    assert wards.decayed(things_replace(body, bag=()), 1 + int(40 * HOUR)) is not None and wards.decayed(things_replace(body, bag=()), 1 + int(60 * HOUR)) is None
 
 
 def test_the_world_sees_to_it_and_tells_everyone():
@@ -471,7 +472,7 @@ def test_the_world_sees_to_it_and_tells_everyone():
     server = table.server
     number = wards.near_heaps(me)[0].number
     assert server._ground.works.all[number].fell and me.ground.works.all[number].fell
-    server.since += 3 * heavens.DAY
+    server.since += 3 * HOUR
     server._tidy()
     me.link.listen()
     assert me.ground.works.all[number].bag == (things.RUBY, 1) == server._ground.works.all[number].bag
@@ -538,3 +539,18 @@ def test_a_bat_comes_down_into_a_ravine(calm, monkeypatch):
     fiends.make(table.server.wild, BAT, x0 + 4 * M, y0, me.body.z + 11 * M)
     live(table, me, ticks=20 * TICKS)
     assert me.life.vigour < me.life.most_vigour and me.link.refused == 0
+
+
+def test_whoever_leaves_and_comes_back_is_hunted_again(calm):
+    table = table_with()
+    me, link = table.sit()
+    alone(table.server.wild)
+    live(table, me)
+    table.server.wild.busy[link.number] = 50_000  # the last blow at them, after a quarter of an hour here
+    table.server.leave(link.number)
+    me, back = table.sit()
+    assert back.number == link.number and me.tick < 100
+    x, y = me.body.x, me.body.y + 6 * M
+    ghoul = fiends.make(table.server.wild, fiends.GHOUL, x, y, LAND.height(x, y))
+    live(table, me, ticks=6 * 64)
+    assert link.number in table.server.wild.busy and table.server.wild.busy[back.number] < me.tick + 200

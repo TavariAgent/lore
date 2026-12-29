@@ -29,10 +29,10 @@ from typing import TYPE_CHECKING, Final
 
 from . import elites
 from .body import Body
-from .combat import LEAP, WARNING, WINDUP, Gift, Calm, Coming, Keen, Lesson, Threat
+from .combat import LEAP, WARNING, WINDUP, Gift, Calm, Coming, Keen, Lesson, Threat, aim_of
 from .elites import Elite
 from .energy import BLAST, COLD, FORCE, HEAT, SHOCK
-from .ground import Ground
+from .ground import HAVEN, Ground
 from .life import POINT
 from .magic import COLD_KINDS, ENERGY, Burst, Cast, Flame, fly, lit, scorched
 from .cells import Removal
@@ -309,6 +309,7 @@ class Wild:
     hushed: bool = False  # one more was, just now
     noises: list[tuple[int, int]] = field(default_factory=list[tuple[int, int]])  # where something burst this beat
     haven: tuple[tuple[int, int], ...] = ()  # near these places nothing comes up at night
+    safe: frozenset[int] = frozenset()  # who is there now
     _bursts: list[Burst] = field(default_factory=list[Burst])
     _nests: dict[Cell, Nest] = field(default_factory=dict[Cell, Nest])
     beat: int = 0
@@ -325,7 +326,11 @@ class Wild:
         return self._born
 
     def spares(self, x: int, y: int) -> bool:
-        return any(max(map(abs, apart(*each, x, y))) < 100 * M for each in self.haven)
+        return any(max(map(abs, apart(*each, x, y))) < HAVEN for each in self.haven)
+
+    def leaves(self, c: Creature, number: int) -> bool:
+        """Does it let this player be? Near a start nothing begins to hunt anyone who has not struck it. What was after them already is not put off."""
+        return number in self.safe and number not in c.by and c.mood not in (Mood.HUNT, Mood.LUNGE, Mood.SPENT)
 
     def add(self, kind: int, x: int, y: int, z: int | None = None, size: int = 0, pack: int = 0) -> Creature:
         self._born += 1
@@ -543,6 +548,7 @@ class Wild:
     def step(self, beat: int, people: Mapping[int, Person]) -> list[tuple[int, Coming]]:
         """One beat of every life. Returns the attacks begun and ended and the lessons learned, and by whom."""
         self.beat = beat
+        self.safe = frozenset(number for number, person in people.items() if self.spares(person.body.x, person.body.y))
         self.people = [Mark(number, person.body.x, person.body.y, person.body.z) for number, person in people.items()] + self.dozing
         if beat % BEATS == 0:
             self._settle(people)
@@ -875,9 +881,10 @@ class Wild:
         if person is None:
             return True
         if KINDS[c.kind].stuns:
-            self.sparks.append((person.life.aim_x, person.life.aim_y, person.life.aim_z + M))
+            x, y, z = aim_of(person.life, c.lands)[1:]
+            self.sparks.append((x, y, z + M))
             return True  # it threw something, and stays where it is
-        dx, dy = apart(c.x, c.y, person.life.aim_x, person.life.aim_y)
+        dx, dy = apart(c.x, c.y, *aim_of(person.life, c.lands)[1:3])
         length, short = math.hypot(dx, dy), c.size // 2 + 3 * M // 4
         if short < length < 12 * M:
             part = (length - short) / length
@@ -909,7 +916,7 @@ class Wild:
             return None
         # Players first: they count as a little nearer than they are.
         near: list[tuple[float, int, Body | Creature]]
-        near = [(far_from(person.body, c) * 0.8, number, person.body) for number, person in people.items()]
+        near = [(far_from(person.body, c) * 0.8, number, person.body) for number, person in people.items() if not self.leaves(c, number)]
         near += [(far_from(other, c), -number, other) for number, other in self.creatures.items()
                  if not KINDS[other.kind].hunts and KINDS[other.kind].manner in ("", "roams") and other.mood != Mood.DOWN]
         near += [(far_from(person.body, c), ASLEEP + number, person.body) for number, person in self.abed.items()]
@@ -918,7 +925,7 @@ class Wild:
             near = [each for each in near if each[0] < kind.close and abs(each[2].z - c.z) < 3 * M]
         far, number, prey = min(near, key=lambda each: each[0], default=(math.inf, 0, None))
         if prey is None or far > kind.wary * (1.5 if c.pack in self._roused else 1):
-            if c.horde and self._seek(c, people):
+            if c.horde and self._seek(c, {number: person for number, person in people.items() if number not in self.safe}):
                 c.feel(Mood.HUNT)
                 return None
             c.feel(Mood.GRAZE)

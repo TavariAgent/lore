@@ -42,7 +42,7 @@ from .combat import WARNING, Blow, Calm, Coming, Felt, Gift, Keen, Key, Lesson, 
 from .creatures import BEAT, KEEP, KINDS, Glimpse, Wild, Mark as Seen
 from .elites import ELITE, name_of, prize as prize_of
 from .energy import BLAST, COLD, FORCE, HEAT, SHOCK, harm
-from .ground import Ground
+from .ground import HAVEN, Ground
 from .heavens import MORNING, until
 from .guardians import LEGEND, TOP, Oath, answer, legend, low, settle
 from .guardians import guardians as guardians_of
@@ -341,7 +341,6 @@ class Style:
 
 GUARDS, SITS, GLIDES, FLOATS, COUNTERS_NOW, SAILS, DRIVES, HANGS, WINGS, SLEEPS, PULLS = (1 << i for i in range(11))
 SEEN_FAR: Final = 400 * STEPS_PER_M  # how far off other players are seen
-HAVEN: Final = 100 * STEPS_PER_M
 MAGMA_BURNS: Final = 12 * POINT  # a second
 PVP_WINDUP, PVP_LEAP = 26, 10  # ticks between a swing and its landing, and how many of those are too late to step aside
 CHAT_MOST: Final = 200
@@ -650,6 +649,8 @@ class Server:
         person = Person(Body(*astuple(body)), self._ground, life=Life(*astuple(life)), admin=admin, pvp=self.pvp, mark=mark(name), number=number)
         first, now = seal(number, (), person), self._clock()
         self.guests[number] = Guest(name, person, first, BANK, now, now)
+        if self.wild:
+            self.wild.busy.pop(number, None)  # their ticks begin again, and by the old ones nothing would come for them for as long as they had been here
         self.guests[number].fates = self._store.fates(name) if self._store else [randbelow(TOP) for _ in range(6)]
         self.guests[number].style = Style(*self._store.style(name)) if self._store else Style("", "")
         for other in (*self.guests, *self.asleep.all):

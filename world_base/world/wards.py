@@ -3,7 +3,7 @@
 Nothing in this world is ever locked to anyone. Whoever falls leaves a **body** where it happened, with all they carried on it, and that is whoever's
 who takes it. It has to be undone strap by strap, so it takes time, coats most of all. A body can be dragged away, and its guardian comes along.
 
-It stays, and it rots: after a day it shows, after five it is bones, and after twenty-four the ground begins to close over them. What was on it goes too, wood
+It stays, and it rots: after an hour it shows, after five it is bones, and after twenty-four the ground begins to close over them. What was on it goes too, wood
 and leather first, then iron and steel. What was made to last does not, nor do stone, glass, gems and crystals, and nothing mythic ever. So old bones may
 be worth a look. Which thing goes when follows from the body's number.
 
@@ -44,8 +44,8 @@ TIRED: Final = 600  # seconds until it can be done again
 ARM: Final = 2 * STEPS_PER_M  # how far behind a body may fall before it is pulled on
 BEHIND: Final = 11 * STEPS_PER_M // 10
 LETS_GO: Final = 5 * STEPS_PER_M
-HOURS: Final = 1.0  # that a day of the world takes, so an hour here is one of its days
-STAGES: Final = (1.0, 5.0, 24.0)  # in days
+HOURS: Final = 0.5  # that a day of the world takes
+STAGES: Final = (1.0, 5.0, 24.0)  # in hours
 BONES: Final = 2  # the stage from which nobody guards it any more
 GONE: Final = 48.0  # when bones with nothing on them are dust
 SOUND: Final = 2400  # uses. What has more in it when new outlasts everything
@@ -103,9 +103,11 @@ def guardian(work: Work, age: int) -> tuple[int, int] | None:
 
 
 def scatter(who: Person, ward: Ward | None = None) -> None:
-    """Leave everything that can be left where they are: on their body, or in a heap beside them if a spirit has hold of them."""
+    """Leave everything that can be left where they are: on their body, or in a heap beside them if a spirit has hold of them. Near a start they keep it."""
     held = ward is not None and ward.nature == RAISES
     life, body = who.life, who.body
+    if who.ground.haven(body.x, body.y):
+        return  # this near a start nobody loses anything
     stays = tuple(part for thing, many in pairs(life.bag) if spirit_in(thing) for part in (thing, many))
     drops = tuple(part for thing, many in pairs(life.bag) if not spirit_in(thing) for part in (thing, many))
     life.bag, life.worn = stays, tuple(thing for thing in life.worn if spirit_in(thing))

@@ -252,6 +252,9 @@ def badge(name: str, side: int) -> Image.Image:
         case "drop":
             pen.polygon([(16, 2), (25, 18), (22, 28), (10, 28), (7, 18)], fill=(78, 150, 244))
             pen.line((12, 18, 13, 24), fill=(200, 226, 255), width=2)
+        case "blood":
+            pen.polygon([(16, 2), (25, 18), (22, 28), (10, 28), (7, 18)], fill=(206, 30, 36))
+            pen.line((12, 18, 13, 24), fill=(255, 168, 160), width=2)
         case "moon":
             pen.ellipse((4, 3, 28, 27), fill=(214, 214, 238))
             pen.ellipse((12, 0, 32, 22), fill=(0, 0, 0, 0))

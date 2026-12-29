@@ -65,7 +65,29 @@ def test_herds_and_packs_come_by_day_and_never_too_many():
     for _ in range(3000):
         herds.gather(wild, body)
     kinds = [c.kind for c in wild.creatures.values() if creatures.far_from(body, c) < creatures.SEEN]
-    assert 1 <= kinds.count(herds.DEER) <= herds.ROOM + 2 and kinds.count(herds.WOLF) <= 3
+    assert 1 <= kinds.count(herds.DEER) <= herds.ROOM + 2 and kinds.count(herds.WOLF) <= herds.PACK[1]
+
+
+def test_packs_are_of_three_to_fifteen_and_stand_well_apart():
+    sizes, wides = [], []
+    for seed in range(60):
+        wild, body = alone(seed), Body(*FAR, LAND.height(*FAR), grounded=True)
+        while not any(c.kind == herds.WOLF for c in wild.creatures.values()):
+            herds.gather(wild, body)
+        pack = [c for c in wild.creatures.values() if c.kind == herds.WOLF]
+        assert len({c.pack for c in pack}) == 1
+        sizes.append(len(pack))
+        wides.append(max(abs(a.x - b.x) for a in pack for b in pack))
+    assert max(sizes) >= 12 and 5 < sum(sizes) / len(sizes) < 9 and max(sizes) <= 15 and sum(size < 3 for size in sizes) <= 6  # one that would stand in water stays away
+    assert max(wides) > 16 * M
+
+
+def test_no_pack_comes_to_somebody_near_a_start():
+    wild, body = alone(), Body(*FAR, LAND.height(*FAR), grounded=True)
+    wild.haven = (FAR,)
+    for _ in range(3000):
+        herds.gather(wild, body)
+    assert {c.kind for c in wild.creatures.values()} == {herds.DEER}
 
 
 def test_a_deer_runs_and_never_hurts_anyone():

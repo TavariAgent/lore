@@ -31,7 +31,7 @@ LOOKS: Final[dict[str, tuple[str, Rgb]]] = {
     "ember crystal": ("shard", (244, 112, 40)), "frost crystal": ("shard", (110, 190, 248)), "bone crystal": ("shard", (226, 220, 196)), "blood crystal": ("shard", (200, 30, 44)),
     "wing crystal": ("shard", (150, 110, 190)), "deep crystal": ("shard", (24, 96, 128)), "slime crystal": ("shard", (72, 190, 160)), "horn crystal": ("shard", (206, 170, 92)),
     "amber": ("jewel", (240, 156, 32)), "quartz": ("jewel", (232, 222, 236)),
-    "spectral hide": ("sheet", (120, 110, 226)), "frost hide": ("sheet", (188, 218, 240)), "infernal hide": ("sheet", (214, 84, 30)), "greens": ("leaf", (126, 190, 62)),
+    "spectral hide": ("sheet", (120, 110, 226)), "frost hide": ("sheet", (188, 218, 240)), "infernal hide": ("sheet", (214, 84, 30)), "greens": ("leaf", (126, 190, 62)), "bandage": ("roll", (232, 224, 204)), "splint": ("splint", (168, 128, 82)),
     "bottled sprite": ("vial", (120, 180, 255)), "bottled sulfuric sprite": ("vial", (232, 232, 70)), "bottled calcite sprite": ("vial", (226, 236, 250)), "bottled thermite sprite": ("vial", (255, 120, 40)),
     "blasting charge": ("bomb", (150, 60, 44)), "frost bomb": ("bomb", (120, 196, 236)), "thermite charge": ("bomb", (236, 130, 48)), "storm jar": ("bomb", (130, 120, 240))}
 
@@ -157,6 +157,16 @@ def _material(shape: str, colour: Rgb) -> Image.Image:
             pen.line((9, 4, 12, 1), fill=(200, 180, 130))
             pen.point(((13, 1), (12, 0)), fill=(255, 220, 90))
             pen.point(((5, 6), (6, 6), (5, 7)), fill=(255, 255, 255))
+        case "roll":
+            pen.rectangle((4, 4, 12, 12), fill=colour, outline=dark)
+            pen.ellipse((1, 4, 7, 12), fill=light, outline=dark)
+            pen.ellipse((3, 7, 5, 9), fill=dark)
+            pen.polygon([(9, 12), (15, 12), (15, 14), (9, 14)], fill=colour, outline=dark)
+        case "splint":
+            pen.rectangle((4, 1, 6, 14), fill=colour, outline=dark)
+            pen.rectangle((9, 1, 11, 14), fill=colour, outline=dark)
+            for low in (4, 10):
+                pen.rectangle((3, low, 12, low + 1), fill=(206, 186, 136))
         case "arrow":
             pen.line((2, 14, 12, 4), fill=(140, 104, 66))
             pen.polygon([(14, 1), (9, 3), (13, 7)], fill=colour)

@@ -13,16 +13,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum, auto
+from math import isqrt
 from typing import TYPE_CHECKING, Final, NamedTuple
 
-from . import bars, guardians, mods, runes, skills, spirits, wards
+from .body import TICKS
+from . import bars, guardians, injuries, mods, runes, skills, spirits, wards
 from .guardians import Oath
 from .life import POINT, Life
 from .runes import Sheet
 from .energy import COLD, FORCE, HEAT, lands
 from .gems import sum_of
 from .things import (BONE, FAMILIES, HIDE, JELLY, RAW_MEAT, SHIELD, VOLCANIC, best, chosen, exchange, like, make_of, receive, unworn, wear_down)
-from .planet import apart
+from .planet import apart, home
 from .ring import STEPS_PER_M
 from .spirits import Deal, Harmony
 
@@ -35,6 +37,9 @@ WARNING: Final = 64  # ticks between the news of an attack and the attack
 WINDUP: Final = 28  # of those, how many the creature is seen gathering itself
 LEAP: Final = 10  # and how many it is in the air, too late to change its aim. A creature may take longer over both
 DODGE: Final = 5 * M // 4  # be this far from where it aimed, and it misses: a sprint does it, a walk does not
+STRIDE: Final = 8  # ticks from one place that is remembered of where somebody ran to the next
+PLACES: Final = 3  # and how many are. So what leads looks back a quarter of a second, or a little more
+FASTEST: Final = 16 * M  # a second: whoever went further than this in that time did not run there, and nothing is aimed ahead of them
 CRITICAL: Final = 2  # a counter doubles what it turns back
 KEEN: Final = 4  # a counter this close to the blow is perfect
 
@@ -122,6 +127,8 @@ class Event(Enum):
     LOST = auto()  # and the metal went cold with nothing in it
     STUNNED = auto()  # lightning went through them: they can do nothing for a moment
     WRONG = auto()  # the row of spirits a lock did not know
+    BLED = auto()  # a heavy blow left them bleeding
+    SPRAINED = auto()  # and a long fall lame
 
 
 class Felt(NamedTuple):
@@ -183,6 +190,7 @@ class Threat:
     energy: int = FORCE  # what kind of it hurts, see energy.py. How many joules follows from the damage
     keen: bool = False  # it is a critical one. That is in the damage already, and can be seen coming
     stuns: int = 0  # a bolt that is thrown from afar, and for how many ticks whoever it goes through can do nothing
+    share: int = 0  # percent of the way they will run on while it is in the air that it is aimed ahead: see elites.leads
 
 
 @dataclass(frozen=True, slots=True)
@@ -276,6 +284,8 @@ def turned_back(who: Person, threat: Threat, early: int) -> int:
 
 def suffer(who: Person) -> None:
     """Let everything that lands on this tick land."""
+    if who.tick % STRIDE == 0:
+        who.life.trod = (*who.life.trod, who.body.x, who.body.y)[-2 * PLACES:]
     for lesson in who.lessons.values():
         if lesson.at == who.tick:
             setattr(who.life, lesson.deed, getattr(who.life, lesson.deed) + 1)
@@ -328,16 +338,63 @@ def suffer(who: Person) -> None:
 
 
 def _take_aim(who: Person, threat: Threat) -> None:
-    """It leaps at where the player is now, if it can still reach them."""
+    """It leaps at where the player is now, if it can still reach them, or ahead of them if it leads."""
     body, life = who.body, who.life
-    dx, dy = apart(threat.x, threat.y, body.x, body.y)
+    if not threat.share:
+        life.aimed = int(_clear(who, threat, body.x, body.y, body.z))
+        life.aim_x, life.aim_y, life.aim_z = body.x, body.y, body.z
+        return
+    east, north = _led(who, threat)
+    life.led, life.led_on = threat.at, 0
+    for part in (2, 1, 0):  # all of the way ahead, or half of it if a wall is in between, or right at them
+        dx, dy = _part(east, part, 2), _part(north, part, 2)
+        x, y, _ = home(body.x + dx, body.y + dy)
+        z = who.ground.footing(x, y, body.z + M // 2) if part and body.grounded else body.z
+        if abs(z - body.z) > max(abs(dx), abs(dy)):  # over an edge, or out on a lake: they will still be about as high
+            z = body.z
+        life.led_x, life.led_y, life.led_z, life.led_far = x, y, z, isqrt(dx * dx + dy * dy)
+        if _clear(who, threat, x, y, z):
+            life.led_on = 1
+            return
+
+
+def _clear(who: Person, threat: Threat, x: int, y: int, z: int) -> bool:
+    """Can it get there from where it is?"""
+    dx, dy = apart(threat.x, threat.y, x, y)
     far, high = (32 * M, 14 * M) if threat.stuns else (9 * M, 4 * M)
-    near = max(abs(dx), abs(dy)) < far and abs(body.z - threat.z) < high
-    clear = near and not any(
-        who.ground.solid(threat.x + dx * part // 8, threat.y + dy * part // 8,
-                         threat.z + M // 2 + (body.z + M // 2 - threat.z) * part // 8) for part in range(1, 8))
-    life.aimed = int(clear)
-    life.aim_x, life.aim_y, life.aim_z = body.x, body.y, body.z
+    return max(abs(dx), abs(dy)) < far and abs(z - threat.z) < high and not any(
+        who.ground.solid(threat.x + dx * part // 8, threat.y + dy * part // 8, threat.z + M // 2 + (z + M // 2 - threat.z) * part // 8) for part in range(1, 8))
+
+
+def _part(way: int, part: int, whole: int) -> int:
+    """So much of a way, rounded alike in every direction."""
+    return way * part // whole if way >= 0 else -(-way * part // whole)
+
+
+def _led(who: Person, threat: Threat) -> tuple[int, int]:
+    """How far ahead of somebody it aims: what they ran in the last quarter of a second says where they will be."""
+    body, trod = who.body, who.life.trod
+    if len(trod) < 2 * PLACES:
+        return 0, 0
+    back = (PLACES - 1) * STRIDE + who.tick % STRIDE
+    dx, dy = apart(body.x, body.y, trod[0], trod[1])  # by the grain they are on now
+    if max(abs(dx), abs(dy)) * TICKS > FASTEST * back:
+        return 0, 0
+    return _part(-dx, threat.leap * threat.share, back * 100), _part(-dy, threat.leap * threat.share, back * 100)
+
+
+def aim_of(life: Life, at: int) -> tuple[int, int, int, int]:
+    """Where the blow that lands at this tick is going: 1 if it is on its way there, and the place."""
+    if life.led == at:
+        return life.led_on, life.led_x, life.led_y, life.led_z
+    return life.aimed, life.aim_x, life.aim_y, life.aim_z
+
+
+def _reach(life: Life, threat: Threat) -> int:
+    """How far from its aim it still hits. One that leads is no wider than a common blow, and never as wide as it leads, or stopping would not help."""
+    if life.led != threat.at:
+        return threat.wide
+    return max(threat.wide - life.led_far, min(DODGE, life.led_far * 9 // 10))
 
 
 def _land(who: Person, threat: Threat) -> None:
@@ -347,9 +404,13 @@ def _land(who: Person, threat: Threat) -> None:
     if not (threat.soft or threat.fiend) and threat.creature > 0:  # everything else attacks only with nowhere left to go
         life.cornered += 1
         life.learn("trapping", 10 * POINT)
-    dx, dy = apart(life.aim_x, life.aim_y, body.x, body.y)
-    met = life.aimed and dx * dx + dy * dy < threat.wide ** 2 and abs(body.z - life.aim_z) < threat.wide
-    life.aimed = 0
+    on, x, y, z = aim_of(life, threat.at)
+    dx, dy = apart(x, y, body.x, body.y)
+    met = on and dx * dx + dy * dy < _reach(life, threat) ** 2 and abs(body.z - z) < threat.wide
+    if life.led == threat.at:
+        life.led_on = 0
+    else:
+        life.aimed = 0
     early = who.tick - life.raised
     if not met:
         who.felt.append(Felt(Event.DODGED))
@@ -423,6 +484,9 @@ def _wound(who: Person, damage: int, kind: int = FORCE, braced: bool = False) ->
     damage, lost = guardians.stand_between(life, spirits.shelter(life, damage), whole=who.asleep)
     who.felt += [Felt(Event.MOURNED, 1 + each.kind * 4 + each.rank) for each in lost]
     life.hurt, life.sitting = who.tick, 0
+    if injuries.heavy(life, damage, kind) and not braced:
+        life.bleeding = injuries.BLEEDS
+        who.felt.append(Felt(Event.BLED))
     harm(who, damage)
 
 
@@ -459,6 +523,7 @@ def fall(who: Person) -> None:
         runes.let_go(life)
     ward = wards.watching(life)
     held = ward is not None and ward.nature == wards.RAISES
+    keeps = who.ground.haven(body.x, body.y)
     wards.scatter(who, ward)
     if life.survival and life.held != FISTS and best(life, life.held) < 0:
         life.held = FISTS  # or they would go on with a sword that lies beside their body
@@ -470,7 +535,7 @@ def fall(who: Person) -> None:
     _wake(who, 4)
     body.x, body.y, body.z, body.rise = life.bed_x, life.bed_y, life.bed_z, 0
     body.turn = 0
-    who.felt.append(Felt(Event.KNOCKED_OUT))
+    who.felt.append(Felt(Event.KNOCKED_OUT, int(keeps)))
 
 
 def rise(who: Person) -> None:
@@ -487,6 +552,7 @@ def _wake(who: Person, part: int) -> None:
     life.stamina = max(life.stamina, life.most_stamina // part)
     life.fed, life.watered, life.breath = max(life.fed, 50 * POINT), max(life.watered, 50 * POINT), 100 * POINT
     life.toxin = life.chill = 0
+    injuries.healed(life)
     life.emitted, life.air_good, life.air_warm = (), 100, 72
 
 

@@ -40,6 +40,8 @@ SMELLS: Final = 32 * M  # a wolf, what hunts people
 SORE: Final = 20 * BEATS  # and so long it minds being struck
 VISITS: Final = 26 * M  # it comes to see who that is
 SITS: Final = 7 * M
+PACK: Final = (3, 15)  # wolves in one. Smaller ones are more common
+SPREAD: Final = {DEER: 4 * M, WOLF: 14 * M}  # how far apart they come, each way
 
 
 def named(kind: int, kin: int) -> str:
@@ -81,8 +83,8 @@ def gather(wild: Wild, body: Body) -> None:
     near = [c.kind for c in wild.creatures.values() if c.kind in (DEER, WOLF) and far_from(body, c) < SEEN]
     if near.count(DEER) < ROOM - 1 and dice.random() < OFTEN:
         _come(wild, body, DEER, dice.randint(1, 3))
-    if WOLF not in near and dice.random() < max((often for word, often in PACKS.items() if word in ground.biome(body.x, body.y)), default=ELSEWHERE):
-        _come(wild, body, WOLF, dice.randint(2, 3))
+    if WOLF not in near and not wild.spares(body.x, body.y) and dice.random() < max((often for word, often in PACKS.items() if word in ground.biome(body.x, body.y)), default=ELSEWHERE):
+        _come(wild, body, WOLF, min(dice.randint(*PACK), dice.randint(*PACK)))
 
 
 def _come(wild: Wild, body: Body, kind: int, many: int) -> None:
@@ -90,8 +92,9 @@ def _come(wild: Wild, body: Body, kind: int, many: int) -> None:
     turn, far = dice.random() * math.tau, dice.randint(45 * M, 85 * M)
     x, y, _ = home(body.x + round(math.sin(turn) * far), body.y + round(math.cos(turn) * far))
     kin, pack = kin_at(wild, x, y) if kind == DEER else 0, wild.born + 1
+    wide = SPREAD[kind]
     for _ in range(many):
-        at = x + dice.randint(-4 * M, 4 * M), y + dice.randint(-4 * M, 4 * M)
+        at = x + dice.randint(-wide, wide), y + dice.randint(-wide, wide)
         floor = ground.stand(*at, ground.height(*at))
         if floor is not None and abs(floor - body.z) < 40 * M and not ground.broken(*at) and not ground.molten(*at) and ground.works.floor(*at, floor + M, M, M) is None:
             make(wild, kind, *at, floor, pack, kin)

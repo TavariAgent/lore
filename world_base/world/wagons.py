@@ -33,7 +33,7 @@ M: Final = STEPS_PER_M
 WEIGHS: Final[dict[int, int]] = {
     things.WOOD: 60, things.PLANK: 25, things.STICK: 3, things.STONE: 40, things.EARTH: 40, things.BRICK: 30, things.VOLCANIC: 40, things.GLASS: 20, things.ICE: 30,
     things.COAL: 15, things.CHARCOAL: 5, **dict.fromkeys((things.COPPER_ORE, things.TIN_ORE, things.IRON_ORE, things.MITHRIL_ORE), 30),
-    **dict.fromkeys((things.COPPER, things.BRONZE, things.IRON, things.STEEL), 25), things.MITHRIL: 12, things.CANVAS: 12, things.LEATHER: 8, **dict.fromkeys((things.HIDE, *things.LININGS), 12), things.GREENS: 1,
+    **dict.fromkeys((things.COPPER, things.BRONZE, things.IRON, things.STEEL), 25), things.MITHRIL: 12, things.CANVAS: 12, things.LEATHER: 8, **dict.fromkeys((things.HIDE, *things.LININGS), 12), things.GREENS: 1, things.BANDAGE: 1,
     things.MOLTEN: 100, things.CRUCIBLE: 30, things.FULL_FLASK: 10, things.ARROW: 1, things.FIBRE: 1, things.CORD: 2, things.HERB: 1, things.MUSHROOM: 1, things.BERRIES: 1,
     things.FLINT: 2, **dict.fromkeys((things.BLASTING, things.FROST_BOMB, things.THERMITE, things.STORM_JAR), 20), **dict.fromkeys((things.STORM_FLUID, things.SULFUR_FLUID, things.CALCITE_FLUID, things.THERMITE_FLUID), 8), **dict.fromkeys((things.BOAT, things.ENGINE, things.BLIMP), 0)}
 _GEAR: Final = (25, 45, 40, 38, 36, 18)  # by what it is made of

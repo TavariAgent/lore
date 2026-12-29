@@ -24,6 +24,8 @@ if TYPE_CHECKING:
     from .ground import Ground
 
 ELITE, BOSS = 1, 2  # ranks
+LEADS: Final = {ELITE: 50, BOSS: 80}  # percent of how far somebody will have run on by then that a blow is aimed ahead. All others aim at where they are
+WAVERS: Final = 10  # and so much more or less from one blow to the next. All of it together is never the whole
 _FIRST: Final = ("Sk", "Mor", "Var", "Ul", "Thra", "Gri", "Hel", "Osk", "Yr", "Dra", "Bel", "Nac", "Ruk", "Az", "Fen", "Kol")
 _THEN: Final = ("a", "o", "u", "ei", "y", "i", "au", "e")
 _LAST: Final = ("rn", "gath", "th", "ld", "vik", "mir", "ks", "dun", "rok", "sha", "nn", "zul")
@@ -114,6 +116,11 @@ def savage(dice: Random, danger: int, named: int, level: int) -> int:
         for each in mine:
             chance = chance * each.more // 100
     return 200 + sum(each.worse for each in mine) if dice.randrange(10_000) < min(chance, 6000) else 100
+
+
+def leads(dice: Random, rank: int) -> int:
+    """How well the next blow is aimed ahead. Only the server knows that before it comes."""
+    return LEADS[rank] + dice.randint(-WAVERS, WAVERS) if rank in LEADS else 0
 
 
 def prize(level: int, rank: int, dice: Random, kin: int = 0) -> tuple[int, ...]:

@@ -51,7 +51,7 @@ ONE_SHARK: Final = 1 / 200  # that one comes in a second, to a swimmer
 APART: Final = 1500 * M  # there is no second elite of a kind this near
 MOST_ELITES: Final = 400
 PATCH: Final = 96 * M  # of ice, for one of them
-MOVES_IN: Final = 3 * heavens.DAY  # beats until the next does
+MOVES_IN: Final = 6 * heavens.DAY  # beats until the next does
 POLAR: Final = (250, 1000)  # their levels, from the edge of the ice to the pole
 _DWELLS: Final = 1 << 44  # their numbers are above this, and those of all others below
 LIGHT: Final = 24 * M  # this near something that burns, none comes up
@@ -182,6 +182,8 @@ def gather(wild: Wild, person: Person, people: Mapping[int, Person]) -> None:
     if polar:
         _meet_dwellers(wild, body, awake)
         return
+    if wild.spares(body.x, body.y):
+        return  # nothing new, this near a start
     if ground.water(body.x, body.y) > level + 5 * M and not body.z > ground.water(body.x, body.y) + 2 * M:
         if dice.random() < ONE_SHARK and _alone(wild, SHARK, body.x, body.y):
             spot = _around(wild, body, 40, 70)
@@ -313,10 +315,11 @@ def live(wild: Wild, c: Creature, people: Mapping[int, Person]) -> tuple[int, Th
         c.feel(Mood.LUNGE)
         c.after, c.lands, c.falls = number, person.tick + WARNING, person.life.falls
         wild.busy[number] = c.lands
+        one = wild.elites.get(c.elite) or wild.dwellers.get(c.elite)
         worse = elites.savage(wild.dice, elites.danger(wild.ground, c.x, c.y), c.named, c.level if c.elite else 0)
         return number, Threat(c.number, c.lands, c.x, c.y, c.z, kind.damage * c.harm // 100 * worse // 100, kind.defence + c.level, kind.leap, kind.windup,
                               kind.wide + max(c.size - kind.size, 0) // 3, fiend=True, energy=ENERGIES[(c.named - 1) // 4] if c.kind == GUARD else HEAT if c.kin in (1, 5) else COLD if c.kin == 2 else kind.energy,
-                              keen=worse > 100, stuns=kind.stuns)
+                              keen=worse > 100, stuns=kind.stuns, share=elites.leads(wild.dice, one.rank if one else 0))
     if flies and turn and not kind.stuns:  # down to them first, into a ravine too
         _fly(wild, c, body.x, body.y, body.z + 3 * M // 2, kind.speed)
     elif flies:  # round and round over them, until it is its turn
@@ -394,6 +397,8 @@ def _may(wild: Wild, c: Creature, kind: Kind, person: Person) -> bool:
     if kind.manner == "guards":
         assert c.post is not None
         return person.mark != c.owner and _flat(body, *c.post[:2]) < CHASES and _sees(wild, c, body)
+    if wild.leaves(c, person.number):
+        return False
     return abs(body.z - c.z) < 12 * M
 
 

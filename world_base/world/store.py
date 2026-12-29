@@ -37,7 +37,7 @@ def saves_at(asked: str) -> Path:
 
 
 SAVES: Final = saves_at(os.environ.get("LORE_SAVES", ""))
-SAVE: Final = 1  # what is written, and how. It goes up when an older release would no longer read all of it: a new kind of thing, a new field of a life
+SAVE: Final = 2  # what is written, and how. It goes up when an older release would no longer read all of it: a new kind of thing, a new field of a life
 
 _TABLES: Final = """
 CREATE TABLE IF NOT EXISTS holes (

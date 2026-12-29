@@ -102,6 +102,42 @@ def test_saved_holes_are_drawn_when_you_come_near():
         assert got[column].vertices == pytest.approx(cutout.vertices) and got[column].opened == cutout.opened
 
 
+def test_a_world_of_0_3_6_goes_on_with_its_people_and_pieces(tmp_path):
+    import random
+    import sqlite3
+    from contextlib import closing
+    from pathlib import Path
+
+    from world_base.world import elites, things
+    from world_base.world.creatures import Wild
+    from world_base.world.life import POINT
+    from world_base.world.works import PIECES
+    written = (Path(__file__).parent / "world_0_3_6.sql").read_text(encoding="utf-8")
+    (tmp_path / "seal.key").write_bytes(bytes.fromhex(written.partition("\n")[0].rpartition(" ")[2]))
+    where = stores._file(SEED, tmp_path)
+    with closing(sqlite3.connect(where)) as old:
+        old.executescript(written)
+        assert old.execute("PRAGMA user_version").fetchone() == (1,)
+
+    store = Store(SEED, tmp_path)
+    server = Server(LAND.twin(), lambda: 0.0, store, dev=True, survival=True)
+    server.wild = Wild(server._ground, random.Random(1))
+    works = server._ground.works.all
+    assert [PIECES[work.kind].name for work in sorted(works.values(), key=lambda work: work.x)] == ["floor", "wall", "door", "roof", "chest", "campfire", "cauldron"]
+    assert next(work.bag for work in works.values() if work.bag) == (things.IRON, 5) and len(server.news) == 1
+    assert [(one.level, one.rank) for one in store.elites()] == [(7, elites.BOSS)] and server.age >= 19_000
+    me, link = enter(server, Body(*HOME, 0), LAND.twin(), 0.0, lambda: 0.0, "Ada")
+    life, coat = me.life, things.gear(things.COAT, 1)
+    assert not store.broken and things.count(life.bag, things.FIBRE) == 40 and things.count(life.bag, things.GREENS) == 3 and life.worn == (coat,)
+    assert (life.countered, life.defending, life.falls, life.fed // POINT) == (4, 900 * POINT, 2, 60) and life.held == things.SWORD
+    assert (life.bleeding, life.sprain, life.numb) == (0, 0, 0)
+    assert walk(me, 0, 0, 0, False, False, False, False) and link.listen() and not link.refused
+    life.bleeding = server.guests[link.number].person.life.bleeding = 33  # and what is new is written down, too
+    server.close()
+    again = Store(SEED, tmp_path)
+    assert again._db.execute("PRAGMA user_version").fetchone() == (2,) and again.find("Ada")[1].bleeding == 33 and len(again.works()) == 7
+
+
 def test_what_was_poured_before_there_was_a_word_for_it(tmp_path):
     import json
 

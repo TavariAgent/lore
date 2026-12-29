@@ -178,6 +178,9 @@ class Life:
     over_stamina: int = 0
     over_mana: int = 0
     over_focus: int = 0
+    bleeding: int = 0  # seconds it still goes on: see injuries.py for these three
+    sprain: int = 0  # and until that has healed
+    numb: int = 0  # seconds the cold has been in their legs
 
     guarding: int = 0  # from here on, only what is going on this moment
     sitting: int = 0  # the tick meditation began, or 0
@@ -192,6 +195,13 @@ class Life:
     aim_x: int = 0
     aim_y: int = 0
     aim_z: int = 0
+    led: int = 0  # the tick the last blow lands that was aimed ahead of them, and where: it has an aim of its own, so two at once do not mix
+    led_x: int = 0
+    led_y: int = 0
+    led_z: int = 0
+    led_on: int = 0  # 1 if anything could come through to there
+    led_far: int = 0  # how far ahead that was
+    trod: tuple[int, ...] = ()  # where they were at the last three eighths of a second, the oldest first
     bed_x: int = 0  # where to wake after a fall
     bed_y: int = 0
     bed_z: int = 0

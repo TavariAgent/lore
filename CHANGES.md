@@ -2,6 +2,21 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.0, not out yet
+
+The rules changed, so it does not play together with anything before it: a server and everybody on it need 0.4.0. The land is the same, and worlds of 0.3.5 and 0.3.6 carry over with everything in them. An older release no longer opens a world that 0.4.0 has played in.
+
+- **Those with a name aim ahead of you.** Until now, whoever ran straight on was never hit. One that glows purple now leaps some of the way to where you will be, and the far larger ones nearly all of it. Turn, stop or run back just as it leaps, or counter it. Common ones leap at where you are, as before.
+- **Arrows drop.** Aim a little higher the farther it is, and bend the bow all the way: hardly bent, an arrow falls four times as much.
+- **Heavy blows make you bleed,** for a minute and a half. A bandage from plant fibre stops it. **A long fall sprains your ankle:** no running for five minutes, or until you put a splint on it, from sticks and cord. Page U says what you have, and a click there sees to it.
+- **Cold gets into your legs.** After five minutes in the snow without warm clothes you walk slower, and after fifteen a lot slower. A fire or a coat undoes it quickly. **In the heat you get thirsty faster,** most of all while you work. The first time, the game says what it is.
+- **Nothing makes you crawl.** However much you carry, pull and suffer at once, a quarter of your pace is left.
+- **Safe starts.** On a server, nothing new comes to hunt you within 100 m of a start, and if you fall there you keep all you carry.
+- **Wolves come in real packs,** from three to fifteen, and spread out.
+- **A day lasts half an hour** and not an hour, so nights are shorter and come more often. Hunger, thirst and rot go as fast as they did, by your own clock. The hour in your world will be another one, once.
+- **Toxic rain** is rarer, and over sooner.
+- **Coming back to a server no longer makes you untouchable.** Whoever left and came back could not be struck by anything for as long as they had been there before.
+
 ## 0.3.6, land without holes
 
 The rules and the land are those of 0.3.5, so worlds carry over.

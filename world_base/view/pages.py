@@ -11,7 +11,7 @@ from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
-from ..world import charges, creatures, energy, gems, heavens, mods, needs, runes, skills, things, wagons, wards
+from ..world import charges, creatures, energy, gems, heavens, injuries, mods, needs, runes, skills, things, wagons, wards
 from ..world.actions import to_hand, wield
 from ..world.air import DEGREE
 from ..world.bars import BARS
@@ -163,7 +163,7 @@ class Menu:
         life = self.game.me.life
         full = needs.FULL_OF
         food, drink = needs.lasts(life)
-        body: list[Entry] = []
+        body = self._ails()  # first, or what helps would be below the edge
         for name, much, bad, about in (
                 ("Food", life.fed, life.fed < 25 * POINT, f"{food:.1f} more days of rest, a fifth of that at hard work."),
                 ("Water", life.watered, life.watered < 25 * POINT, f"{drink:.1f} days, and less in the heat. Drink from a lake, and carry a flask. The sea is salt."),
@@ -216,6 +216,33 @@ class Menu:
                 Column("Click to eat or drink", 1.0, (*(larder or [Entry("Nothing to eat. Berries and mushrooms grow in the woods, and a rabbit makes a roast over a campfire.", ink=FAINT, size=14)]),
                                                       Entry(""), Entry("What you wear", ink=GOLD), *kept_by)))
 
+    def _ails(self) -> list[Entry]:
+        """What slows them or bleeds, why, and what helps. Nothing at all on a good day."""
+        life = self.game.me.life
+        out: list[Entry] = []
+        if life.bleeding:
+            out += [Entry("Bleeding", f"{life.bleeding} s more", ink=BAD, size=16), Entry("From a heavy blow. A bandage stops it at once, made of 4 fibre.", ink=FAINT, size=13), *self._cure(things.BANDAGE)]
+        if life.sprain:
+            out += [Entry("Sprain", f"{100 - injuries.LIMPS} % slower", ink=BAD, size=16),
+                    Entry(f"From a long fall. You cannot run on it. A splint sets it, made of 2 sticks and a cord, and else it takes {life.sprain // 60 + 1} minutes.", ink=FAINT, size=13), *self._cure(things.SPLINT)]
+        if slow := injuries.chilled(life):
+            out += [Entry("Cold", f"{slow} % slower", ink=BAD, size=16), Entry("It is in your legs. A fire, warm clothes or a roof get it out again, within a minute or two.", ink=FAINT, size=13)]
+        elif life.numb >= injuries.SLOWS_AFTER // 2:
+            out += [Entry("Cold", "Creeping in", ink=INK, size=16), Entry("Stay out in it dressed like this, and it will slow you.", ink=FAINT, size=13)]
+        if (much := needs.dries(life, True)) >= 125:
+            out += [Entry("Heat", f"{much / 100:.1f} x the water", ink=BAD, size=16), Entry("That is what hard work costs you in it. Lying still costs twice the usual at most.", ink=FAINT, size=13)]
+        all_of_it = injuries.pace(life, wagons.hauling(self.game.me), wagons.burden(life)) // 100
+        if out and all_of_it < 100:
+            out.append(Entry("Your pace, with all you carry", f"{all_of_it} %", ink=GOLD))
+        return [*out, Entry("", size=5)] if out else []
+
+    def _cure(self, thing: int) -> list[Entry]:
+        many = count(self.game.me.life.bag, thing)
+        return [Entry(f"Use a {called(thing).lower()}", str(many), do=partial(self._tend, thing), thing=thing)] if many else []
+
+    def _tend(self, thing: int) -> None:
+        self.game.sound.play("wield" if needs.tend(self.game.me, thing) else "no", 0.5)
+
     def _eat(self, thing: int) -> None:
         self.game.sound.play("still" if needs.eat(self.game.me, thing) else "no", 0.5)
 
@@ -254,6 +281,10 @@ class Menu:
             food = needs.FOODS[thing]
             does = [f"{word} {much:+d}" for word, much in (("food", food.fed), ("water", food.watered), ("poison", food.toxin), ("warmth", food.chill)) if much]
             out += [Entry(", ".join(does).capitalize(), ink=FAINT, size=14), Entry("Drink" if not food.fed else "Eat", do=partial(self._eat, thing))]
+        if thing in injuries.CURES:
+            out.append(Entry("Stops a wound from bleeding." if thing == things.BANDAGE else "Sets a sprained ankle, so that you can run again.", ink=FAINT, size=14))
+            if getattr(life, injuries.CURES[thing]):
+                out.append(Entry("Use it", do=partial(self._tend, thing)))
         if thing in mods.REAGENTS:
             out.append(Entry("Draws " + ", ".join(DRAWS[tag] for tag in mods.REAGENTS[thing][0]) + ".", ink=GOLD, size=14))
             out.append(Entry("Throw it at gear, as many as you like, or beat runes with it: see Smithy.", ink=FAINT, size=13))

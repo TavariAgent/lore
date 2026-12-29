@@ -128,13 +128,13 @@ The starts are months of running apart, and there are no portals. To play with a
 
 | | Goes | At the end of it |
 |---|---|---|
-| **Food** | in 5 days of doing nothing, and one of doing all you can. Cold makes it faster | in survival you lose health |
-| **Water** | in half that time: 2½ days, down to half a day. Heat doubles it | in survival you lose more |
+| **Food** | in 10 days of doing nothing, and two of doing all you can. Cold makes it faster | in survival you lose health |
+| **Water** | in half that time: 5 days, down to one. Heat makes it faster, most of all while you work | in survival you lose more |
 | **Breath** | in 40 seconds under water, or longer where less than half the air is good: in steam, in bad air, and from about 10 km up | you lose health fast |
 | **Poison** | away by itself, 10 points a minute | over half, it hurts |
-| **Heat or cold** | toward what the air is like, over a minute or two | over half, it hurts |
+| **Heat or cold** | toward what the air is like, over a minute or two | over half, it hurts. Before that it slows you: see below |
 
-A day is an hour of real time. **What you do sets the pace:** every bit of stamina you spend, on whatever, is paid for in food and water.
+A day is half an hour of real time. **What you do sets the pace:** every bit of stamina you spend, on whatever, is paid for in food and water.
 
 - **Your days are counted.** The same page shows how much water you took in and lost, and how much food you ate and burnt, today and the day before. Below that is how steadily you have had enough of both, and how good what you ate was.
   Nothing depends on those two yet.
@@ -143,6 +143,19 @@ A day is an hour of real time. **What you do sets the pace:** every bit of stami
   makes you ill. Herbs take poison out.
 - **Drink from a lake** with E, which fills every **flask** you carry. The sea is salt. Off a frozen lake a pick breaks **ice**, which is a drink too.
 - **You are at ease from 8 to 32 degrees.** Armour keeps warmth in, leather most: a full suit of it is good for 16 degrees more. A campfire or magma near by warms you.
+
+### Cold, heat and wounds
+
+**U** says what you have, what it came from and what helps.
+
+| | Comes of | Does | Helps |
+|---|---|---|---|
+| **Cold** | air of about 2 degrees or less, without warm clothes | nothing for 5 minutes, then you walk a tenth slower, and after 15 minutes two fifths | clothes, a fire, somewhere warm. It goes ten times as fast as it came |
+| **Heat** | hot air, a desert at noon | at rest you need up to twice the water, and for work the more the hotter it is | shade, night, water |
+| **Bleeding** | a blow that takes a quarter of all your health, from a blade, claws, teeth or a blast. Not one your shield met | up to a quarter of a point of health a second, for a minute and a half | a **bandage**, from 4 plant fibre |
+| **A sprain** | a fall of some seven metres or more. Water breaks it | you can't run, and walk at 70 percent for five minutes | a **splint**, from 2 sticks and a cord |
+
+You make both by hand (K), and use them on page U or from the bag. **However much comes together,** wounds, cold, a full bag and a wagon, a quarter of your pace is always left. In the tutorial nobody bleeds to the end.
 
 ### What is in the air
 
@@ -157,10 +170,10 @@ does each second is both together. So a wisp of boiling steam is harmless, and s
 
 ### Days, nights and weather
 
-- **A day lasts an hour.** The sun rises in the east, wherever that is from where you stand, and it is night on the far side of the planet. Nights are a little shorter than days, and colder, most of all where it is dry. **U** shows what time it is.
+- **A day lasts half an hour.** The sun rises in the east, wherever that is from where you stand, and it is night on the far side of the planet. Nights are a little shorter than days, and colder, most of all where it is dry. **U** shows what time it is.
 - **Two moons** light most nights: the Old Moon takes nine days from full to full, the smaller Ember Moon five. Now and then both are dark. Then take a lantern (T).
 - **It rains** more often where the land is wet, in showers of some minutes. Below zero it snows. Rain makes you colder. A roof or a cave keeps all of it off, a tree more than half.
-- **Toxic rain** is rare, once in some days. The sky turns green before it falls: that is your time to find a roof. Out in the open it takes two minutes or so to do harm. Herbs take the poison out again.
+- **Toxic rain** is rare, and doesn't last long. The sky turns green before it falls: that is your time to find a roof. Out in the open it takes two minutes or so to do harm. Herbs take the poison out again.
 
 ### Water, and under it
 
@@ -213,10 +226,12 @@ of any kind against heat, and more with the right gems. One gem even drinks what
 
 - **Undoing it takes time.** Hold **E** on the body. A coat takes over three seconds, a helmet or a sword one or two, what is loose in the pockets less than one. **Z** opens a page to choose from. So may anyone else: nothing is ever locked.
 - **It can be moved.** **Q** takes hold of a body and lets go of it. You walk at half the pace and cannot run or fight meanwhile. If something guards it, that comes along.
-- **It rots.** After a day it shows, **after five there are only bones,** and after 24 the ground begins to close over them. What was on it goes too: food within a day, wood, cloth and leather within some days, bronze to steel in a month or two. Gear lasts as long as it is sturdy.
-- **Some things last for good:** stone, ore, glass, gems, crystals, mithril, anything that has 2,400 uses in it when new, and whatever is mythic. So a pile of old bones may be worth a look. Bones with nothing on them are dust after 48 days.
+- **It rots.** After an hour it shows, **after five there are only bones,** and after 24 the ground begins to close over them. What was on it goes too: food within an hour, wood, cloth and leather within some hours, bronze to steel in a day or two. Gear lasts as long as it is sturdy.
+- **Some things last for good:** stone, ore, glass, gems, crystals, mithril, anything that has 2,400 uses in it when new, and whatever is mythic. So a pile of old bones may be worth a look. Bones with nothing on them are dust after 48 hours.
 
-These are days of the world: one is an hour of a server that is running.
+These are hours of a server that is running.
+
+**Within 100 m of a start you lose nothing.** Fall there, and you wake with all you carried. Nothing new comes to hunt you there either, by night or by day. What you strike still strikes back, and what was after you already stays after you.
 
 **Only mythic pieces stay with you.** In more than half of them lives a spirit, and the bag says of which kind:
 
@@ -310,7 +325,7 @@ In the tutorial, countering once brings the bow, the daggers and the greatsword,
 |---|---|
 | Greatsword | twice the blow of a sword, farther, slower, and dearer. It takes both hands |
 | Daggers | half the blow, close, and twice as fast. The second one takes the place of the shield |
-| Bow | hold for three quarters of a second to bend it all the way. No mana. In survival it needs arrows |
+| Bow | hold for three quarters of a second to bend it all the way. No mana. In survival it needs arrows. **They drop:** bent all the way about 40 cm at 20 m and a metre and a half at 40 m, and four times that if you hardly bend it. So aim higher the farther it is |
 | Bare hands | what survival begins with |
 | Ember staff | the wand, a quarter harder |
 | Tide and moss staff | softer than the wand, and they set nothing alight |
@@ -450,6 +465,9 @@ Half of it is gone in three minutes. There is no most, but the more you have the
 A counter stays up for a quarter of a second. The closer to the blow, the harder it lands. One
 that meets nothing leaves your hands busy for half a second, so do not guess.
 
+**Those with a name aim ahead.** A common one leaps at where you are, so whoever runs on is gone when it lands. One that glows purple leaps about half the way to where you will be, and one that is far larger than it should be nearly all of it. **Running straight on
+does not save you from that one.** Turn, stop or run back just as it leaps, or counter. A tight circle does it too, and a wide one doesn't.
+
 ## Complete the Counter
 
 The first quest. It is there when you start.
@@ -529,7 +547,7 @@ They mean you no harm, and each has a level that fits the land it lives in, ever
 
 What the last three are good for stands under *Hides with something in them*.
 
-**Wolves** come in packs of two or three, most often in forests, mountains and cold country. They come to have a look at you, and sit down. **Whatever hunts people, they hunt.** Strike one, and its pack is after you for twenty seconds.
+**Wolves** come in packs of 3 to 15, spread wide, most of them around seven, and most often in forests, mountains and cold country. They come to have a look at you, and sit down. **Whatever hunts people, they hunt.** Strike one, and its pack is after you for twenty seconds.
 
 ## Those with a name
 
@@ -544,7 +562,7 @@ A few are far larger than they should be: a **great bat**, a **great ghoul**, an
 
 At either end of the world lies ice, 10,000 km across, over sea and land alike, with snow on all of it. **An ocean goes all the way round each**, 1,400 km wide, so nobody walks there. From a start it is some 66,000 km: 66 hours in a blimp at its fastest.
 
-**Something with a name lives on every patch of it,** a hundred metres apart, by day as well as at night, and nothing else does. They begin at **level 250** at the edge and pass 1,000 at the pole. Whoever fells one has that patch to themselves for three days, and then others have moved in. A light keeps new ones from coming close.
+**Something with a name lives on every patch of it,** a hundred metres apart, by day as well as at night, and nothing else does. They begin at **level 250** at the edge and pass 1,000 at the pole. Whoever fells one has that patch to themselves for three hours, and then others have moved in. A light keeps new ones from coming close.
 
 It is 34 degrees below zero. Bring food, fuel for the way back, and somebody to sleep beside.
 

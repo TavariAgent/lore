@@ -15,7 +15,7 @@ from .planet import frame_at, latitude_longitude
 
 type Way = tuple[float, float, float]  # by the grain of the land: east, north, up
 
-DAY: Final = 3600 * 16  # beats: an hour of real time
+DAY: Final = 1800 * 16  # beats: half an hour of real time
 MORNING: Final = 0.33  # the hour a new world begins, of a day from midnight to midnight
 _LONGER: Final = 0.10  # how much higher the sun goes than a ball would have it, so that days are longer than nights
 _FAR_NORTH: Final = 46.0  # and how far from the middle its path tilts at most: nowhere is it always dusk
