@@ -624,7 +624,7 @@ water.
 **Fields of grass** can be mown: hold E for a bit of fibre, more with a blade in your hand. A swing that meets nothing else cuts it too. It grows again like everything.
 
 **Hold E** on herbs, flax, bushes, mushrooms, branches and loose stones: those only take hands. **A tree wants an axe,** a kapok one of stone or better. **Ore and boulders want a pick.** Coal, copper, tin, iron and
-mithril lie open on mountains and in ravines, iron from 300 m up and mithril only on the great ones. Any pick will do for coal, copper and tin, stone
+mithril sit **in the walls of caves**: look in ravines and mountains, where the caves are. Shallow caves are rich, and gems need 25 m of rock overhead. In the open there is only a piece here and there, on mountains, in ravines and by lakes. Any pick will do for coal, copper and tin, stone
 or better for iron, bronze or better for mithril. What you take is back after an hour and a half. Creatures leave hide, bone and jelly.
 
 **Under the sea** coral and ore stand on the bed, from 2 m down and more of it the deeper you go. Coral comes off by hand, and gives bone and sometimes stone. Look for a place 10 to 15 m deep: that leaves breath to work with.

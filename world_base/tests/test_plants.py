@@ -235,10 +235,24 @@ def test_nothing_new_stands_on_the_beach_or_in_a_lake():
     assert plants._below(2, 0, 3 * M, 7 * M, 0) is None  # nor on a cliff
 
 
-def test_the_open_desert_has_half_the_ore():
-    dry, wet = ([plants._what(2, luck, 100 * M, 0, humidity, ONE, 255) for luck in range(256)] for humidity in (terrain.ARID - 1, terrain.MILD + 1))
-    ore = [sum(name in ("coal", "copper", "tin", "iron") for name in each) for each in (dry, wet)]
-    assert ore == [19, 38]  # of 256, where it was 38 in both
+ORE = {"coal", "copper", "tin", "iron", "mithril"}
+
+
+def test_ore_in_the_open_is_half_a_percent_and_only_by_rock_or_a_lake():
+    def share(wild, bare, up=100):
+        found = [plants._what(2, luck, up * M, 0, terrain.MILD + 1, wild, more << 8, bare) for luck in range(256) for more in range(64)]
+        return [name for name in found if name in ORE]
+    rock, shore, field, high = share(ONE, True), share(0, True), share(0, False), share(ONE, True, 400)
+    assert len(rock) == len(shore) == len(high) == plants.OPEN and plants.OPEN / plants.FINE == pytest.approx(0.005, abs=0.0001) and not field
+    assert set(rock) == {"coal", "copper", "tin"} and set(high) == {"coal", "copper", "tin", "iron"} and set(share(ONE, True, 9500)) == ORE
+
+
+def test_beside_a_lake_is_a_few_quads_and_no_more():
+    lake = np.zeros((20, 20), dtype=np.bool_)
+    assert not plants._beside(lake).any()
+    lake[10, 10] = True
+    near = plants._beside(lake)
+    assert near[10, 10 + plants.SHORE] and near[10 - plants.SHORE, 10] and not near[10, 11 + plants.SHORE] and not near[0, 0]
 
 
 def test_somebody_who_dives_can_gather_and_come_up_again():

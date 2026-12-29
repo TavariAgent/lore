@@ -169,6 +169,22 @@ def test_a_mine_can_be_walked_into_and_all_that_was_laid_bare_is_there():
         z = floor
 
 
+def test_the_caves_have_the_ore_and_the_open_land_next_to_none():
+    """Round the first cave from home: it was 436 pieces in the open and 20 in the walls."""
+    ground, ore = Ground(2026), ("coal", "copper", "tin", "iron", "mithril")
+    px, py = 32935500047 >> 17, 37637693469 >> 17
+    spots = [(px + i, py + j) for i in range(-5, 6) for j in range(-5, 6)]
+    lies = [plant for spot in spots for plant in ground.grown(*spot).values() if KINDS[plant.kind].name in ore and plant.z >= 0]
+    sits = [plant for spot in spots for plant in ground.veins(*spot).values() if KINDS[plant.kind].name in ore]
+    assert 0 < len(lies) < 40 and len(sits) > 2 * len(lies) and all(ground.stands(plant) for plant in sits)
+
+
+def test_a_vein_in_a_thin_wall_holds():
+    ground, adit = mine()
+    found = [plant for i in range(-1, 2) for j in range(-1, 2) for plant in ground.veins((adit[0] >> 17) + i, (adit[1] >> 17) + j).values()]
+    assert len(found) > 300 and all(ground.stands(plant) and ground.earth(*plant.root) for plant in found)
+
+
 def test_veins_are_the_same_for_everyone_and_can_be_mined():
     ground, adit = mine()
     plot = adit[0] >> 17, adit[1] >> 17

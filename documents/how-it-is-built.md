@@ -773,7 +773,7 @@ these goes at another, and where one has to look to have it there. So a new row 
 
 ## Veins and mines
 
-- **`veins.py`** looks at every cube of 8 m under the ground that a cave or a mine passes through, and by a hash some have something in the wall. It takes the first solid cell beside an open one. A vein is a `Plant` like any other, named by
+- **`veins.py`** looks at every cube of 8 m under the ground that a cave or a mine passes through, and by a hash some have something in the wall: most of them (`SOME`), and fewer deep down (`FEWER`), where there is so much more cave. It begins at one of the open cells and takes the first solid one beside it. In the open there is next to nothing (`plants.OPEN`). A vein is a `Plant` like any other, named by
   its cube, with `place` counted on from `PLACES`, so gathering, regrowth and saving needed nothing new. `_KINDS` has the chances, and how much rock has to lie over each.
 - **`mines.py`** lays a mine out in patches of the giants (`CHANCE`): a way in where the slope is right, a main gallery, side galleries, a shaft and a second level below. It gives back balls, the same that
   caves are made of, so cells, light and walking treat it as one more cave. Beside them it gives **props** (frames, rails, lanterns), which are only drawn, and **lodes**: cubes where the miners laid a vein bare.

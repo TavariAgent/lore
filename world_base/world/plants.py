@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Final
 
 import numpy as np
+import numpy.typing as npt
 
 from . import terrain
 from .biomes import Biome, by_humidity
@@ -24,6 +25,7 @@ GROWN: Final = 90 * 60  # seconds until something taken has grown again
 
 type Name = tuple[int, int, int]
 type Plot = dict[Name, "Plant"]
+type Bools = npt.NDArray[np.bool_]
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,8 +59,11 @@ _SMALL: Final[dict[Biome, tuple[tuple[str, int], ...]]] = {
     Biome.SAVANNA: (("flax", 16), ("stone", 16), ("branch", 8), ("bush", 6), ("greens", 5), ("bramble", 3)), Biome.DESERT: (("stone", 14),),
     Biome.TUNDRA: (("stone", 24), ("branch", 8), ("herb", 4), ("greens", 4), ("bramble", 4))}
 # What came later stands last in each row, so that everything before it still grows where it did.
-# Ore stands in the open where rock does: how much of the ground has to be mountain or ravine, and from what height on.
+# Ore belongs in the walls of caves (veins.py). In the open there is only a piece here and there, where rock shows or a lake lies: how much of each, and from what height on.
 _ORES: Final = (("coal", 14, 0), ("copper", 14, 0), ("tin", 10, 0), ("iron", 12, 300), ("mithril", 6, 9000))
+OPEN: Final = 82  # of `FINE` cells there that have one: half a percent
+FINE: Final = 1 << 14
+SHORE: Final = 3  # quads from a lake that count as beside it
 TREE_LINE_M: Final = 3200  # nothing with leaves above this
 # And on the bed of the sea, with no rock to be seen: how far down it begins, in metres. All of it gets richer down to `RICH_M`.
 _SEA_ORES: Final = (("copper", 14, 3), ("tin", 12, 3), ("iron", 16, 15), ("mithril", 3, 250))
@@ -109,6 +114,7 @@ def plot(seed: int, across: int, along: int) -> Plot:
         return {}
     reefs = perlin(seed, 93, qx << QUAD_BITS, qy << QUAD_BITS, _REEF) if heights.min() < -2 * STEPS_PER_M else np.zeros_like(heights)
     water, cold = land.water.reshape(qx.shape), land.cold.reshape(qx.shape)
+    bare = (wild > ONE // 3) | _beside(water > np.maximum(heights, 0))
     face_edge = corner_x // (2 * FACE_QUADS) * 2 * FACE_QUADS + FACE_QUADS
     cells = np.arange(ACROSS, dtype=np.int64)
     cx, cy = np.meshgrid((across << PLOT_BITS - CELL_BITS) + cells, (along << PLOT_BITS - CELL_BITS) + cells, indexing="ij")
@@ -133,7 +139,7 @@ def plot(seed: int, across: int, along: int) -> Plot:
                 elif z < int(water[a, b]) + STEPS_PER_M // 8:
                     continue  # nothing grows in a lake
                 else:
-                    kind = _what(place, roll & 0xFF, z, steep, int(humidity[a, b]), int(wild[a, b]), roll >> 50)
+                    kind = _what(place, roll & 0xFF, z, steep, int(humidity[a, b]), int(wild[a, b]), roll >> 50, bool(bare[a, b]))
                 if kind is None or cold[a, b] >= terrain.FROZEN // 2 and kind != "stone" and KINDS[BY_NAME[kind]].tool != "pick":
                     continue  # and nothing with leaves at the poles
                 shape, turn = (roll >> 40 & 0xFF) % SHAPES, roll >> 48 & 3
@@ -143,7 +149,24 @@ def plot(seed: int, across: int, along: int) -> Plot:
     return found
 
 
-def _what(place: int, luck: int, z: int, steep: int, humidity: int, wild: int, more: int) -> str | None:
+def _beside(lake: Bools) -> Bools:
+    """A lake, and so many quads round it. What lies beyond the plot is not looked at."""
+    if lake.any():
+        for _ in range(SHORE):
+            wide = np.pad(lake, 1)
+            lake = wide[1:-1, 1:-1] | wide[2:, 1:-1] | wide[:-2, 1:-1] | wide[1:-1, 2:] | wide[1:-1, :-2]
+    return lake
+
+
+def _ore(fine: int, z: int) -> str | None:
+    """What lies in the open there, if anything does."""
+    if fine >= OPEN:
+        return None
+    here = tuple((name, share) for name, share, over in _ORES if z >= over * STEPS_PER_M)
+    return _pick(here, fine * sum(share for _, share in here) // OPEN)
+
+
+def _what(place: int, luck: int, z: int, steep: int, humidity: int, wild: int, more: int, bare: bool = False) -> str | None:
     if z < 2 * STEPS_PER_M:
         return None
     biome = by_humidity(humidity)
@@ -154,11 +177,12 @@ def _what(place: int, luck: int, z: int, steep: int, humidity: int, wild: int, m
     rocky = wild > ONE // 3
     if place == 1 and rocky and luck < 40 and steep < 6 * STEPS_PER_M:
         return "boulder"
-    if place == 2 and rocky:  # ore, where the rock shows
-        name = _pick(tuple((name, chance) for name, chance, over in _ORES if z >= over * STEPS_PER_M), luck * 2 if biome == Biome.DESERT else luck)  # bare as it is, a desert would have the most to pick up
+    if place == 2 and (rocky or bare):
+        name = _ore(luck << 6 | more >> 8 & 63, z)
         if name is not None:
             return name
-        luck = more & 0xFF
+        if rocky:
+            luck = more & 0xFF
     if z > TREE_LINE_M * STEPS_PER_M or steep > 5 * STEPS_PER_M:
         return "stone" if place and luck < 20 and steep < 6 * STEPS_PER_M else None
     if place == 0:

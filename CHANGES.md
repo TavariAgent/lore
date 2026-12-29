@@ -15,6 +15,7 @@ The rules changed, so it does not play together with anything before it: a serve
 - **Wolves come in real packs,** from three to fifteen, and spread out.
 - **A day lasts half an hour** and not an hour, so nights are shorter and come more often. Hunger, thirst and rot go as fast as they did, by your own clock. The hour in your world will be another one, once.
 - **Toxic rain** is rarer, and over sooner.
+- **Ore is in the caves now.** In the open there were hundreds of pieces wherever rock showed. Now it is one in 200 places there and by lakes, and the walls of caves have several times as much as they had, narrow ones in ravines most of all. So find a cave, bring light, and set up beside it. The sea bed is as it was.
 - **Coming back to a server no longer makes you untouchable.** Whoever left and came back could not be struck by anything for as long as they had been there before.
 - **No more standing still when you come down from a flight.** Where nobody had been yet, the picture could stop for up to several seconds, because the caves below you had to be found first. Now that is done on the side while you are still up there, and grass and trees come a moment later if they have to. The caves are the same.
 - **Mines and mountains no longer bring a browser to its knees.** By a mine there were one or two pictures a second for 40 seconds and more, because the page looked for every vein of ore for 600 m around by itself. Helpers in the background do that now, only for what is near enough to see, and the trees no longer wait for it.

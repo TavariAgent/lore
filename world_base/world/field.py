@@ -602,6 +602,11 @@ class Field:
         mask = SIDE - 1
         return bool(gone[x >> CELL_BITS & mask, y >> CELL_BITS & mask, z >> CELL_BITS & mask])
 
+    def hollows(self, chunk: Chunk) -> Bools | None:
+        """All of a chunk that is inside a cave, cell by cell, or nothing if none of it is."""
+        balls = self.caves.at(chunk)
+        return carve(self._seed, chunk, balls)[0] if balls else None
+
     def gone(self, x: int, y: int, z: int) -> bool:
         """Is the cell at this point part of a hole?"""
         x, y, _ = home(x, y)
