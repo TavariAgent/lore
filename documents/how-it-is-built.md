@@ -181,6 +181,11 @@ nothing stands, then outward from the player, all sizes at once. So land that wa
 once the player has gone a whole segment, or has left their **band** of heights by a quarter (`segments.band`), so nothing flips to and fro at any height. And
 whoever is fast gets coarser land underfoot, by where they will be in half a second (`LEAD_S`).
 
+**The broad land on the graphics card** (`view/bedrock.py`): surface, humidity, mountains, giants and seas once more, as a shader, for hundreds of segments at one stroke. It gives the
+same whole numbers as `terrain.base` to the bit, in browsers too, and `Bedrock.agrees` asks a card whether it does. Nothing in the game uses it yet. What NumPy says is what counts:
+bodies, digging and the server never ask a card. **Whoever changes a step of `terrain.py` that belongs to the base changes it there too:** the numbers are taken over, the steps are not, and
+`tests/test_bedrock.py` says so if it was forgotten.
+
 **Jobs** (`world/runner.py`) are functions marked `@job()`. That certifies them with Type Sister once, and each goes into the pool by its row in the
 base table, without being checked again. `@job(urgent=True)` is the fast lane, for what takes a moment and would wait half a second behind the land.
 Whoever submits one may say how to tell whether it is still `wanted`, and what is not is never begun.

@@ -264,6 +264,16 @@ class Giant:
     tall: int  # metres
 
 
+def seed_of(seed: int, face: int) -> int:
+    """Each face has land of its own."""
+    return seed ^ face * _FACE_SALT
+
+
+def giant_of(seed: int, face: int, across: int, along: int) -> Giant | None:
+    """The giant of one of the 800 km squares of a face, in quads from the corner of that face."""
+    return _giant(seed_of(seed, face), across, along)
+
+
 @lru_cache(maxsize=4096)
 def _giant(seed: int, across: int, along: int) -> Giant | None:
     """The one giant of this 800 km square of a face, if it has one. `seed` is the face's own."""
@@ -519,6 +529,30 @@ def _dry(seed: int, face: int, x: I64, y: I64, stride: int) -> Land:
     if face == NORTH:
         _volcano(seed, x, y, f.height, mountain, ravine, stride)
     return Land(f.height, humidity, mountain, ravine, np.zeros_like(f.height), cold)
+
+
+@dataclass(frozen=True, slots=True)
+class Base:
+    """The broad land by itself: what a graphics card can lay everywhere at once, before the rest is put on it. See view/bedrock.py."""
+
+    fields: Fields  # as the surface left them, and what every later step reads
+    humidity: I64
+    ranges: I64  # steps that the mountains add to the surface
+    mountain: I64  # with the giants
+    height: I64  # surface, mountains, giants and seas. No knolls, no ravines, and neither poles nor joins
+
+
+def base(seed: int, face: int, x: I64, y: I64, stride: int) -> Base:
+    """What bedrock.py has to agree with to the bit. In quads from the corner of one face, whose own land it is."""
+    own = seed_of(seed, face)
+    f = _surface(own, x << QUAD_BITS, y << QUAD_BITS)
+    humidity, before = _humidity(own, f), f.height
+    f.height = before.copy()
+    mountain = _mountains(own, f, stride)
+    ranges = f.height - before
+    _giants(own, f, mountain, x, y, stride)
+    _oceans(own, f)
+    return Base(replace(f, height=before), humidity, ranges, mountain, f.height)
 
 
 def _face(seed: int, face: int, x: I64, y: I64, stride: int, wet: bool) -> Land:

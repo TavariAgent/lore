@@ -35,7 +35,7 @@ _NUMBER: Final = re.compile(r"-?\d+(?:\.\d*)?")
 CARD: Final = "T"  # Type Sister's name for work that belongs to one thread. Here that is the one that draws, so no pool of that name is ever started
 FOUND: Final[dict[str, int]] = {}  # what only the net below let go of, by kind: something forgot to
 
-UNITS: Final = {"ground": 0, "words": 0, "seen": 0, "pages": 0, "roofs": 1, "relief": 3, "skins": 5, "canopy": 6, "forms": 7, "heaven": 8, "corners": 9}  # where each picture is looked for
+UNITS: Final = {"ground": 0, "words": 0, "seen": 0, "pages": 0, "roofs": 1, "tops": 2, "relief": 3, "skins": 5, "canopy": 6, "forms": 7, "heaven": 8, "corners": 9}  # where each picture is looked for
 
 
 @dataclass(frozen=True, slots=True)
