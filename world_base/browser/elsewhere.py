@@ -28,13 +28,13 @@ class Elsewhere[T]:
         self._me = Elsewhere._number
         self._sent = name in SENT and bool(js.lore.hands)
         self.room = 2 * int(js.lore.hands) if self._sent else 2
-        self._here: deque[Callable[[], T]] = deque()
+        self._here: deque[tuple[Callable[[], T], Callable[[], bool] | None]] = deque()
 
-    def submit(self, job: Callable[[], T]) -> None:
+    def submit(self, job: Callable[[], T], wanted: Callable[[], bool] | None = None) -> None:
         if self._sent:
             js.lore.give(self._me, to_js(pickle.dumps(job, protocol=5)))
         else:
-            self._here.append(job)
+            self._here.append((job, wanted))
 
     def drain(self) -> list[T]:
         out: list[T] = []
@@ -48,7 +48,9 @@ class Elsewhere[T]:
                 out.append(pickle.loads(job.to_py())())
         until = time.perf_counter() + SPARES
         while self._here and time.perf_counter() < until:
-            out.append(self._here.popleft()())
+            job, wanted = self._here.popleft()
+            if wanted is None or wanted():
+                out.append(job())
         return out
 
 

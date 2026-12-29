@@ -167,6 +167,12 @@ class JobEntry:
     method: str = ""
     future: Future[Any] | None = field(default=None, compare=False)
     on_complete: CompletionHook = field(default_factory=CompletionHook, compare=False)
+    urgent: bool = False  # goes in the fast lane: see SemaphoreQueue
+    wanted: Callable[[], bool] | None = field(default=None, compare=False)
+
+    # wanted: asked by the worker right before the job would begin. If it says no, the job never runs and its
+    # future is cancelled. A job that runs cannot be stopped from outside: no thread can. One that takes long
+    # may ask the same question between its own steps.
 
     # on_complete: fired by the pool worker after _execute.
     # certify.py sets this to signal BusGraph completion for grouped tasks.
@@ -182,41 +188,55 @@ class JobEntry:
 # SemaphoreQueue — semaphore-pumped flat job queue
 # ─────────────────────────────────────────────────────────────
 
+FAST_RUN = 3  # urgent jobs in a row before an ordinary one has its turn
+
+
 class SemaphoreQueue:
     """
     Counting semaphore guards a deque.
     Producers call put() which releases; workers call get() which acquires.
     Thread-safe under free-threading.
+
+    Two lanes: an urgent entry is taken before the others. After FAST_RUN urgent ones in a row the next is an
+    ordinary one, if any waits, so that the fast lane can never starve the slow one.
     """
-    __slots__ = ("_sem", "_deque", "_lock")
+    __slots__ = ("_sem", "_deque", "_fast", "_run", "_lock")
 
     def __init__(self) -> None:
         self._sem = threading.Semaphore(0)
         self._deque: collections.deque[JobEntry] = collections.deque()
+        self._fast: collections.deque[JobEntry] = collections.deque()
+        self._run = 0  # urgent ones taken in a row
         self._lock = threading.Lock()
 
     def put(self, entry: JobEntry) -> None:
         with self._lock:
-            self._deque.append(entry)
+            (self._fast if entry.urgent else self._deque).append(entry)
         self._sem.release()
+
+    def _take(self) -> JobEntry | None:
+        with self._lock:
+            if self._fast and (self._run < FAST_RUN or not self._deque):
+                self._run += 1
+                return self._fast.popleft()
+            self._run = 0
+            return self._deque.popleft() if self._deque else None
 
     def get(self, timeout: float | None = 0.1) -> JobEntry | None:
         """Block up to timeout seconds. Returns None on timeout."""
         if self._sem.acquire(timeout=timeout):
-            with self._lock:
-                return self._deque.popleft() if self._deque else None
+            return self._take()
         return None
 
     def get_nowait(self) -> JobEntry | None:
         """Non-blocking; returns None if empty."""
         if self._sem.acquire(blocking=False):
-            with self._lock:
-                return self._deque.popleft() if self._deque else None
+            return self._take()
         return None
 
     def __len__(self) -> int:
         with self._lock:
-            return len(self._deque)
+            return len(self._deque) + len(self._fast)
 
 
 # ─────────────────────────────────────────────────────────────
@@ -399,6 +419,7 @@ class BasePool(ABC):
         self._workers: list[threading.Thread] = []
         self._active = threading.Event()
         self._registry = TypeRegistry._instance()
+        self.let_go = 0  # jobs nobody wanted any more when their turn came
         self._cleanup = Cleanup.instance()  # every worker passes the cleanup job between its own (type_sis/cleanup.py)
 
     # ── Core pinning ──────────────────────────────────────────
@@ -433,7 +454,10 @@ class BasePool(ABC):
             if job is not None:
                 try:
                     _pool_tag_local.value = self.tag  # mark: this thread belongs to <tag>
-                    self._execute(job)
+                    if self._let_go(job):
+                        self.let_go += 1  # a count to look at: two workers at once may miss one
+                    else:
+                        self._execute(job)
                 except Exception as exc:
                     # Hand the error to the caller and keep this worker alive.
                     report_fault(job, exc)
@@ -446,6 +470,17 @@ class BasePool(ABC):
             self._cleanup.turn(self.tag)
 
     # ── Execution hooks ───────────────────────────────────────
+
+    @staticmethod
+    def _let_go(entry: JobEntry) -> bool:
+        """Whether nobody wants this job any more: then it does not begin, and its future says so."""
+        if entry.future is not None and entry.future.cancelled():
+            return True
+        if entry.wanted is None or entry.wanted():
+            return False
+        if entry.future is not None:
+            entry.future.cancel()
+        return True
 
     @abstractmethod
     def _execute(self, entry: JobEntry) -> None:

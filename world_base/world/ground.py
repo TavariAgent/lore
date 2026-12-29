@@ -19,7 +19,7 @@ from .field import Field, Job
 from .plants import CELL_BITS as PLANT_BITS, PLACES, PLOT_BITS, Name, Plant, Plot, plot
 from .planet import apart, home
 from .ring import LOCAL_BITS, QUAD_BITS, QUADS_PER_TILE, STEPS_PER_M
-from .runner import Runner
+from .runner import Runner, job
 from .terrain import FROZEN, SEA_LEVEL
 from .works import Deed, Mark, Work, Works
 
@@ -294,6 +294,7 @@ class Ground:
         over = z - self._glance(x >> _WIDELY, y >> _WIDELY)
         return over if over > _HIGH else None
 
+    @job()
     def scout(self, x: int, y: int, east: int, north: int) -> None:
         """Work out what somebody will be over in a few seconds who goes so far in one. It is remembered, so whoever does it on another thread spares
         everyone a wait: a tile is quick, but the lakes of a new region are not."""

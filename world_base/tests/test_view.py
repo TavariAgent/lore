@@ -249,3 +249,54 @@ def test_what_is_out_of_sight_is_left_out_and_nobody_sees_it(ctx, beside_giant):
             assert np.abs(whole - spared).max() <= 1  # a card is off by one now and then, even if told the same twice
             all_of, some = all_of + many, some + few
     assert some < all_of / 2
+
+
+def test_the_card_lets_go_of_what_nobody_holds(ctx):
+    """By hand first, and else by the net, on the thread that draws and no other."""
+    import threading
+
+    from engine_tools.type_sis.cleanup import cleanup
+
+    def tidied():
+        for _ in range(200):
+            cleanup()._sweep_at = 0.0
+            ctx.tidy()
+    tidied()
+    gl.FOUND.clear()
+    kept, lost, freed = ctx.buffer(b"kept"), ctx.buffer(b"lost"), ctx.buffer(b"freed")
+    page = ctx.texture((4, 4), 4, bytes(64))
+    page.use(0)
+    of = [lost.of, page.of, page._sampler]
+    freed.release()
+    del lost, freed, page
+    others = threading.Thread(target=lambda: [cleanup().turn("I") for _ in range(50)])
+    others.start()
+    others.join()
+    assert not any(each.released for each in of)  # another thread may find them, but only this one lets go
+    tidied()
+    assert all(each.released for each in of) and gl.FOUND == {"Buffer": 1, "Texture": 2}
+    assert not kept.of.released and kept.read()[:4] == b"kept"
+
+
+def test_a_vertex_array_that_is_dropped_takes_its_orders_along(ctx):
+    from engine_tools.type_sis.cleanup import cleanup
+
+    program = ctx.program(vertex_shader="""
+#version 330 core
+in vec4 in_spot;
+void main() { gl_Position = in_spot; }""", fragment_shader="""
+#version 330 core
+out vec4 colour;
+void main() { colour = vec4(1.0); }""")
+    spots = ctx.buffer(bytes(16 * 8), dynamic=True)
+    array = ctx.vertex_array(program, [(spots, "4f/i", "in_spot")])
+    array.orders(np.array([[3, 2, 0, 0], [3, 2, 0, 2]]))
+    old = [of for of, _ in array._each]
+    array.orders(np.array([[3, 1, 0, 1]]))
+    new = [of for of, _ in array._each] + [array.of]
+    assert all(each.released for each in old) and not any(each.released for each in new)
+    del array
+    for _ in range(200):
+        cleanup()._sweep_at = 0.0
+        ctx.tidy()
+    assert all(each.released for each in new) and not spots.of.released

@@ -18,6 +18,7 @@ from .ground import Ground
 from .noise import ONE
 from .planet import home
 from .ring import QUAD_BITS, STEPS_PER_M
+from .runner import job
 from .terrain import DRY, FROZEN, MILD, WET
 
 M: Final = STEPS_PER_M
@@ -44,6 +45,7 @@ class Nest:
     held: list[Spot] = field(default_factory=list[Spot])  # slimes waiting there, their size as `room`
 
 
+@job()
 def survey(ground: Ground, cell: Cell) -> Cell:
     """Work out a cell's land and caves, which are then remembered. Slow, so it is done to one side.
     Neither ever changes, so it matters to nobody when or where that happens."""

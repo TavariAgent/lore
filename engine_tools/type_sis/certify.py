@@ -2,6 +2,8 @@
 """
 @certify       — method decorator: feeds TypeRegistry, wraps execution.
 @certify_class — class decorator: activates the class and runs readiness pre-step.
+base_table()   — what certifying found out about every method, written once and only read from then on.
+fire()         — a certified method as a job that nobody waits for: straight into its pool, by its row in the table.
 
 LossMode is defined here and applied to the producer's chain after each result is pushed (_post_result).
 """
@@ -13,15 +15,21 @@ import functools
 import inspect
 import threading
 import time
+from collections.abc import Mapping
+from concurrent.futures import Future
+from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Callable, TypeVar, cast, overload
+from types import MappingProxyType
+from typing import Any, Callable, ParamSpec, TypeVar, cast, overload
 
 from .pools import PoolTag, _pool_tag_local, JobEntry, PoolRegistry
 from .registry import TypeRegistry, MethodRecord, ViabilityChecker
 
 F = TypeVar("F", bound=Callable[..., Any])
+P = ParamSpec("P")
+R = TypeVar("R")
 
-__all__ = ["LossMode", "certify", "certify_class"]
+__all__ = ["LossMode", "Passage", "base_table", "certify", "certify_class", "fire", "fire_while"]
 
 
 # ─────────────────────────────────────────────────────────────
@@ -40,6 +48,97 @@ class LossMode(StrEnum):
     # still running.
     # "Grabs a task, registers it — if called again before next
     #  same-signature op, clears before that operation."
+
+
+# ─────────────────────────────────────────────────────────────
+# The base table — certified once, passed ever after
+# ─────────────────────────────────────────────────────────────
+
+@dataclass(frozen=True, slots=True)
+class Passage:
+    """One row of the base table: everything about a certified method that never changes from call to call."""
+    key: str  # "Owner.method_name", as in the timers
+    owner: str
+    name: str
+    fn: Callable[..., Any]  # as it was written
+    run: Callable[..., Any]  # what a fired job runs: fn, and what a producer's chain wants after it
+    pool: PoolTag | None
+    group: int | None
+    order: float | None
+    urgent: bool
+    strict: frozenset[str]  # the parameters that may not be None
+    is_async: bool
+
+    def entry(self, args: tuple[Any, ...], kwargs: dict[str, Any], *, fn: Callable[..., Any] | None = None, wanted: Callable[[], bool] | None = None,
+              pool: PoolTag | None = None, owner: str = "", method: str = "") -> JobEntry:
+        """A job as its pool wants it. Nothing is checked: that was done when the row was written."""
+        return JobEntry(
+            fn=fn or self.run, args=args, kwargs=kwargs, pool_tag=pool or self.pool or PoolTag.I, group=self.group, order=self.order,
+            owner=owner or self.owner, method=method or self.name, future=Future(), urgent=self.urgent, wanted=wanted,
+        )
+
+
+def base_table() -> Mapping[str, Passage]:
+    """Every certified method, by "Owner.method_name". To be read, not written."""
+    registry = TypeRegistry._instance()
+    with registry.lock:
+        return MappingProxyType(dict(registry._base))
+
+
+def passage_of(job: Callable[..., Any]) -> Passage | None:
+    """The row of a certified function, or of a method of an object. None if it was never certified."""
+    return cast("Passage | None", getattr(job, "__passage__", None))
+
+
+def entry_for(job: Callable[..., Any], args: tuple[Any, ...] = (), kwargs: dict[str, Any] | None = None, *, wanted: Callable[[], bool] | None = None,
+              pool: PoolTag | None = None, owner: str = "", method: str = "") -> JobEntry:
+    """The job for a call: by its row if it is certified, given bare or in a `partial`, and as it stands if it is not."""
+    what: Callable[..., Any] = job
+    given, named = args, kwargs or {}
+    if isinstance(job, functools.partial):
+        bound = cast("functools.partial[Any]", job)
+        what, given, named = bound.func, (*bound.args, *args), {**bound.keywords, **named}
+    row = passage_of(what)
+    if row is None:
+        return JobEntry(fn=what, args=given, kwargs=named, pool_tag=pool or PoolTag.I, owner=owner, method=method, future=Future(), wanted=wanted)
+    if row.is_async:
+        raise TypeError(f"{row.key} is async: await it")
+    me = getattr(what, "__self__", None)
+    return row.entry(given if me is None else (me, *given), named, wanted=wanted, pool=pool, owner=owner, method=method)
+
+
+def _certified(job: Callable[..., Any]) -> None:
+    if passage_of(job.func if isinstance(job, functools.partial) else job) is None:
+        raise TypeError(f"{job!r} is not certified, so there is no passage for it")
+
+
+def fire(job: Callable[P, R], /, *args: P.args, **kwargs: P.kwargs) -> Future[R]:
+    """Send a certified method to its pool (I if it names none) and go on at once. Its future has the answer when there
+    is one. For whoever may not wait, like the thread that draws: calling the method itself waits."""
+    _certified(job)
+    entry = entry_for(job, args, kwargs)
+    PoolRegistry.instance().submit(entry)
+    return cast("Future[R]", entry.future)
+
+
+def fire_while(wanted: Callable[[], bool], job: Callable[P, R], /, *args: P.args, **kwargs: P.kwargs) -> Future[R]:
+    """The same, but the worker asks `wanted` before it begins. If nobody wants it any more the job never runs, and its
+    future is cancelled. `wanted` is asked on the worker's thread, so it should only look."""
+    _certified(job)
+    entry = entry_for(job, args, kwargs, wanted=wanted)
+    PoolRegistry.instance().submit(entry)
+    return cast("Future[R]", entry.future)
+
+
+def _has_none(args: tuple[Any, ...], kwargs: dict[str, Any]) -> bool:
+    """By identity, never by ==, which an array answers with an array."""
+    for each in args:
+        if each is None:
+            return True
+    for each in kwargs.values():
+        if each is None:
+            return True
+    return False
 
 
 # ─────────────────────────────────────────────────────────────
@@ -62,6 +161,7 @@ def certify(
         loss: LossMode | None = None,
         loss_limit: int | None = None,
         pool: PoolTag | None = None,
+        urgent: bool = False,
 ) -> Callable[[F], F]: ...  # with args: @certify(group=1)
 
 
@@ -76,6 +176,7 @@ def certify(
         loss: LossMode | None = None,
         loss_limit: int | None = None,
         pool: PoolTag | None = None,
+        urgent: bool = False,
 ) -> Callable[..., Any]:
     """
     Certify a method for the Type Sister interface.
@@ -91,17 +192,26 @@ def certify(
     loss         : LossMode — PROVISIONAL (the newest loss_limit results are kept) | STATIC (the newest only);
                    with none given the chain keeps every result until gc() is called on it
     loss_limit   : max retained entries for PROVISIONAL mode
+    pool         : the pool its calls go to. The caller waits for the answer; fire() is the way that does not
+    urgent       : in that pool it goes in the fast lane, ahead of what is not (see pools.SemaphoreQueue)
+
+    All there is to find out about a method is found out here, once, and written into the base table as its Passage.
+    A call only looks whether anything it was given is None; a fired job does not even look.
     """
 
     def _decorate(fn: F) -> F:
+        known: Passage | None = getattr(fn, "__passage__", None)
+        if known is not None:  # certified before: what it was written as is certified anew, never the wrapper of a wrapper
+            fn = cast(F, known.fn)
         _owner = fn.__qualname__.rsplit(".", 1)[0] if "." in fn.__qualname__ else "<module>"
+        _name = fn.__name__
         _sig = inspect.signature(fn)
         _is_async = inspect.iscoroutinefunction(fn)
         _registry = TypeRegistry._instance()
 
         record = MethodRecord(
             owner=_owner,
-            name=fn.__name__,
+            name=_name,
             group=group,
             order=order,
             producer=producer,
@@ -117,6 +227,20 @@ def certify(
             is_async=_is_async,
         )
         _registry._register_method(record)
+
+        # Worked out here, once, and never on a call: which parameters may not be None, and whether one of them has
+        # None for its default all the same (then even a call that gives nothing has to be looked at).
+        strict = frozenset(
+            name for name, annotation in record.param_annotations.items()
+            if annotation is not inspect.Parameter.empty and not ViabilityChecker._allows_none(annotation)
+        )
+        lapse = any(_sig.parameters[name].default is None for name in strict)
+
+        def _look(args: tuple[Any, ...], kwargs: dict[str, Any]) -> None:
+            """Something is None. Find out whether it may be."""
+            bound = _sig.bind(*args, **kwargs)
+            bound.apply_defaults()
+            ViabilityChecker.check(record, bound)
 
         # Per-function static-loss state — threading.local so each thread
         # tracks its own pending flag independently
@@ -142,71 +266,75 @@ def certify(
                 elif loss == LossMode.STATIC:
                     _registry.gc_batch(consumer_key, retain=1)  # latest-wins: the chain is its newest result
 
+        def _whole(*args: Any, **kwargs: Any) -> Any:
+            """The method and what its chain wants of it, for a job that nobody waits for."""
+            _pre_call()
+            try:
+                result = fn(*args, **kwargs)
+            finally:
+                _clear_static()
+            _post_result(result)
+            return result
+
+        passage = Passage(
+            key=f"{_owner}.{_name}", owner=_owner, name=_name, fn=fn, run=_whole if producer or loss is not None else fn,
+            pool=pool, group=group, order=order, urgent=urgent, strict=strict, is_async=_is_async,
+        )
+        with _registry.lock:
+            _registry._base[passage.key] = passage
+
         # ── Async wrapper ────────────────────────────────────
         if _is_async:
             @functools.wraps(fn)
             async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
-                bound = _sig.bind(*args, **kwargs)
-                bound.apply_defaults()
-                ViabilityChecker.check(record, bound)
+                if strict and (lapse or _has_none(args, kwargs)):
+                    _look(args, kwargs)
                 _pre_call()
                 start = time.perf_counter()
                 _current_tag = getattr(_pool_tag_local, "value", None)
                 try:
                     if pool is not None and _current_tag != pool:
                         # Not on this pool's own thread — route to pool.
-                        import concurrent.futures
-                        fut: concurrent.futures.Future[Any] = concurrent.futures.Future()
-                        entry = JobEntry(
-                            fn=fn, args=args, kwargs=kwargs,
-                            pool_tag=pool, group=group, order=order,
-                            owner=_owner, method=fn.__name__, future=fut,
-                        )
+                        entry = passage.entry(args, kwargs, fn=fn)
                         PoolRegistry.instance().submit(entry)
-                        result = await asyncio.wrap_future(fut)  # fix: was missing await
+                        result = await asyncio.wrap_future(cast("Future[Any]", entry.future))  # fix: was missing await
                     else:
                         # Already on this pool's thread (or no pool) — run inline.
                         result = await fn(*args, **kwargs)  # fix: was missing await
                 finally:
-                    _registry._record_timer(_owner, fn.__name__, time.perf_counter() - start)
+                    _registry._record_timer(_owner, _name, time.perf_counter() - start)
                     _clear_static()
                 _post_result(result)
                 return result
 
+            setattr(async_wrapper, "__passage__", passage)
             return cast(F, async_wrapper)
 
         # ── Sync wrapper ─────────────────────────────────────
         @functools.wraps(fn)
         def sync_wrapper(*args: Any, **kwargs: Any) -> Any:
-            bound = _sig.bind(*args, **kwargs)
-            bound.apply_defaults()
-            ViabilityChecker.check(record, bound)
+            if strict and (lapse or _has_none(args, kwargs)):
+                _look(args, kwargs)
             _pre_call()
             start = time.perf_counter()
-            _current_tag = getattr(_pool_tag_local, "value", None)
             try:
-                if pool is not None and _current_tag != pool:
+                if pool is not None and getattr(_pool_tag_local, "value", None) != pool:
                     # Not on this pool's own thread — route to pool.
-                    import concurrent.futures
-                    fut: concurrent.futures.Future[Any] = concurrent.futures.Future()
-                    entry = JobEntry(
-                        fn=fn, args=args, kwargs=kwargs,
-                        pool_tag=pool, group=group, order=order,
-                        owner=_owner, method=fn.__name__, future=fut,
-                    )
+                    entry = passage.entry(args, kwargs, fn=fn)
                     PoolRegistry.instance().submit(entry)
-                    result = fut.result()  # blocks until pool completes
+                    result = cast("Future[Any]", entry.future).result()  # blocks until pool completes
                 else:
                     # Already on this pool's thread (or no pool) — run inline.
                     # Prevents deadlock when Boundary routes certify wrapper to the
                     # same pool the wrapper would try to re-enter (e.g. T worker_limit=1).
                     result = fn(*args, **kwargs)
             finally:
-                _registry._record_timer(_owner, fn.__name__, time.perf_counter() - start)
+                _registry._record_timer(_owner, _name, time.perf_counter() - start)
                 _clear_static()
             _post_result(result)
             return result
 
+        setattr(sync_wrapper, "__passage__", passage)
         return cast(F, sync_wrapper)
 
     if fn is not None:

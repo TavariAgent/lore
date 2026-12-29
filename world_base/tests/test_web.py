@@ -271,8 +271,43 @@ def test_what_browsers_are_given_is_ours():
         names = packed.namelist()
         assert packed.read("world_base/world/net.py") == (root / "world_base/world/net.py").read_bytes()
     assert "world_base/view/shaders.py" in names and "world_assets/world_textures/tile_textures/grass.png" in names
+    assert [each for each in names if each.startswith("engine_tools")] == [web.TIDY]
     assert not any("hoakit" in each or "saves" in each or each.endswith((".key", ".db", ".bin")) or "/tests/" in each for each in names)
     assert {"/", "/index.html", "/boot.js", "/worker.js", "/vendor/moderngl.whl"} <= site.pages.keys()
+
+
+def test_a_browser_can_clean_up_without_threads(tmp_path):
+    """What is sent of Type Sister works alone: the package round it would begin threads, and a page has none."""
+    import subprocess
+    import sys
+    import zipfile
+    from pathlib import Path
+
+    site = Site()
+    site.pack(Path(web.__file__).parents[2])
+    (tmp_path / "lore.zip").write_bytes(site.pages["/lore.zip"].body)
+    with zipfile.ZipFile(tmp_path / "lore.zip") as packed:
+        packed.extractall(tmp_path / "page")
+    code = """
+import gc, sys, threading
+def never(self): raise RuntimeError("can't start new thread")
+threading.Thread.start = never
+sys.path.insert(0, "page")
+from engine_tools.type_sis.cleanup import cleanup
+class Thing: pass
+tidy, thing, gone = cleanup(), Thing(), []
+tidy.watch(thing, lambda: gone.append(1), pool="T")
+tidy.turn("T"); assert not gone
+del thing
+for _ in range(3): tidy._sweep_at = 0.0; tidy.turn("T")
+assert gone == [1]
+tidy.settle(); assert not gc.isenabled()
+tidy.made_cap = 0; tidy._sweep_at = 0.0; tidy.turn("I"); tidy.turn("T"); assert tidy.tally.collections == 1  # as in a frame
+tidy.unsettle(); assert gc.isenabled() and "engine_tools.type_sis.pools" not in sys.modules
+print("clean")
+"""
+    done = subprocess.run([sys.executable, "-I", "-c", code.replace('"page"', repr(str(tmp_path / "page")))], capture_output=True, check=False, cwd=tmp_path)
+    assert done.stdout.strip() == b"clean", done.stderr.decode()[-900:]
 
 
 def test_the_page_knows_a_card_from_a_processor():

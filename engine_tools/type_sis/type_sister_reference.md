@@ -84,6 +84,7 @@ from type_sis import (
     loss         = LossMode.PROVISIONAL,
     loss_limit   = 3,           # max retained entries for PROVISIONAL
     pool         = PoolTag.I,   # route through this pool
+    urgent       = False,       # in that pool, the fast lane
 )
 def my_method(self, x: int) -> str: ...
 ```
@@ -91,9 +92,19 @@ def my_method(self, x: int) -> str: ...
 - Bare `@certify` also works (no parens)
 - Registers `MethodRecord` into `TypeRegistry` at decoration time
 - Wraps sync and async methods separately
-- Runs `ViabilityChecker` before each call
+- Works out once which parameters may not be `None`. A call only looks for a `None` by identity, and binds its arguments for
+  `ViabilityChecker` when it finds one (or when such a parameter has `None` for its default)
+- A certified function certified again is certified as it was written, never as the wrapper of a wrapper
 - Records fractional `JobTimer` per completion
 - Applies `LossMode` mechanics post-result
+
+**The base table** — `base_table()["Owner.method"]` is a `Passage`: everything about a certified method that never changes from
+call to call, written at decoration and only read from then on. It seals the signature, not the values: any call may still bring a `None`.
+
+**`fire(method, *args)`, `fire_while(wanted, method, *args)`** — the free passage. The job goes into its pool by its row (I if it names
+none), nothing is checked, nobody waits, and the `Future` comes back at once. `@certify(pool=...)` by itself waits for the answer.
+With `fire_while` the worker asks `wanted()` before it begins; a job nobody wants never runs, and its future is cancelled.
+`entry_for(job, ...)` makes the `JobEntry` without sending it (the game's `SisterRunner` does so).
 
 **`LossMode`**
 - `PROVISIONAL` — chain trimmed to `loss_limit` after each push
@@ -160,10 +171,16 @@ R, T, S, A, K, U, O: **never activate without `worker_limit` defined.**
 **`JobEntry` fields:**
 ```python
 fn, args, kwargs, pool_tag, group, order,
-owner, method, future, on_complete: CompletionHook
+owner, method, future, on_complete: CompletionHook,
+urgent: bool, wanted: Callable[[], bool] | None
 ```
 
-**`SemaphoreQueue`** — counting semaphore guards a deque. `put()` releases, `get(timeout)` acquires. Thread-safe under free-threading.
+**`SemaphoreQueue`** — counting semaphore guards two deques. `put()` releases, `get(timeout)` acquires. Thread-safe under free-threading.
+`urgent` entries go first, but after `FAST_RUN` of them in a row an ordinary one has its turn if any waits.
+
+**Letting go** — before a job begins, the worker drops it if its future was cancelled or its `wanted()` says no (`pool.let_go` counts
+them). `on_complete` fires all the same, so the bus goes on. A job that runs cannot be stopped: a long one asks again between its steps.
+This holds for pools that use `BasePool`'s own loop; `AsyncPool` has another and does not look.
 
 ---
 

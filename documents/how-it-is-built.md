@@ -181,7 +181,12 @@ nothing stands, then outward from the player, all sizes at once. So land that wa
 once the player has gone a whole segment, or has left their **band** of heights by a quarter (`segments.band`), so nothing flips to and fro at any height. And
 whoever is fast gets coarser land underfoot, by where they will be in half a second (`LEAD_S`).
 
-Trees go the same way (`view/woods.py`): what is far away by the time a job starts is dropped, caves are asked about in the job and never by the
+**Jobs** (`world/runner.py`) are functions marked `@job()`. That certifies them with Type Sister once, and each goes into the pool by its row in the
+base table, without being checked again. `@job(urgent=True)` is the fast lane, for what takes a moment and would wait half a second behind the land.
+Whoever submits one may say how to tell whether it is still `wanted`, and what is not is never begun.
+
+Trees go the same way (`view/woods.py`), in the fast lane: what is far away by the time a job starts is dropped, and makes room at once for what lies ahead. A plot always
+comes out the same, so nothing is lost by it. Caves are asked about in the job and never by the
 frame, and everything is put on the land **as it is drawn there**, coarse or fine, so nothing floats.
 
 ## The view
@@ -201,6 +206,9 @@ wheel set how hard, and L shows the LODs (colour per level, thin lines per quad,
 - **What grows and is built** has pictures and relief of its own, `view/skins.py`: ours are painted from a row of numbers each, and their heights with them. If the bought ones are packed, those of `BOUGHT` take
   their place, drawn to our colours. `FORMS` says how tall each stands, how it shines and whether it glows. Relief is followed down within 16 m.
 - **Frozen lakes** are a bit in each corner of the land (`FROZEN_FROM` in `ground.py`), so what looks like ice is what carries you.
+- **What is let go of.** Things on the graphics card are released by hand. Under that is a net (`gl._net`): what nobody holds any more is found by Type Sister's `cleanup()` and
+  released between two frames, on the thread that draws. L prints what the net had to catch, and each of those is something to put right. Python's own search for rings of things that hold
+  each other waits for a moment when one stands still or has a menu open (`Game._tidy`).
 - **Without the GIL.** Everything we use leaves it off in Python 3.14t, ModernGL 6 included. The first line the game prints says if something has turned it back on.
 
 ## The cube-field

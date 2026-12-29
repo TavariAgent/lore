@@ -11,7 +11,7 @@ import numpy.typing as npt
 
 from .planet import face_of, seen_all
 from .ring import FACE_STEPS, I64, QUAD_BITS, QUAD_M, STEPS_PER_M
-from .runner import Runner
+from .runner import Runner, job
 from .segments import COUNT, SLACK, STRIDES, WIDTH_M, Band, Landmark, band, finest_level, horizon_m, plan
 from .surface import I32, U64, Patch, agree, generate
 from .terrain import HIGHEST_M, giants
@@ -49,6 +49,7 @@ def _over(key: Key) -> Iterator[Key]:
         yield above, x // ratio, y // ratio
 
 
+@job()
 def _made(seed: int, address: I64, server: Oracle | None) -> tuple[Patch, U64]:
     """A job, for anyone who has the time."""
     patch = generate(seed, address)

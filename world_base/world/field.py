@@ -27,7 +27,7 @@ from .edges import wall
 from .noise import lattice
 from .planet import JOINS, face_of, home, past_a_corner, seen_from, sun_at
 from .ring import FACE_STEPS, I64, QUAD_BITS, STEPS_PER_M
-from .runner import Runner
+from .runner import Runner, job
 from .shade import WIDE, crowding, reach, sample
 
 type F32 = npt.NDArray[np.float32]
@@ -602,6 +602,7 @@ def _nothing(column: Column) -> Cutout:
     return Cutout(column, 0, np.zeros((0, 13), dtype=np.float32), frozenset(), 0.0, 0.0)
 
 
+@job()
 def _build(number: int, seed: int, caves: Caves, column: Column, now: Stack, old: Stack, touched: frozenset[int]) -> Job:
     """Add the caves to the digging, and cut the column if either comes near it."""
     natural: Stack = {}

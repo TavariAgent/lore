@@ -6,11 +6,13 @@ import numpy as np
 import numpy.typing as npt
 
 from .ring import STEPS_PER_M
+from .runner import job
 from .terrain import grow
 
 TILE: Final = 4  # bits of quads: water is looked up in squares of them
 
 
+@job()
 def standing(seed: int, a: int, b: int) -> tuple[tuple[int, int], npt.NDArray[np.float64]]:
     """The quads of a square where water covers the ground, and how high it stands there."""
     size = 1 << TILE

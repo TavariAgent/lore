@@ -28,6 +28,8 @@ from typing import Any, Final
 
 import glfw
 
+from engine_tools.type_sis.cleanup import cleanup
+
 from ..world.actions import (BALM_MANA, BLAST_MOST, DIG, FIRE_FOCUS, FIRE_MANA, balm, blast, counter, dig, flame_blast, hold_back, kindle, loom, meeting,
                              sit, spirit_fire, still_water, strike, summon, swing, to_hand, touch, walk, wield)
 from ..world import admin, heavens, mods, needs, orbs, skills, spirits, wagons
@@ -57,7 +59,7 @@ from ..world.rides import (ABOARD, IN_BLIMP, IN_BOAT, ON_ENGINE, OVER, alight, b
                            ridden)
 from ..world.ring import FACE_STEPS, QUAD_BITS, STEPS_PER_M
 from ..world.quests import QUESTS, current
-from ..world.runner import SisterRunner
+from ..world.runner import BROWSER, SisterRunner
 from ..world.starts import starts
 from ..world.store import SAVES, Store, TooNew, put_aside
 from ..world.stream import Streamer
@@ -350,6 +352,8 @@ class Game:
             self.grip.drop()
         elif does == "levels":
             self.levels = not self.levels
+            if self.levels:
+                print(f"[lore] {cleanup().line()} | left behind on the card: {gl.FOUND or 'nothing'}")
         elif does == "blast":
             self.strike(False)
         elif does == "relief":
@@ -1728,6 +1732,18 @@ class Game:
         self.measure.begin(time.perf_counter())
         self.unhurt = self.me.life.health
 
+    def _tidy(self, now: float) -> None:
+        """Let go of what nobody holds, and choose when Python looks for rings of things that only hold each other. It stops everything for that, so it is done
+        while nothing moves. Until the land round us stands it does so by itself."""
+        tidy = cleanup()
+        if BROWSER:
+            tidy.turn(tidy.collector_pool)  # elsewhere the pool's workers do. Before the other: only the first to come in a frame gets to look round
+        self.ctx.tidy()
+        if tidy.managed:
+            tidy.quiet(not self.measure.going and (bool(self.menu.open) or self._speed() < 0.5 and not self.me.life.guarding))
+        elif self.streamer.settled and self.woods.settled and self.mists.settled:
+            tidy.settle()
+
     def _gauge(self, began: float) -> None:
         """Go on with it, or break it off."""
         if not self.measure.going:
@@ -1752,6 +1768,7 @@ class Game:
         return True
 
     def close(self) -> None:
+        cleanup().unsettle()
         self.measure.stop()
         self.sound.close()
         if self.server:
@@ -1945,6 +1962,7 @@ class Game:
                 self.ctx.end()
             if self.measure.drawn(began):
                 glfw.swap_buffers(self.window)
+            self._tidy(now)
             yield
 
             frames += 1

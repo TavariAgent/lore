@@ -17,6 +17,8 @@ import moderngl
 import numpy as np
 import numpy.typing as npt
 
+from engine_tools.type_sis.cleanup import cleanup
+
 from .shaders import HUD_VERTEX, LARGER_FRAGMENT
 
 BLEND, DEPTH_TEST, CULL_FACE = 1, 2, 4
@@ -30,6 +32,9 @@ _INPUT: Final = re.compile(rf"^(?:layout\s*\(location\s*=\s*(\d+)\)\s*)?in[ \t]+
 _OUTPUT: Final = re.compile(rf"^out[ \t]+({_KINDS})[ \t]+(\w+);", re.M)
 _NUMBER: Final = re.compile(r"-?\d+(?:\.\d*)?")
 
+CARD: Final = "T"  # Type Sister's name for work that belongs to one thread. Here that is the one that draws, so no pool of that name is ever started
+FOUND: Final[dict[str, int]] = {}  # what only the net below let go of, by kind: something forgot to
+
 UNITS: Final = {"ground": 0, "words": 0, "seen": 0, "pages": 0, "roofs": 1, "relief": 3, "skins": 5, "canopy": 6, "forms": 7, "heaven": 8, "corners": 9}  # where each picture is looked for
 
 
@@ -42,12 +47,25 @@ class How:
     half: bool = False  # half as wide and half as high, and made larger in the end
 
 
+def _net(thing: "Buffer | Texture | Framebuffer | Program | VertexArray", ctx: "Context", card: list[Any]) -> None:
+    """A net under what is let go by hand. Once nobody holds `thing` any more, what it had on the card goes too: on the thread that draws, in
+    `Context.tidy`, since no other may speak to the card. `card` is all the net holds. With the thing itself in there it would never die."""
+    def let_go(of: Any = ctx.of) -> None:
+        for each in card:
+            if not each.released:
+                of.release(each)
+                FOUND[label] = FOUND.get(label, 0) + 1
+    label = type(thing).__name__
+    cleanup().watch(thing, let_go, pool=CARD, label=label)
+
+
 class Buffer:
     def __init__(self, ctx: "Context", data: Any = None, reserve: int = 0, dynamic: bool = False) -> None:
         usage: Any = "dynamic_draw" if dynamic else "static_draw"
         self._ctx, self._usage = ctx, usage
         self.of = ctx.of.buffer(data, usage=usage) if data is not None and len(data) else ctx.of.buffer(size=max(reserve, 4), usage=usage)
         self.size: int = self.of.size
+        _net(self, ctx, [self.of])
 
     def write(self, data: bytes, offset: int = 0) -> None:
         self.of.write(data, offset)
@@ -65,6 +83,7 @@ class _Index(Buffer):
         self._ctx = ctx
         self.of = ctx.of.buffer(data, index=True)
         self.size = self.of.size
+        _net(self, ctx, [self.of])
 
 
 class Texture:
@@ -78,6 +97,8 @@ class Texture:
         self.of = ctx.of.texture(self.size, form, array=layers, levels=levels)
         self._look: dict[str, Any] = {"min_filter": LINEAR if dtype == "f1" else NEAREST, "mag_filter": LINEAR if dtype == "f1" else NEAREST}
         self._sampler: moderngl.Sampler | None = None
+        self._card: list[Any] = [self.of]  # and the sampler, while there is one
+        _net(self, ctx, self._card)
         if data is not None:
             self.write(data)
 
@@ -118,10 +139,12 @@ class Texture:
         if self._sampler is not None:
             self._ctx.of.release(self._sampler)
             self._sampler = None
+            del self._card[1:]
 
     def use(self, unit: int) -> None:
         if self._sampler is None:
             self._sampler = self._ctx.of.sampler(self.of, **self._look)
+            self._card.append(self._sampler)
         self._sampler.use(unit)
 
     def release(self) -> None:
@@ -133,6 +156,7 @@ class Texture:
 class Framebuffer:
     def __init__(self, ctx: "Context", of: moderngl.Framebuffer, size: tuple[int, int], owns: tuple[Any, ...] = ()) -> None:
         self._ctx, self.of, self.size, self.owns = ctx, of, size, owns
+        _net(self, ctx, [of])
 
     @property
     def viewport(self) -> tuple[int, int, int, int]:
@@ -205,13 +229,16 @@ class Program:
         self.units = {name: UNITS[name] for name in samplers + others}
         self._texts = ctx.of.shaders["vertex"], ctx.of.shaders["fragment"]
         self._types = types | more
+        self._card: list[Any] = []
         self._make()
+        _net(self, ctx, self._card)
         for name, value in (worth | too).items():
             self[name] = value
 
     def _make(self) -> None:
         self._ctx.of.shaders["vertex"], self._ctx.of.shaders["fragment"] = self._texts
         self.of = self._ctx.of.program("vertex", "fragment", samplers=self.units, uniforms=self._types)
+        self._card[:] = [self.of]
 
     def __contains__(self, name: object) -> bool:
         return name in self._types
@@ -231,6 +258,9 @@ class VertexArray:
         self._ctx, self._program, self._content, self._index = ctx, program, content, index_buffer
         self.of = self._bound(0)
         self._each: list[tuple[moderngl.VertexArray, tuple[int, int, int]]] = []
+        self._own: list[Any] = [] if self.of is ctx.of.empty_vertex_array else [self.of]
+        self._card = self._own.copy()
+        _net(self, ctx, self._card)
 
     def _bound(self, first: int) -> moderngl.VertexArray:
         """With what belongs to each instance beginning at the `first` of them."""
@@ -254,6 +284,7 @@ class VertexArray:
         """What `draw_each` will draw: how many corners and instances, and the first of each."""
         self._drop()
         self._each = [(self._bound(first), (corners, many, start)) for corners, many, start, first in rows.tolist()]
+        self._card[:] = self._own + [of for of, _ in self._each if of is not self._ctx.of.empty_vertex_array]
 
     def draw_each(self, only: Sequence[int] | None = None) -> None:
         """All of the orders. OpenGL 4 could take them at one stroke, but not a browser, and there are never more than a few hundred.
@@ -273,6 +304,7 @@ class VertexArray:
         for of, _ in self._each:
             self._ctx.of.release(of)
         self._each = []
+        self._card[:] = self._own
 
     def release(self) -> None:
         self._drop()
@@ -466,6 +498,10 @@ class Context:
         """What has been drawn so far, as a picture of the same size."""
         self.of.copy_texture(target.owns[0], to.of)
         target.use()
+
+    def tidy(self) -> None:
+        """Once a frame: let go of what nobody holds any more. It takes a fifth of a millisecond at most."""
+        cleanup().turn(CARD)
 
     def release(self) -> None:
         self.of.release("all")

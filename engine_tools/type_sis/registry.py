@@ -315,8 +315,12 @@ class ViabilityChecker:
     @staticmethod
     def _allows_none(annotation: Any) -> bool:
         """True if the annotation legally permits a None value."""
-        if annotation is type(None):
+        if annotation is None or annotation is type(None) or annotation is Any or annotation is object:
             return True
+        if isinstance(annotation, str):  # never evaluated (from __future__ import annotations): read, not judged
+            return any(word in annotation for word in ("None", "Optional", "Any", "object"))
+        if isinstance(annotation, typing.TypeAliasType):
+            return ViabilityChecker._allows_none(annotation.__value__)
         origin = getattr(annotation, "__origin__", None)
         ann_args = getattr(annotation, "__args__", ())
         # typing.Optional[X] / typing.Union[X, None]
@@ -359,9 +363,10 @@ class TypeRegistry:
 
     def __init__(self) -> None:
         self._methods: dict[str, MethodRecord] = {}
+        self._base: dict[str, Any] = {}  # the base table: "Owner.method_name" -> certify.Passage, written once
         self._vars: dict[str, list[str]] = {}
         self._chains: dict[str, ProducerChain] = {}
-        self._timers: deque[JobTimer] = deque(maxlen=TIMERS_KEPT)  # the newest
+        self._timers: deque[tuple[str, float, float]] = deque(maxlen=TIMERS_KEPT)  # the newest: key, seconds, when
         self._tallies: dict[str, TimerTally] = {}  # every job, by "Owner.method_name"
         self._activated: set[str] = set()  # class qualnames
         self._activation_hooks: list[Callable[[str], None]] = []
@@ -431,12 +436,12 @@ class TypeRegistry:
             duration: float,
             pool_tag: str | None = None,
     ) -> None:
-        entry = JobTimer(key=f"{owner}.{method}", duration=duration)
+        key, at = f"{owner}.{method}", time.monotonic()
         with self._lock:
-            self._timers.append(entry)
-            tally = self._tallies.get(entry.key)
+            self._timers.append((key, duration, at))  # made into a JobTimer when somebody reads it
+            tally = self._tallies.get(key)
             if tally is None:
-                tally = self._tallies[entry.key] = TimerTally()
+                tally = self._tallies[key] = TimerTally()
             tally.add(duration)
         for listen in self._timer_listeners:
             listen(owner, method, duration, pool_tag)
@@ -449,7 +454,7 @@ class TypeRegistry:
             if ck not in reg.timer_chains:
                 reg.timer_chains[ck] = ProducerChain(ck)
             chain = reg.timer_chains[ck]
-            chain.push(entry)
+            chain.push(JobTimer(key, duration, at))
             if len(chain) > 2 * CHAIN_TIMERS_KEPT:  # a pool's chain of timers is a window too, not the whole session
                 chain.flush_down_to(CHAIN_TIMERS_KEPT)
 
@@ -457,9 +462,8 @@ class TypeRegistry:
         """The newest TIMERS_KEPT timers, or those of them with this 'Owner.method_name' key. For every job since
         the start, by method, see timer_tallies()."""
         with self._lock:
-            if key is None:
-                return list(self._timers)
-            return [t for t in self._timers if t.key == key]
+            kept = list(self._timers)
+        return [JobTimer(*each) for each in kept if key is None or each[0] == key]
 
     def timer_tallies(self) -> dict[str, TimerTally]:
         """Every job since the start, tallied by 'Owner.method_name': count, total, worst, quantile(q)."""

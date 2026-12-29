@@ -60,6 +60,7 @@ class Heaven:
         ctx.disable(gl.DEPTH_TEST | gl.CULL_FACE | gl.BLEND)
         ctx.vertex_array(program, []).render(gl.TRIANGLES, vertices=3)
         page.release()
+        program.release()
         if was:
             was.use()
 

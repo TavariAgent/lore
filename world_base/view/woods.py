@@ -19,7 +19,7 @@ from ..world.ground import Ground
 from ..world.planet import home
 from ..world.plants import BY_NAME, KINDS, PLOT_BITS, Plant
 from ..world.ring import I64, QUAD_BITS, STEPS_PER_M
-from ..world.runner import Runner, SisterRunner
+from ..world.runner import Runner, SisterRunner, job
 from ..world.segments import STRIDES, WIDTH_M
 from ..world.shapes import SHAPES, Leaves, shapes
 from ..world.stream import Key
@@ -245,9 +245,15 @@ class Woods:
         """Nothing is still being worked out."""
         return not self._asked and not self._stale and not self._resettled
 
+    def _near(self, key: Name) -> bool:
+        """Is the player still where this plot is wanted? A plot is always the same, so one that is given up is lost to nobody."""
+        return max(abs(key[0] - self._middle[0]), abs(key[1] - self._middle[1])) <= math.ceil(FAR_M / PLOT_M) + 1
+
+    @job(urgent=True)
     def _grow(self, key: Name) -> tuple[Name, Grown | None]:
-        """Runs elsewhere. Whether caves have swallowed any of it takes the longest, so that is asked here too."""
-        if max(abs(key[0] - self._middle[0]), abs(key[1] - self._middle[1])) > math.ceil(FAR_M / PLOT_M) + 1:
+        """Runs elsewhere, ahead of the land: it takes a moment, and would wait for half a second behind that.
+        Whether caves have swallowed any of it takes the longest, so that is asked here too."""
+        if not self._near(key):
             return key, None  # the player is somewhere else by now
         ground = self._ground
         plants = list(ground.grown(*key).values())
@@ -255,6 +261,8 @@ class Woods:
         plants += ground.veins(*key).values()
         left = ground.field.caves.props(key[0] << PLOT_BITS, key[1] << PLOT_BITS, wide)
         found = [(p.x, p.y, p.z, p.kind * SHAPES + p.shape, p.turn, int(p.is_tree), int(ground.stands(p)), 0, 0) for p in plants]
+        if not self._near(key):
+            return key, None  # nobody can stop a job from outside, so it looks again half way
         # Under the ground no sky shines on it, which `turn` says too: see WOOD_VERTEX.
         found += [(p.x, p.y, p.z, BY_NAME[p.kind] * SHAPES + (p.x + p.y >> 11) % SHAPES, p.turn, 0, 1, 0, 0) for p in left]
         rows = np.array(found, dtype=np.int64).reshape(-1, 9)
@@ -297,13 +305,14 @@ class Woods:
         many = math.ceil(reach / PLOT_M)
         want = [(px + i, py + j) for i in range(-many, many + 1) for j in range(-many, many + 1)
                 if math.hypot(max(abs(i) - 1, 0), max(abs(j) - 1, 0)) * PLOT_M < reach]
+        self._asked = {key for key in self._asked if self._near(key)}  # what is behind us makes room at once
         if len(self._asked) < 6:
             for key in sorted(want, key=lambda at: (at[0] - px) ** 2 + (at[1] - py) ** 2):
                 if key not in self._plots and key not in self._asked:
                     if home(key[0] << PLOT_BITS, key[1] << PLOT_BITS)[:2] != (key[0] << PLOT_BITS, key[1] << PLOT_BITS):
                         continue  # it lies on the next face, and shows once we are there
                     self._asked.add(key)
-                    self._jobs.submit(partial(self._grow, key))
+                    self._jobs.submit(partial(self._grow, key), partial(self._near, key))
                     if len(self._asked) >= 6:
                         break
         for key in [key for key in self._plots if max(abs(key[0] - px), abs(key[1] - py)) > many + 2]:

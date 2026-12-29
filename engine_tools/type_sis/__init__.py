@@ -26,7 +26,7 @@ from .pools import (
     SerialPool, AsyncPool, PureIOPool, HarmonicPool, StaticPool,
     PoolRegistry, PoolFault, FAULT_KEY,
 )
-from .certify import LossMode, certify, certify_class
+from .certify import LossMode, Passage, base_table, certify, certify_class, fire, fire_while
 from .cleanup import Cleanup, CleanupTally, cleanup
 from .boundary import EventLine, Boundary, activate
 
@@ -45,7 +45,7 @@ __all__ = [
     "SerialPool", "AsyncPool", "PureIOPool", "HarmonicPool", "StaticPool",
     "PoolRegistry", "PoolFault", "FAULT_KEY",
     # certify
-    "LossMode", "certify", "certify_class",
+    "LossMode", "Passage", "base_table", "certify", "certify_class", "fire", "fire_while",
     # boundary
     "EventLine", "Boundary", "activate",
 ]

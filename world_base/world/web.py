@@ -27,6 +27,7 @@ HEAD_MOST: Final = 16 * 1024  # bytes of a question
 HERE: Final = ("127.0.0.1", "::1")
 HOSTS: Final = ("localhost", "127.0.0.1", "[::1]")
 SITE: Final = Path(__file__).parents[2] / "site"
+TIDY: Final = "engine_tools/type_sis/cleanup.py"  # without the package round it, which begins threads
 PICTURES: Final = Path(__file__).parents[2] / "documents" / "pictures"
 _KINDS: Final = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".zip": "application/zip",
                  ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".json": "application/json", ".txt": "text/plain; charset=utf-8",
@@ -202,7 +203,8 @@ class Site:
             self.fronts = frozenset((above, "www." + above)) if "." in above else frozenset()
 
     def pack(self, root: Path) -> None:
-        """The game itself, as this server has it: so a browser is never a release behind. Nothing goes in but our own rules, our own pictures and the map."""
+        """The game itself, as this server has it: so a browser is never a release behind. Nothing goes in but our own rules, our own pictures and the map.
+        Of Type Sister only what needs no threads goes along."""
         whole = io.BytesIO()
         with zipfile.ZipFile(whole, "w", zipfile.ZIP_DEFLATED) as packed:
             for folder, kinds in (("world_base", (".py",)), ("world_assets/world_textures", (".png",)), ("world_assets/world_maps", (".png", ".json"))):
@@ -210,6 +212,7 @@ class Site:
                     name = each.relative_to(root).as_posix()
                     if each.suffix in kinds and not each.is_symlink() and "/tests/" not in name:
                         packed.writestr(zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0)), each.read_bytes(), zipfile.ZIP_DEFLATED)  # the same game is the same file
+            packed.writestr(zipfile.ZipInfo(TIDY, (1980, 1, 1, 0, 0, 0)), (root / TIDY).read_bytes(), zipfile.ZIP_DEFLATED)
         self.put("/lore.zip", whole.getvalue(), ".zip")
 
     def put(self, path: str, body: bytes, suffix: str) -> None:

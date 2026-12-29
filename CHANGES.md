@@ -2,6 +2,11 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.0, not out yet
+
+- **Trees and stones keep up when you fly off.** While the land still loaded they came last, and at 1,000 km/h you flew over bare ground. Now they go first, and what you have left behind is no longer made.
+- **Tidier over a long evening.** What the game no longer needs on the graphics card is let go of by itself, and Python clears up while you stand still or have a menu open.
+
 ## 0.3.5, a land to build on
 
 **The land is another one, so every world begins anew, and so does everybody in it.** The old one stays in its file. It does not play together with anything before it: a server and everybody on it need 0.3.5.
