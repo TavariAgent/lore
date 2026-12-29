@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from typing import Final
 
-RELEASE: Final = "0.3.4"  # as in pyproject.toml. A test holds the two together
+RELEASE: Final = "0.4.0"  # as in pyproject.toml. A test holds the two together
 ROOT: Final = Path(__file__).parents[1]
 CONTRACT: Final = 1  # what a launcher may count on. It is in documents/how-it-is-built.md, and goes up only when an older launcher could no longer run us
 

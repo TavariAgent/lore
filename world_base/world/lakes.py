@@ -5,7 +5,7 @@ for the lowest ground in its square, asks the land all round how low it gets, an
 under that. So it fills what was a hollow, and nothing has to hold it in.
 
 A ravine is a gutter, and has no rim along its length. Its pools lie behind sills of rock,
-one below another. One day a river may join them.
+one below another. No river joins them: a place cannot tell how steep the bed is beside it, so whatever stepped down it leaked.
 
 The land is asked as it was before any lake. A smaller lake gives way to a greater one.
 """
@@ -23,8 +23,7 @@ M: Final = STEPS_PER_M
 LEAST: Final = 5 * M  # no lake lies lower: that is the sea's own ground
 _BAY: Final = 9 * ONE // 10  # how strongly the shore runs in and out
 _COVE: Final = 4 * ONE // 10  # and its smaller turns
-_LEAN: Final = (ONE * 3 // 10, ONE * 19 // 10)  # how far in and out it may run, in its own widths
-_OUT: Final = 3  # the last of its reach on the land around, at most, in its own widths
+_LEAN: Final = ONE * 3 // 10  # how far in it may run, in its own widths. How far out is up to its sort
 _SHORE: Final = ONE * 3 // 2  # where the slope down to the water starts
 _SILL: Final = ONE * 5 // 4
 
@@ -55,12 +54,14 @@ class Sort:
     chance: tuple[int, int]  # of 256, where it is arid and where it is wet
     looks: int  # places looked at each way, for the lowest
     ravine: bool = False
+    lean: int = ONE * 19 // 10  # how far out its shore may run, in its own widths
+    out: int = 3  # and the last of its reach on the land around
 
 
 SORTS: Final = (
     Sort(170, 5000, (180, 640), (16, 60), 170, (40, 210), 5),
     Sort(171, 720, (20, 100), (4, 18), 40, (24, 190), 5),
-    Sort(172, 220, (18, 34), (7, 18), 0, (230, 230), 5, ravine=True),
+    Sort(172, 130, (14, 32), (7, 18), 0, (230, 230), 5, ravine=True, lean=ONE * 8 // 7, out=2),  # walls hold these, so they need little room
     Sort(173, 170, (7, 20), (2, 6), 12, (8, 120), 3),
 )
 
@@ -76,7 +77,7 @@ class Lake:
 
     @property
     def reach(self) -> int:
-        return self.wide * _OUT
+        return self.wide * SORTS[self.sort].out
 
 
 type _Square = tuple[int, int, int, int]  # seed, sort, across, along
@@ -107,11 +108,11 @@ def _look(seed: int, squares: list[tuple[int, int]], number: int, natural: Natur
     small = (luck >> 8 & 0xFF) * ((luck >> 32 & 0xFF) + 256) >> 9  # great ones are rarer
     wide = least + (most - least) * small // 256
     # Somewhere in the square, with room for all of it.
-    room = sort.square - 2 * wide * _OUT
+    room = sort.square - 2 * wide * sort.out
     step = np.arange(sort.looks, dtype=np.int64)
     gx, gy = (g.ravel() for g in np.meshgrid(step, step, indexing="ij"))
-    x = at[:, :1] * sort.square + (wide * _OUT)[:, None] + room[:, None] * (2 * gx + 1) // (2 * sort.looks)
-    y = at[:, 1:] * sort.square + (wide * _OUT)[:, None] + room[:, None] * (2 * gy + 1) // (2 * sort.looks)
+    x = at[:, :1] * sort.square + (wide * sort.out)[:, None] + room[:, None] * (2 * gx + 1) // (2 * sort.looks)
+    y = at[:, 1:] * sort.square + (wide * sort.out)[:, None] + room[:, None] * (2 * gy + 1) // (2 * sort.looks)
     land = natural(x, y)
     fits = (land.mountain == 0) & (land.height > LEAST)
     fits &= (land.ravine > ONE // 2) if sort.ravine else (land.ravine == 0)
@@ -191,7 +192,7 @@ def near(seed: int, x: int, y: int, reach: int, natural: Natural, clear: int, co
     """The lakes with their middles within reach of a place, the nearest first. The small are looked for only close by."""
     found: list[Lake] = []
     for number, sort in enumerate(SORTS):
-        far = min(reach, 6 * sort.square)
+        far = min(reach, (25 if sort.ravine else 6) * sort.square)  # pools have small squares, and stand only where ravines are
         across = range((x - far) // sort.square, (x + far) // sort.square + 1)
         along = range((y - far) // sort.square, (y + far) // sort.square + 1)
         found += _in(seed, number, {(a, b) for a in across for b in along}, natural, clear, corner)
@@ -208,7 +209,7 @@ def out(seed: int, lake: Lake, x: I64, y: I64) -> I64:
     at = x << QUAD_BITS, y << QUAD_BITS
     lean = ONE + times(perlin(seed, sort.salt + 10, *at, lake.wide * 5 // 4), _BAY)
     lean += times(perlin(seed, sort.salt + 20, *at, max(lake.wide // 3, 2)), _COVE)
-    return (far << 28) // (lake.wide * np.clip(lean, *_LEAN))
+    return (far << 28) // (lake.wide * np.clip(lean, _LEAN, sort.lean))
 
 
 def squares_of(x: I64, y: I64, size: int) -> list[tuple[int, int]]:

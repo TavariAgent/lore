@@ -94,7 +94,7 @@ noise is kept in `Fields`, and every later step reads it instead of hashing its 
 6. **Oceans**: where the ground sinks, the surface runs again upside down and falls away
    exponentially, to about 10 km.
 7. **Ravines**: the carve grows from the hashes of the scattered points. In its own dry
-   humidity zone it spreads outward. It never cuts below the sea.
+   humidity zone it spreads outward. It never cuts below the sea. `WINDS` bends its lines, `VARIES` makes it wide or narrow, deep or shallow.
 8. **Lakes**: water that stands above the sea. See below.
 
 Caves come last, and are holes, not heights: see below.
@@ -120,12 +120,23 @@ asks about water asks `ground.water(x, y)`: swimming, boats, flames, fluids, wha
 
 - Each of four `SORTS` (great lakes, lakes, ravine pools, ponds) divides a face into squares, and a square holds one or none. It looks for the lowest
   ground in its square, asks the land on two rings around how low it gets, and lies half a metre under that. So nothing has to hold it in.
-- A ravine has no rim along its length, so its pools get a sill of rock at either end. The next step is to join them into rivers.
+- A ravine has no rim along its length, so its pools get a sill of rock at either end. Rivers that step down from one to the next were tried for
+  0.4.0 and left out: floors here fall too steeply and unevenly for a bed on corners 4 m apart, so a tenth of the water stood over its own banks.
 - A smaller lake gives way to a greater one. All keep clear of the seams, so there is nothing to mix there.
 - Finding out about a square costs some 60 places, and is remembered. Round a player that is little. Places scattered over a country would each pay
   for it, so whoever only glances asks `grow(..., wet=False)`.
 
 The land's own mesh draws the water a second time, at the height each corner says, so the shore is the ground's at every distance.
+
+### Ground for ruins
+
+`ruins.site(seed, x, y)` says which ruin a place belongs to, if any: its middle, how wide it is, which way it faces, and a number to build it from. It only asks the land, so both
+sides know the same without a word. A face is divided into squares of 2 km. Less than half of them hold a site, on dry and fairly level ground, never over an edge.
+Nobody but an admin puts anything down there: `crafts.may_build` says so, to the rules and to whoever draws the outline. Digging is allowed.
+
+### Under the sea
+
+`plants._below` picks what stands on the bed, down to 500 m: coral in reefs while there is light, and ore. All of it gets richer down to `RICH_M`.
 
 ### Starts
 
@@ -598,6 +609,7 @@ In `world_base/world`, which never needs a GPU (`world_base/view` does):
 | `terrain.py` | the layers of the land |
 | `lakes.py` | water above the sea |
 | `biomes.py` | names for the land, and a gentle place to start |
+| `ruins.py` | where a ruin goes: ground that is kept free, though nothing stands there yet |
 | `starts.py` | the six places to begin, and how hard each land is |
 | `surface.py` | segments, signatures, agreement |
 | `runner.py` | the threading seam: Type Sister's `<I>` pool, or inline for tests |

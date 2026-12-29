@@ -77,23 +77,33 @@ def _cell(p: I64, quads: int) -> tuple[I64, I64, I64]:
 
 def perlin(seed: int, salt: int, x: I64, y: I64, quads: int) -> I64:
     """Gradient noise, roughly -ONE to ONE."""
+    return _gradients(seed, salt, x, y, quads, 1)[0]
+
+
+def perlins(seed: int, salt: int, x: I64, y: I64, quads: int) -> tuple[I64, I64]:
+    """Two of them at once, out of the same hashes, for little more than the price of one."""
+    one, two = _gradients(seed, salt, x, y, quads, 2)
+    return one, two
+
+
+def _gradients(seed: int, salt: int, x: I64, y: I64, quads: int, many: int) -> list[I64]:
     x0, x1, u = _cell(x, quads)
     y0, y1, v = _cell(y, quads)
+    fu, fv = smooth(u), smooth(v)
+    a, b, c, d = (lattice(seed, salt, ix, iy).view(np.int64) for ix, iy in ((x0, y0), (x1, y0), (x0, y1), (x1, y1)))
 
-    def corner(ix: I64, iy: I64, dx: I64, dy: I64) -> I64:
-        h: I64 = lattice(seed, salt, ix, iy).view(np.int64)
+    def corner(h: I64, dx: I64, dy: I64) -> I64:
         gx: I64 = (h & 1023) - 512
         gy: I64 = ((h >> 10) & 1023) - 512
         dot: I64 = gx * dx + gy * dy
         return dot >> 9
 
-    fu, fv = smooth(u), smooth(v)
-    a = corner(x0, y0, u, v)
-    b = corner(x1, y0, u - ONE, v)
-    c = corner(x0, y1, u, v - ONE)
-    d = corner(x1, y1, u - ONE, v - ONE)
-    low = a + times(b - a, fu)
-    return low + times(c + times(d - c, fu) - low, fv)
+    found: list[I64] = []
+    for n in range(0, 20 * many, 20):
+        west, north = corner(a >> n, u, v), corner(c >> n, u, v - ONE)
+        low = west + times(corner(b >> n, u - ONE, v) - west, fu)
+        found.append(low + times(north + times(corner(d >> n, u - ONE, v - ONE) - north, fu) - low, fv))
+    return found
 
 
 def simplex(seed: int, salt: int, x: I64, y: I64, quads: int) -> I64:

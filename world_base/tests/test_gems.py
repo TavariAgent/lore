@@ -2,7 +2,7 @@
 
 from random import Random
 
-from world_base.tests.test_confirm import HOME, LAND, Table
+from world_base.tests.test_confirm import HEATH, HOME, LAND, Table
 from world_base.tests.test_things import give, settle
 from world_base.world import gems, things, veins
 from world_base.world.actions import dig, lucky
@@ -150,7 +150,7 @@ def test_deep_rock_has_gems_in_it_and_shallow_rock_has_none():
 
 def mine():
     ground = Ground(2026)
-    return ground, ground.field.caves.nearest_mine(*HOME)
+    return ground, ground.field.caves.nearest_mine(*HEATH)
 
 
 def test_a_mine_can_be_walked_into_and_all_that_was_laid_bare_is_there():

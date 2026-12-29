@@ -56,7 +56,7 @@ from .wire import Garbled, carry, pack, unpack
 
 PORT: Final = 4477
 RULEBOOKS: Final = (actions, admin, charges, crafts, needs, rides)  # a rule exists once its file is read, so a server has to read them all
-VERSION: Final = f"lore 16, land {GENERATOR_VERSION}"  # both sides need the same rules, or nothing would ever agree
+VERSION: Final = f"lore 17, land {GENERATOR_VERSION}"  # both sides need the same rules, or nothing would ever agree
 FROM_PLAYERS: Final = 16 * 1024  # bytes in the largest frame a server reads
 FROM_SERVERS: Final = 64 * 1024 * 1024  # and a client
 _SELECTS: Final = 500  # sockets that select can wait on at once on Windows, where it stops at 512

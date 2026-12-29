@@ -6,7 +6,7 @@ from typing import Final, NamedTuple
 
 from ..world import grass
 from ..world.confirm import Person
-from ..world.crafts import ARMS, FAR_PLAN, allowed, force, held_up
+from ..world.crafts import ARMS, FAR_PLAN, allowed, force, held_up, may_build
 from ..world.planet import apart
 from ..world.plants import KINDS, Plant
 from ..world.ring import STEPS_PER_M
@@ -136,7 +136,7 @@ def planned(who: Person, eye: Place, look: tuple[int, int, int], kind: int, turn
         z = floor
     x, y, z = settled(x, y, z + lift)
     spot = kind, x, y, z, turn
-    good = numbered(*spot) not in ground.works.all and held_up(who, x, y, z) and (who.admin or not ground.shared(x, y))
+    good = numbered(*spot) not in ground.works.all and held_up(who, x, y, z) and may_build(who, x, y)
     return spot, good
 
 

@@ -15,6 +15,7 @@ from world_base.world.ring import STEPS_PER_M as M
 
 SEED = 2026
 HOME = find_home(SEED)
+HEATH = 31020924928, 30463832064  # open grass with nothing on it, for whoever needs room
 LAND = Ground(SEED)
 DOWN = (0, 0, -LOOK)
 

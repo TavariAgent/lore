@@ -3,9 +3,10 @@
 import pytest
 
 from world_base.tests.test_confirm import LAND, Table, holes
-from world_base.world import crafts, gems, mods, net, things
-from world_base.world.actions import flame_blast, hold_back, swing, walk, wield
-from world_base.world.body import TICKS, UNIT, Body
+from world_base.view.hands import planned
+from world_base.world import crafts, gems, mods, net, ruins, things
+from world_base.world.actions import dig, flame_blast, hold_back, swing, walk, wield
+from world_base.world.body import EYE, TICKS, UNIT, Body
 from world_base.world.combat import BOW, DAGGERS, FISTS, GREATSWORD, MOSS_STAFF, Event, fall
 from world_base.world.confirm import BUNDLE, HAVEN, News, enter
 from world_base.world.creatures import FLUIDS, Wild
@@ -160,6 +161,30 @@ def test_a_floor_carries_and_stairs_climb():
         table.pass_time(who, wish=(0, UNIT, 0, False, False, False, False))
         top = max(top, who.body.z)
     assert who.link.refused == 0 and top > max(before, z) + 3 * M // 2
+
+
+def test_nobody_builds_where_a_ruin_will_stand(monkeypatch):
+    """Neither the rules nor the outline one sees before let them, but an admin may, and digging is no building."""
+    table = Table()
+    who, link = table.sit()
+    twin = table.guest(link).person
+    x, y, z = settled(who.body.x + 2 * M, who.body.y, who.body.z)
+    eye, look, post = (who.body.x, who.body.y, who.body.z + EYE), (0, LOOK * 9 // 10, -LOOK * 43 // 100), BY_NAME["post"]
+    asked = []
+    monkeypatch.setattr(ruins, "site", lambda seed, *at: asked.append((seed, *at)) or ruins.Site(x, y, 30 * M, 0, 0))
+    who.admin = twin.admin = False  # at this table everyone is one
+    assert not crafts.may_build(who, x, y) and asked == [(who.ground.seed, x, y)]
+    assert not outline(who, post, x, y, z, 0) and not planned(who, eye, look, post, 0, 0)[1]
+    assert dig(who, 0, 19661, -62517)
+    settle(table, who)
+    who.admin = twin.admin = True
+    assert planned(who, eye, look, post, 0, 0)[1] and outline(who, post, x, y, z, 0)
+    settle(table, who)
+    who.admin = twin.admin = False
+    monkeypatch.setattr(ruins, "site", lambda seed, *at: None)
+    assert outline(who, post, *settled(x + 2 * M, y, z), 0)
+    settle(table, who)
+    assert len(table.server._ground.works.all) == 2
 
 
 def test_a_player_who_is_no_admin_makes_a_home():

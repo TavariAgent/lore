@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 type Height = Callable[[int, int], int]  # of the ground, over a place
 
 M: Final = STEPS_PER_M
-SOME: Final = 110  # of 256 cubes that have room for one
+SOME: Final = 160  # of 256 cubes that have room for one
 DEEP: Final = 25 * M  # rock overhead, before there are gems
 # What it is, as chances of 256, and how much rock there has to be over it.
 _KINDS: Final = (("diamond", 7, 60 * M), ("ruby", 14, DEEP), ("sapphire", 14, DEEP), ("emerald", 14, DEEP), ("mithril", 9, 150 * M),

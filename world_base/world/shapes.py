@@ -249,6 +249,22 @@ def _bramble(d: Dice) -> Shape:
     return shape
 
 
+def _coral(d: Dice) -> Shape:
+    """Antlers of it out of one foot, each a little higher and thinner than the last."""
+    shape = Shape(16, skin=("coral", "sun coral", "sea fan")[d.roll(0, 2)])
+    shape.solid.append((-5, -5, -8, 5, 5, 2))
+    for _ in range(d.roll(4, 6)):
+        x, y, z, half = d.roll(-4, 4), d.roll(-4, 4), 0, 2
+        for _ in range(d.roll(2, 4)):
+            east, north = _WAYS[d.roll(0, 3)]
+            far, up = d.roll(2, 5), d.roll(4, 8)
+            ex, ey = x + east * far, y + north * far
+            shape.solid.append((min(x, ex) - half, min(y, ey) - half, z, max(x, ex) + half, max(y, ey) + half, z + 2 * half))
+            shape.solid.append((ex - half, ey - half, z, ex + half, ey + half, z + up + half))
+            x, y, z, half = ex, ey, z + up, max(half - d.roll(0, 1), 1)
+    return shape
+
+
 def _mushrooms(d: Dice) -> Shape:
     shape = Shape(16, skin="mushroom")
     for _ in range(d.roll(3, 5)):
@@ -309,6 +325,8 @@ def shapes(kind: str) -> tuple[Shape, ...]:
                 shape = _boulder(d, "stone", d.roll(8, 13))
             case "diamond" | "ruby" | "sapphire" | "emerald" | "quartz":
                 shape = _crystals(d, kind)
+            case "coral":
+                shape = _coral(d)
             case "timber":
                 shape = _timber(d)
             case "rail":

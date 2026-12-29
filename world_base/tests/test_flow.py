@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from world_base.tests.test_confirm import HOME, LAND, Table
+from world_base.tests.test_confirm import HEATH, HOME, LAND, Table
 from world_base.tests.test_things import settle, way
 from world_base.world.body import TICKS, Body
 from world_base.world.combat import TIDE_STAFF
@@ -174,7 +174,7 @@ def test_burning_costs_the_magma_its_heat():
     for with_wall in (False, True):
         land = LAND.twin()
         fluids = Fluids(land)
-        x, y = (part // 512 * 512 for part in HOME)
+        x, y = (part // 512 * 512 for part in HEATH)  # where no bush can catch fire
         z = land.height(x, y) // 256 * 256
         if with_wall:
             land.works.put(1, Work(1, BY_NAME["wall"], x, y + 512, z, 0, 0, (), True))

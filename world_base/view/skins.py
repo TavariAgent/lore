@@ -41,6 +41,8 @@ SKINS: Final[dict[str, tuple[tuple[int, int, int], float, str, tuple[int, int, i
     "iron plate": ((98, 100, 105), 0.10, "r", (140, 108, 88), 7), "steel plate": ((146, 155, 170), 0.05, "r", (170, 180, 196), 4),
     "berry": ((186, 26, 58), 0.16, "o", (240, 120, 130), 5),
     "barred": ((255, 96, 76), 0.05, "g", (255, 205, 190), 0),
+    "coral": ((224, 92, 104), 0.20, "o", (255, 176, 160), 18), "sun coral": ((236, 158, 62), 0.20, "o", (255, 222, 140), 18),
+    "sea fan": ((138, 82, 176), 0.20, "o", (206, 160, 232), 18),
 }
 METALS: Final = "metal", "iron plate", "steel plate"  # these ring
 LAYER: Final = {name: i for i, name in enumerate(SKINS)}
@@ -60,7 +62,8 @@ FORMS: Final[dict[str, Form]] = {
     "tin": _ORE, "iron": _ORE, "mithril": Form(0.05, 0.9, 0.05), "wood": Form(0.015, 0.2), "brick": Form(0.045, 0.25), "thatch": Form(0.05),
     "metal": Form(0.008, 0.85), "earth": Form(0.04), "basalt": Form(0.05, 0.35), "diamond": Form(0.01, 1.0, 0.22), "ruby": Form(0.01, 1.0, 0.30),
     "sapphire": Form(0.01, 1.0, 0.30), "emerald": Form(0.01, 1.0, 0.26), "lamp": Form(0.0, 0.0, 0.55), "sulfur": Form(0.05, 0.5, 0.04),
-    "amber": Form(0.05, 1.0, 0.10), "quartz": Form(0.01, 1.0, 0.16), "iron plate": Form(0.02, 0.6), "steel plate": Form(0.02, 0.9)}
+    "amber": Form(0.05, 1.0, 0.10), "quartz": Form(0.01, 1.0, 0.16), "iron plate": Form(0.02, 0.6), "steel plate": Form(0.02, 0.9),
+    "coral": Form(0.02, 0.3), "sun coral": Form(0.02, 0.3), "sea fan": Form(0.02, 0.3)}
 BOUGHT: Final = {  # by skin: which of the pack's it is, and over how many metres one goes. Names are those of kit.TILES
     "bark": ("bark", 1.5), "stone": ("granite", 2.0), "wood": ("planks", 1.5), "brick": ("blocks", 2.0), "thatch": ("thatch", 1.5), "metal": ("hammered", 1.0),
     "earth": ("pebbles", 2.0), "basalt": ("cooled", 2.0), **{ore: ("granite", 2.0) for ore in ("coal", "copper", "tin", "iron", "mithril", "sulfur", "amber")}}

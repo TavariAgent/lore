@@ -12,7 +12,7 @@ import numpy as np
 
 from . import terrain
 from .biomes import Biome, by_humidity
-from .noise import ONE, lattice
+from .noise import ONE, lattice, perlin
 from .ring import FACE_QUADS, QUAD_BITS, STEPS_PER_M
 from .shapes import SHAPES, Stem, shapes
 
@@ -42,7 +42,7 @@ KINDS: Final = (
     Kind("boulder", 26, "pick", 1), Kind("diamond", 70, "pick", 3), Kind("ruby", 50, "pick", 2), Kind("sapphire", 50, "pick", 2), Kind("emerald", 50, "pick", 2),
     Kind("timber", 1), Kind("rail", 1), Kind("lantern", 1), Kind("sulfur", 18, "pick", 1),
     Kind("amber", 36, "pick", 2), Kind("quartz", 44, "pick", 2),
-    Kind("greens", 1), Kind("bramble", 2))  # timber, rail and lantern stand in old mines: nobody takes those
+    Kind("greens", 1), Kind("bramble", 2), Kind("coral", 7))  # timber, rail and lantern stand in old mines: nobody takes those
 BY_NAME: Final = {kind.name: i for i, kind in enumerate(KINDS)}
 
 # What stands in a biome, as chances of 256: one tree at most, then twice one small thing at most.
@@ -60,6 +60,12 @@ _SMALL: Final[dict[Biome, tuple[tuple[str, int], ...]]] = {
 # Ore stands in the open where rock does: how much of the ground has to be mountain or ravine, and from what height on.
 _ORES: Final = (("coal", 14, 0), ("copper", 14, 0), ("tin", 10, 0), ("iron", 12, 300), ("mithril", 6, 9000))
 TREE_LINE_M: Final = 3200  # nothing with leaves above this
+# And on the bed of the sea, with no rock to be seen: how far down it begins, in metres. All of it gets richer down to `RICH_M`.
+_SEA_ORES: Final = (("copper", 14, 3), ("tin", 12, 3), ("iron", 16, 15), ("mithril", 3, 250))
+RICH_M: Final = 60
+CORAL_M: Final = (50, 110)  # it thins out over these: too little light
+SEA_BED_M: Final = 500  # nobody looks for anything below this
+_REEF: Final = 28  # quads from one reef to the next, about
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,8 +105,9 @@ def plot(seed: int, across: int, along: int) -> Plot:
     land = terrain.grow(seed, qx, qy)
     heights = land.height.reshape(qx.shape)
     humidity, wild = land.humidity.reshape(qx.shape), np.maximum(land.mountain, land.ravine).reshape(qx.shape)
-    if heights.max() < 2 * STEPS_PER_M:
+    if heights.max() < -SEA_BED_M * STEPS_PER_M:
         return {}
+    reefs = perlin(seed, 93, qx << QUAD_BITS, qy << QUAD_BITS, _REEF) if heights.min() < -2 * STEPS_PER_M else np.zeros_like(heights)
     water, cold = land.water.reshape(qx.shape), land.cold.reshape(qx.shape)
     face_edge = corner_x // (2 * FACE_QUADS) * 2 * FACE_QUADS + FACE_QUADS
     cells = np.arange(ACROSS, dtype=np.int64)
@@ -120,10 +127,13 @@ def plot(seed: int, across: int, along: int) -> Plot:
                 u, v = x & (1 << QUAD_BITS) - 1, y & (1 << QUAD_BITS) - 1
                 rise = (c10 - c00) * u + (c11 - c10) * v if u >= v else (c01 - c00) * v + (c11 - c01) * u
                 z = c00 + (rise >> QUAD_BITS)  # the same two triangles as ground.py
-                if z < int(water[a, b]) + STEPS_PER_M // 8:
+                steep = max(c00, c10, c01, c11) - min(c00, c10, c01, c11)
+                if z < 0 and not water[a, b]:
+                    kind = _below(place, roll & 0xFF, -z, steep, int(reefs[a, b]))
+                elif z < int(water[a, b]) + STEPS_PER_M // 8:
                     continue  # nothing grows in a lake
-                kind = _what(place, roll & 0xFF, z, max(c00, c10, c01, c11) - min(c00, c10, c01, c11), int(humidity[a, b]), int(wild[a, b]),
-                             roll >> 50)
+                else:
+                    kind = _what(place, roll & 0xFF, z, steep, int(humidity[a, b]), int(wild[a, b]), roll >> 50)
                 if kind is None or cold[a, b] >= terrain.FROZEN // 2 and kind != "stone" and KINDS[BY_NAME[kind]].tool != "pick":
                     continue  # and nothing with leaves at the poles
                 shape, turn = (roll >> 40 & 0xFF) % SHAPES, roll >> 48 & 3
@@ -145,7 +155,7 @@ def _what(place: int, luck: int, z: int, steep: int, humidity: int, wild: int, m
     if place == 1 and rocky and luck < 40 and steep < 6 * STEPS_PER_M:
         return "boulder"
     if place == 2 and rocky:  # ore, where the rock shows
-        name = _pick(tuple((name, chance) for name, chance, over in _ORES if z >= over * STEPS_PER_M), luck)
+        name = _pick(tuple((name, chance) for name, chance, over in _ORES if z >= over * STEPS_PER_M), luck * 2 if biome == Biome.DESERT else luck)  # bare as it is, a desert would have the most to pick up
         if name is not None:
             return name
         luck = more & 0xFF
@@ -154,3 +164,16 @@ def _what(place: int, luck: int, z: int, steep: int, humidity: int, wild: int, m
     if place == 0:
         return _pick(_TREES[biome], luck * 2 if rocky else luck)
     return _pick(_SMALL[biome], luck)
+
+
+def _below(place: int, luck: int, deep: int, steep: int, reef: int) -> str | None:
+    """And on the bed of the sea. The deeper the richer, but breath is short, and coral wants some light."""
+    if deep < 2 * STEPS_PER_M or steep > 6 * STEPS_PER_M:
+        return None
+    rich = 64 + 192 * min(deep, RICH_M * STEPS_PER_M) // (RICH_M * STEPS_PER_M)  # of 256
+    if place == 2:
+        return _pick(tuple((name, chance * rich >> 8) for name, chance, under in _SEA_ORES if deep >= under * STEPS_PER_M), luck)
+    first, last = (at * STEPS_PER_M for at in CORAL_M)
+    light = min(max(last - deep, 0), last - first) * 256 // (last - first)
+    much = 8 + max(reef, 0) * 420 // ONE  # it stands in reefs, with little between them
+    return "coral" if luck < min(much, 230) * rich * light >> 16 else None

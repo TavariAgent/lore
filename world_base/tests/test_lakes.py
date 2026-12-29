@@ -120,3 +120,12 @@ def test_an_admin_can_find_one():
     x, y = nearest(SEED, *HOME, "Lake")
     assert Ground(SEED).biome(x, y) == "Lake"
     assert nearest(SEED, *HOME, "Ravine Pool")
+
+
+def test_ravines_have_many_pools():
+    """Ravine country, some 80 km from home, where there were half as many until 0.4.0."""
+    found = [each for each in terrain.lakes_near(SEED, 7574218, 7450659, 700) if SORTS[each.sort].ravine]
+    assert len(found) >= 20
+    x, y = np.array([each.x for each in found]), np.array([each.y for each in found])
+    land = terrain.grow(SEED, x, y)
+    assert (land.ravine > 0).all() and (land.height < land.water).mean() > 0.9

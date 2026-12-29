@@ -4,7 +4,7 @@ import itertools
 import math
 from types import SimpleNamespace
 
-from world_base.tests.test_confirm import HOME, LAND, Table
+from world_base.tests.test_confirm import HEATH, HOME, LAND, Table
 from world_base.tests.test_lakes import NEAR
 from world_base.tests.test_things import give, put, settle, way
 from world_base.world import rides, things
@@ -67,6 +67,7 @@ def test_a_boat_crosses_a_lake_and_stops_at_the_shore():
 
 def drive(table, *what):
     who, _ = table.sit()
+    put(table, who, *HEATH)
     give(table, who, (ENGINE, 1), *what)
     assert board(who) and who.life.riding == ON_ENGINE and not board(who)
     return who

@@ -9,7 +9,7 @@ from world_base.world.ground import Ground
 from world_base.world.runner import InlineRunner, SisterRunner
 
 SEED = 2026
-PINNED = [16599098166915416109, 568800227591464322]
+PINNED = [2351273419274025533, 10329078664932832303]
 
 
 def heights_at(seed, x, y):

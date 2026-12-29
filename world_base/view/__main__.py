@@ -38,7 +38,7 @@ from ..world.air import warmth
 from ..world.body import EYE, TICKS, UNIT, Body
 from ..world.beasts import spirit
 from ..world.combat import BEADS, BOW, CASTERS, IN_HAND, MELEE, MOSS_STAFF, WAND, Event, gone, window
-from ..world.crafts import POUR_MANA, POURS, STAIR_MANA, batter, bring, gather, mow, drag, ghost_stairs, outline, pour, rob, scoop, strip, unmoved, use
+from ..world.crafts import POUR_MANA, POURS, STAIR_MANA, batter, bring, gather, may_build, mow, drag, ghost_stairs, outline, pour, rob, scoop, strip, unmoved, use
 from ..world.figures import BODIES, Colour
 from ..world.confirm import Facing, Link, Person, Say, Server, Style, enter
 from ..world.net import NoEntry, own_key, visit
@@ -1758,7 +1758,8 @@ class Game:
         if self.plan_at:
             piece = PIECES[self.piece]
             (_, x, y, _, _), good = self.plan_at
-            why = "This ground is everyone's. Build a little further out" if not self.me.admin and self.ground.shared(x, y) else "Nothing to hold on to here"
+            why = ("Nothing to hold on to here" if may_build(self.me, x, y) else "This ground is everyone's. Build a little further out" if self.ground.shared(x, y)
+                   else "This ground is kept for a ruin. Build a little further out")
             return ((piece.name.capitalize(), 18, GOLD), ("[left] put it down   [turn] turn   wheel: higher or lower   [right] stop" if good else why, 14 if good else 18, INK if good else WARN))
         low = "You are flying, close to the ground   [fly] walk" if self.fly and self.body.grounded else ""
         words = low or hint(self.me, self.aim) or self._aboard() or self._behind()

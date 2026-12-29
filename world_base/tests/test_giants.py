@@ -5,6 +5,7 @@ import math
 import numpy as np
 import pytest
 
+from world_base.tests.test_confirm import HEATH
 from world_base.world import segments, terrain
 from world_base.world.biomes import find_home
 from world_base.world.caves import BREAKS, HOLLOW, LATTICE, PATCH, Caves
@@ -65,7 +66,7 @@ def test_wet_ground_is_the_bumpiest_and_still_walked_over():
     from world_base.world.biomes import nearest
     rough = {}
     for name in ("Desert", "Jungle"):
-        x, y = nearest(SEED, *HOME, name)
+        x, y = nearest(SEED, *HEATH, name)
         along = np.arange(192)
         ax, ay = np.meshgrid((x >> QUAD_BITS) + along, (y >> QUAD_BITS) + along)
         height = grow(SEED, ax, ay).height / M

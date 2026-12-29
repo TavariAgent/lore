@@ -8,7 +8,7 @@ from dataclasses import replace
 from math import isqrt
 from typing import Final
 
-from . import gems, grass, mods, runes, things, wagons, wards
+from . import gems, grass, mods, ruins, runes, things, wagons, wards
 from .blade import LOOK, is_look
 from .body import EYE, TICKS
 from .combat import DAGGERS, EMBER_STAFF, GREATSWORD, SWORDS, MOSS_STAFF, TIDE_STAFF, Rite, use_up
@@ -362,13 +362,18 @@ def outline(who: Person, kind: int, x: int, y: int, z: int, turn: int) -> bool:
     if (x, y, z) != settled(x, y, z) or home(x, y)[:2] != (x, y) or not _reaches(who, x, y, z, FAR_PLAN):
         return False
     number = numbered(kind, x, y, z, turn)
-    if number in who.ground.works.all or not held_up(who, x, y, z) or who.ground.shared(x, y) and not who.admin:
+    if number in who.ground.works.all or not held_up(who, x, y, z) or not may_build(who, x, y):
         return False
     if sum(not each.stands for each in who.ground.works.near(x, y, 24 * STEPS_PER_M)) >= MOST_PLANS:
         return False  # plans are free, so there has to be an end to them
     who.do(Mark(number, Work(number, kind, x, y, z, turn, who.mark), None))
     who.ready = who.tick + TICKS // 8
     return True
+
+
+def may_build(who: Person, x: int, y: int) -> bool:
+    """Not on everyone's ground, nor where a ruin will stand."""
+    return who.admin or not who.ground.shared(x, y) and ruins.site(who.ground.seed, x, y) is None
 
 
 def held_up(who: Person, x: int, y: int, z: int) -> bool:

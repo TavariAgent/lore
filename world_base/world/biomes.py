@@ -89,13 +89,15 @@ def pack(land: Land) -> I64:
 
 
 def find_home(seed: int) -> tuple[int, int]:
-    """A gentle place to start: green lowland with a giant on its horizon, the nearest to the middle of face 0."""
+    """A gentle place to start: open grass with a giant on its horizon, the nearest to the middle of face 0."""
     middle = FACE_QUADS // 2
     great = [each for each in giants(seed, middle, middle, 8_000_000) if each.tall > 45_000]
-    for each in sorted(great, key=lambda each: (each.x - middle) ** 2 + (each.y - middle) ** 2):
-        spot = gentle(seed, each.x, each.y, each.wide)
-        if spot:
-            return spot
+    great.sort(key=lambda each: (each.x - middle) ** 2 + (each.y - middle) ** 2)
+    for grass in (True, False):  # or a forest, if none of them has open grass
+        for each in great:
+            spot = gentle(seed, each.x, each.y, each.wide, grass)
+            if spot:
+                return spot
     raise RuntimeError(f"seed {seed} has no giant with green lowland near it")
 
 

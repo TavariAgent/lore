@@ -33,7 +33,7 @@ import numpy as np
 
 from . import lakes
 from .lakes import Lake
-from .noise import ONE, clamp01, exp2, lattice, perlin, ramp, scatter, simplex, sine, times
+from .noise import ONE, clamp01, exp2, lattice, perlin, perlins, ramp, scatter, simplex, sine, times
 from .planet import FACES, beyond
 from .ring import FACE_QUADS, I64, QUAD_BITS, QUAD_M, STEPS_PER_M
 
@@ -90,7 +90,10 @@ RIBS: Final = ((14_000, 9000), (4600, 3600), (1500, 1300), (500, 430), (160, 130
 
 # Bulges and pits: how far apart in quads, and how tall in metres where it is arid and where it is wet.
 BUMPS: Final = ((26, 2, 15), (9, 0, 6))
-CUTS: Final = ((240, 170), (80, 52), (16, 11), (4, 2))
+CUTS: Final = ((240, 170), (80, 54), (34, 20), (16, 8), (4, 2))
+WINDS: Final = ((110, 64), (32, 13))  # how the lines of the ravines are bent: over how many quads, and by how many at most
+VARIES: Final = 150  # quads over which a ravine gets wider or narrower, deeper or shallower
+FOOT_OF_WALL: Final = 10 * M  # over so much its walls run out into the lowest floor there may be
 
 # Humidity bands, dry to wet. Biomes blend across them.
 ARID: Final = 28 * ONE // 100
@@ -377,21 +380,33 @@ def _ravines(seed: int, f: Fields, humidity: I64, mountain: I64, stride: int) ->
     ravine = np.zeros_like(hunger)
     at = np.flatnonzero(hunger > ONE // 64)
     if len(at):
-        x, y, gate, wide = f.x[at], f.y[at], hunger[at] - ONE // 64, zone[at]
+        fx, fy, gate, wide = f.x[at], f.y[at], hunger[at] - ONE // 64, zone[at]
+        x, y = fx, fy
         dug, shape = np.zeros_like(gate), np.zeros_like(gate)
+        for turn, (size, far) in enumerate(WINDS):
+            if stride == 1 or size >= 3 * stride:
+                east, north = perlins(seed, 14 + turn, x, y, size)
+                x, y = x + times(east, far << QUAD_BITS), y + times(north, far << QUAD_BITS)
+        broad, deep = perlins(seed, 16, fx, fy, VARIES)
         for octave, (size, depth) in enumerate(CUTS):
             if stride > 1 and size < 3 * stride:
                 break
             # Deepest along the lines where the grain changes sign. The zone widens them.
-            grain = np.abs(perlin(seed, 8 + octave, x, y, size))
-            cut = clamp01(6 * ONE // 5 + 2 * wide // 5 - 6 * grain)
-            cut = times(cut, cut)
-            dug += times(times(cut, gate), depth * M)
+            # Only the great lines are bent: what is small would be squeezed in a bend, and break the ground.
+            grain = np.abs(perlin(seed, 8 + octave, x, y, size) if octave < 2 else perlin(seed, 8 + octave, fx, fy, size))
+            grain = np.where(grain < EDGE, (grain * grain // EDGE + EDGE) // 2, grain)  # and none ends in a knife's edge
+            cut = clamp01(6 * ONE // 5 + 2 * wide // 5 - 6 * grain + (broad if octave == 0 else 0))
+            cut = times(times(cut, cut), 5 * ONE - 2 * cut) // 3  # steepest just over the foot of the wall
             if octave == 0:
                 shape = times(cut, gate)
-            gate = times(gate, ONE // 4 + 3 * cut // 4)
+                dug = times(times(shape, ONE + deep), depth * M)
+            else:
+                dug += times(times(cut, gate), depth * M)
+            gate = times(gate, 2 * ONE // 5 + 3 * cut // 5)
         # A ravine may cut down to just above the sea, never through it.
-        dug = np.minimum(dug, np.maximum(f.height[at] - 9 * M, 0))
+        most = np.maximum(f.height[at] - 9 * M, 0)
+        near = np.maximum(FOOT_OF_WALL - np.abs(dug - most), 0)
+        dug = np.maximum(np.minimum(dug, most) - near * near // (4 * FOOT_OF_WALL), 0)
         f.height[at] -= dug
         ravine[at] = ramp(shape, ONE // 24, ONE // 5)
     return ravine

@@ -2,6 +2,17 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next.
 
+## 0.4.0, not out yet
+
+The land is another one, so every world begins anew, and it does not play together with anything before it.
+
+- **Rougher ravines.** They wind, get wide and narrow, deep and shallow, with side cuts and broken walls.
+- **More water in them.** Pools lie behind sills of rock along most ravines, more than twice as many as there were.
+- **Under the sea there is something to find.** Coral stands in reefs, and copper, tin and iron lie on the bed from a few metres down. The deeper you dive the more there is, down to about 60 m, and mithril lies where hardly anybody gets. You have 40 seconds of breath.
+- **More in the walls of caves:** half as much again of everything that lies there. The open rock of deserts has half the ore it had, since there was no reason to go anywhere else.
+- **Kestrel Heath lies somewhere else,** some 7,000 km away: on open grass again, with a giant to be seen and a pond near it. The other five starts are where they were.
+- **Some ground is kept free.** Ruins will stand there one day, so nothing can be built on it. It is less than one part in two hundred of the land, and the game says so if you try.
+
 ## 0.3.4, less to draw
 
 It plays together with 0.3.3.

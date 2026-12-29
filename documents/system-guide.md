@@ -490,7 +490,7 @@ They do not come to you. They wait, two to five together, wherever it is dark an
 all, then jungle, swamp, forest and the bottoms of ravines. Never on open grass. They are always
 hungry, and jump on whatever comes near, rabbits too.
 
-From home, the nearest ravine is about 1 km away and the nearest cave 1.3 km. `--at cave` starts
+From home, the nearest ravine is about 3.6 km away and the nearest cave 4.9 km. `--at cave` starts
 you at one.
 
 - **They take turns.** Watch the ring, not the pack.
@@ -607,6 +607,8 @@ water.
 **Hold E** on herbs, flax, bushes, mushrooms, branches and loose stones: those only take hands. **A tree wants an axe,** a kapok one of stone or better. **Ore and boulders want a pick.** Coal, copper, tin, iron and
 mithril lie open on mountains and in ravines, iron from 300 m up and mithril only on the great ones. Any pick will do for coal, copper and tin, stone
 or better for iron, bronze or better for mithril. What you take is back after an hour and a half. Creatures leave hide, bone and jelly.
+
+**Under the sea** coral and ore stand on the bed, from 2 m down and more of it the deeper you go. Coral comes off by hand, and gives bone and sometimes stone. Look for a place 10 to 15 m deep: that leaves breath to work with.
 
 **K** shows what can be made. A recipe turns up once you have held the first thing in it. By hand you make planks, sticks, cord, arrows and wooden gear, axe, pick and shovel among it. A branch or two gives the wood for the first axe.
 For the rest, build:

@@ -3,10 +3,13 @@
 import numpy as np
 import pytest
 
+from world_base.tests.test_confirm import HEATH, Table
+from world_base.world import plants, terrain
 from world_base.world.biomes import find_home, nearest
-from world_base.world.body import TICKS, UNIT, Body, Intent, advance
+from world_base.world.body import AFLOAT, TICKS, UNIT, Body, Intent, advance
 from world_base.world.cells import Removal
 from world_base.world.ground import Ground
+from world_base.world.noise import ONE
 from world_base.world.plants import CELL_BITS, KINDS, PLOT_BITS, plot
 from world_base.world.ring import STEPS_PER_M as M
 from world_base.world.shapes import SHAPES, Dice, shapes
@@ -16,8 +19,8 @@ LAND = Ground(SEED)
 HOME = find_home(SEED)
 
 
-def around(name):
-    x, y = nearest(SEED, *HOME, name)
+def around(name, start=HOME):
+    x, y = nearest(SEED, *start, name)
     return [plant for i in (-1, 0, 1) for j in (-1, 0, 1) for plant in LAND.grown((x >> PLOT_BITS) + i, (y >> PLOT_BITS) + j).values()]
 
 
@@ -40,7 +43,8 @@ def test_every_kind_has_its_shapes(kind):
 
 
 def test_biomes_have_what_belongs_to_them():
-    trees = {name: [KINDS[p.kind].name for p in around(name) if p.is_tree] for name in ("Forest", "Jungle", "Savanna", "Desert", "Grassland")}
+    trees = {name: [KINDS[p.kind].name for p in around(name) if p.is_tree] for name in ("Forest", "Jungle", "Savanna", "Desert")}
+    trees["Grassland"] = [p for p in around("Grassland", HEATH) if p.is_tree]  # the nearest to home lies beside a forest
     assert set(trees["Forest"]) <= {"oak", "pine", "mangrove"} and "kapok" in trees["Jungle"]
     assert set(trees["Desert"]) <= {"cactus", "acacia"}
     assert len(trees["Jungle"]) > len(trees["Grassland"]) * 5
@@ -118,3 +122,81 @@ def test_trees_stand_on_the_land_that_is_drawn():
     assert _land_under(rows[:1], here).tolist() == [2] and _land_under(rows[:1], set()).tolist() == [3]
     woods._middle = key[0] + 50, key[1]
     assert woods._grow(key)[1] is None  # left behind: not worked out at all
+
+
+def _sea(least, most, count=8, warm=True):
+    """Plots with nothing but sea of such a depth, in metres."""
+    dice = np.random.default_rng(3)
+    x, y = (int(at) >> 12 for at in HOME)
+    x, y = x + dice.integers(-1_000_000, 1_000_000, 60_000), y + dice.integers(-1_000_000, 1_000_000, 60_000)
+    land = terrain.grow(SEED, x, y, wet=False)
+    found = []
+    for n in np.flatnonzero((land.height < -least * M) & (land.height > -most * M)).tolist():
+        key = int(x[n]) >> 5, int(y[n]) >> 5
+        ax, ay = np.meshgrid((key[0] << 5) + np.arange(0, 33, 8), (key[1] << 5) + np.arange(0, 33, 8))
+        all_of = terrain.grow(SEED, ax, ay, wet=False).height
+        if all_of.max() < -least * M and all_of.min() > -most * M:
+            found.append(key)
+        if len(found) == count:
+            break
+    assert len(found) == count
+    return [KINDS[plant.kind].name for key in found for plant in plot(SEED, *key).values()]
+
+
+def test_the_sea_has_coral_and_ore_and_more_of_it_farther_down():
+    shallow, deep, abyss = _sea(3, 20), _sea(40, 60), _sea(130, 450)
+    assert set(shallow + deep + abyss) <= {"coral", "copper", "tin", "iron", "mithril"}
+    ore = [sum(name != "coral" for name in names) for names in (shallow, deep, abyss)]
+    assert ore[1] > 1.5 * ore[0] > 0 and ore[2] >= ore[1]
+    assert deep.count("coral") > shallow.count("coral") > 0 and "coral" not in abyss  # it is dark there
+    assert not _sea(700, 3000)
+
+
+def test_nothing_new_stands_on_the_beach_or_in_a_lake():
+    assert plants._below(1, 0, 2 * M - 1, 0, ONE) is None and plants._below(1, 0, 3 * M, 0, ONE) == "coral"
+    assert plants._below(2, 0, 3 * M, 7 * M, 0) is None  # nor on a cliff
+
+
+def test_the_open_desert_has_half_the_ore():
+    dry, wet = ([plants._what(2, luck, 100 * M, 0, humidity, ONE, 255) for luck in range(256)] for humidity in (terrain.ARID - 1, terrain.MILD + 1))
+    ore = [sum(name in ("coal", "copper", "tin", "iron") for name in each) for each in (dry, wet)]
+    assert ore == [19, 38]  # of 256, where it was 38 in both
+
+
+def test_somebody_who_dives_can_gather_and_come_up_again():
+    """Down to the bed of the sea, a coral and a copper, and up, on one breath."""
+    from world_base.tests.test_things import give, put, quiet
+    from world_base.world import needs, things
+    from world_base.world.crafts import gather
+    from world_base.world.life import POINT
+    table = Table()
+    who, _ = table.sit()
+    quiet(table, who)
+    give(table, who, (things.gear(things.PICK, 1), 1))
+    x, y = (int(at) >> 12 for at in HOME)
+    dice = np.random.default_rng(3)
+    x, y = x + dice.integers(-1_000_000, 1_000_000, 60_000), y + dice.integers(-1_000_000, 1_000_000, 60_000)
+    height = terrain.grow(SEED, x, y, wet=False).height
+    near = {}
+    for n in np.flatnonzero((height < -10 * M) & (height > -16 * M)).tolist():
+        near = {KINDS[plant.kind].name: plant for plant in plot(SEED, int(x[n]) >> 5, int(y[n]) >> 5).values() if -18 * M < plant.z < -8 * M}
+        if {"coral", "copper"} <= near.keys():
+            break
+    for name, gives in (("coral", things.BONE), ("copper", things.COPPER_ORE)):
+        plant = near[name]
+        quiet(table, who)
+        put(table, who, plant.x, plant.y, AFLOAT)
+        table.pass_time(who, ticks=20 * TICKS)  # to breathe
+        assert who.life.breath == needs.FULL_OF
+        blows = 0
+        for _ in range(40 * TICKS):
+            table.pass_time(who, ticks=1, wish=(0, 0, -UNIT, False, False, False, False))
+            blows += gather(who, *plant.name)
+            if plant.name in who.ground.taken:
+                break
+        assert blows and plant.name in who.ground.taken and things.count(who.life.bag, gives)
+        assert who.life.breath > 25 * POINT  # with ten seconds left, and it takes six to the top
+        for _ in range(10 * TICKS):
+            table.pass_time(who, ticks=1, wish=(0, 0, UNIT, True, False, False, False))
+        assert who.body.z > AFLOAT - M // 2 and who.life.vigour == who.life.most_vigour
+    assert not who.link.refused

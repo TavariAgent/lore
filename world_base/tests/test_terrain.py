@@ -79,3 +79,26 @@ def test_home_is_gentle():
         x, y = biomes.find_home(seed)
         assert Ground(seed).height(x, y) > 8 * M
         assert Ground(seed).biome(x, y) in ("Grassland", "Forest")
+
+
+def test_two_noises_for_the_price_of_one():
+    rng = np.random.default_rng(3)
+    x, y = rng.integers(0, FACE_STEPS, (2, 50_000))
+    one, two = noise.perlins(SEED, 1, x, y, 90)
+    assert (one == noise.perlin(SEED, 1, x, y, 90)).all()  # and the first is the one we had
+    assert 0.5 * ONE < np.abs(two).max() < 1.1 * ONE and abs(np.corrcoef(one, two)[0, 1]) < 0.05
+
+
+def test_ravines_stay_above_the_sea_and_are_not_all_alike(planet):
+    deep = planet.ravine > ONE // 2
+    assert planet.height[deep].min() > 4 * M and np.quantile(planet.height[deep], 0.001) >= 9 * M  # lower only where a face ends
+    assert 0.08 < deep[planet.height > 0].mean() < 0.18
+    # How wide a ravine is, along straight lines over ravine country.
+    at = np.flatnonzero(planet.ravine > ONE * 9 // 10)[:150]
+    dice = np.random.default_rng(0)
+    x, y = dice.integers(0, FACE_QUADS, (2, 400_000))
+    x += dice.integers(0, 6, 400_000) * 2 * FACE_QUADS  # the same places as `planet` has
+    along = np.arange(-300, 301)
+    inside = terrain.grow(SEED, x[at][:, None] + along, np.repeat(y[at][:, None], len(along), 1), wet=False).ravine > ONE // 2
+    wide = [len(run) for row in inside for run in "".join("x" if each else " " for each in row).split()]
+    assert np.quantile(wide, 0.9) > 4 * np.quantile(wide, 0.2) > 0

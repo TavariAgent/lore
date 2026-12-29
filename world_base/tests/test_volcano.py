@@ -5,7 +5,7 @@ import random
 
 import pytest
 
-from world_base.tests.test_confirm import LAND, Table
+from world_base.tests.test_confirm import HEATH, LAND, Table
 from world_base.tests.test_poles import KM, round_about
 from world_base.tests.test_things import give, put, quiet, settle, way
 from world_base.world import charges, creatures, fiends, needs, rides, terrain, things
@@ -228,7 +228,7 @@ def go_off(table, who, thing, seconds=5):
 
 @pytest.mark.parametrize("name,needs_", [("wall", 1), ("iron wall", 6), ("steel wall", 16)])
 def test_charges_break_walls_iron_later_than_wood(name, needs_):
-    table, who = table_with()
+    table, who = table_with(at=HEATH)  # level ground: how a wall stands on a slope matters too
     settle(table, who)
     number = stand(table, name, who.body.x, who.body.y + 26 * M, LAND.height(who.body.x, who.body.y + 26 * M))
     server, thrown = table.server, 0
