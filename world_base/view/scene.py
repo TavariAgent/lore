@@ -1,6 +1,7 @@
 """Draws the live land. Owns the GPU buffers; belongs to the thread with the context."""
 
 import math
+import time as clock
 from typing import Final
 
 import numpy as np
@@ -12,9 +13,10 @@ from ..world.ground import FROZEN_FROM
 from ..world.planet import RADIUS_M, apart, face_of, home, seen_from, sun_at
 from ..world.ring import FACE_QUADS, QUAD_BITS, QUAD_M, STEPS_PER_M
 from ..world.segments import COUNT, QUADS, STRIDES
-from ..world.stream import Change, Key, camera_offsets
+from ..world.stream import Change, Key, camera_offsets, complete
 from ..world.terrain import FOOT, FROZEN, ORDINARY_M, RIM, volcano
 from . import gl
+from .bedrock import Bedrock
 from .fire import Light, shine
 from .kit import Kit
 from .shaders import CUT_VERTEX, DAYLIGHT, GROUND_FRAGMENT, GROUND_VERTEX, SEA_FRAGMENT, SKY_FRAGMENT, SKY_VERTEX
@@ -29,6 +31,10 @@ FOV: Final = math.radians(70)
 NEAR_M: Final = 200.0  # land this near is always drawn, whichever way one looks
 TURNS: Final = 0.1  # what is in sight is worked out for a view this much wider to all sides, so that it holds until one has turned as far
 MOVES_M: Final = 4.0  # or has gone as far
+GLIDE_S: Final = 0.5  # so long does land take from its base to how it is
+STANDS_M: Final = 64.0  # but not this near: there it is what one stands on, and that is as it is
+HEM_M: Final = 500.0  # a base is off by up to half of this, so where it meets finished land the skirts hang so much deeper
+DEEPEST_M: Final = 12_000.0  # no sea of a base has its bed below this
 
 
 def view_rows(yaw: float, pitch: float) -> np.ndarray[tuple[int, int], np.dtype[np.float32]]:
@@ -129,6 +135,10 @@ class Scene:
         self._open: dict[Key, set[tuple[int, int]]] = {}  # broken quads, by segment
         self._sharp: dict[Key, npt.NDArray[np.int32]] = {}  # corners of live level 0 segments
         self._free: list[int] = []
+        self._bedrock: Bedrock | None = None  # see `lay_with`
+        self._sheet_of: gl.Framebuffer | None = None  # the corners, to be drawn on
+        self._based: set[int] = set()  # slots with a base that is still to be finished
+        self._gliding: dict[int, tuple[int, float, tuple[int, int]]] = {}  # slot -> the one it comes from, since when, and what its span will be
         self._sight = Sight()
         self._kept: npt.NDArray[np.int64] = np.zeros(0, dtype=np.int64)  # the slots that were in sight then, wet ones first
         self._corners = ctx.texture(_sheet(slots), 4, dtype="i4")
@@ -162,40 +172,86 @@ class Scene:
             bigger.write(self._corners.read(), (0, 0, *self._corners.size))
             self._corners.release()
             self._corners = bigger
+            if self._sheet_of is not None:
+                self._sheet_of.release()
+                self._sheet_of = self._ctx.framebuffer((bigger,))
             for stale in (self._vao, self._sea_vao, self._places, self._segments):
                 stale.release()
         self._address = np.concatenate([self._address, np.zeros((slots - old, 3), dtype=np.int64)])
         self._wet = np.concatenate([self._wet, np.zeros(slots - old, dtype=np.bool_)])
         self._span = np.concatenate([self._span, np.zeros((slots - old, 2), dtype=np.int64)])
         self._free.extend(range(slots - 1, old - 1, -1))
-        self._places = self._ctx.buffer(reserve=slots * 12, dynamic=True)
+        self._places = self._ctx.buffer(reserve=slots * 24, dynamic=True)
         self._segments = self._ctx.buffer(reserve=slots * 16, dynamic=True)
-        per_segment = [(self._places, "3f/i", "in_place"), (self._segments, "4i/i", "in_segment")]
+        per_segment = [(self._places, "3f 3f/i", "in_place", "in_glide"), (self._segments, "4i/i", "in_segment")]
         self._vao = self._ctx.vertex_array(self._ground, per_segment, index_buffer=self._mesh)
         self._sea_vao = self._ctx.vertex_array(self._sea, per_segment, index_buffer=self._mesh)
+
+    def lay_with(self, bedrock: Bedrock | None) -> None:
+        """From now on `Change.laid` may be asked of us."""
+        self._bedrock = bedrock
+        if self._sheet_of is not None:
+            self._sheet_of.release()
+        self._sheet_of = self._ctx.framebuffer((self._corners,)) if bedrock else None
+
+    def _take(self, key: Key) -> int:
+        """A free slot for a segment."""
+        if not self._free:
+            self._reserve(2 * len(self._address))
+        slot = self._free.pop()
+        self._slot[key] = slot
+        self._address[slot] = key
+        return slot
+
+    def _drop(self, slot: int) -> None:
+        self._based.discard(slot)
+        if slot in self._gliding:
+            self._free.append(self._gliding.pop(slot)[0])
+        self._free.append(slot)
+
+    def _lay(self, laid: list[Key]) -> None:
+        """Have the card work out what stands there for now."""
+        assert self._bedrock is not None
+        where = [(self._take(key), key) for key in laid]
+        assert self._sheet_of is not None  # and only now: there may have been too little room for them
+        self._bedrock.lay(self._sheet_of, where)
+        for slot, key in where:  # nobody here knows how it came out, so it may be anything
+            self._wet[slot] = True
+            hem = STRIDES[key[0]] * QUAD_M
+            self._span[slot] = int(-DEEPEST_M - hem) * STEPS_PER_M, max(int(ORDINARY_M), 2 * self._bedrock.tallest(key)) * STEPS_PER_M
+            if not complete(key):
+                self._based.add(slot)
 
     def apply(self, change: Change) -> None:
         """Take what the streamer said changed."""
         self._sight.forget()
+        for key in change.retired:  # first of all, so that there is room for the rest. Nobody sees anything before all of it is done
+            self._drop(self._slot.pop(key))
+            self._sharp.pop(key, None)
+        if change.laid:
+            self._lay(change.laid)
+        now = clock.perf_counter()
         for prop in change.props:
-            if not self._free:
-                self._reserve(2 * len(self._address))
-            slot = self._free.pop()
-            self._slot[prop.key] = slot
-            self._address[slot] = prop.key
+            was = self._slot.get(prop.key)
+            slot = self._take(prop.key)
             self._wet[slot] = wet = (prop.heights < prop.water).any()
             low, high = int(prop.heights.min()), int(prop.heights.max())
             if wet:
                 low, high = min(low, int(prop.water.min())), max(high, int(prop.water.max()))
-            self._span[slot] = low - STRIDES[prop.key[0]] * QUAD_M * STEPS_PER_M, high  # its skirt hangs a quad deep
+            span = low - STRIDES[prop.key[0]] * QUAD_M * STEPS_PER_M, high  # its skirt hangs a quad deep
+            self._span[slot] = span
+            if was is not None:
+                if prop.glides and prop.key not in self._open:
+                    self._gliding[slot] = was, now, span
+                    self._span[slot] = self._span[was]
+                    self._based.discard(was)
+                else:
+                    self._drop(was)
             ice = ((prop.water >= FROZEN_FROM[prop.climate & 255]) | (prop.climate >> COLD_BITS >= FROZEN)).astype(np.int32) << 25
             corners = np.stack([prop.heights, prop.climate | ice, prop.water], axis=-1)
             if prop.key[0] == 0:
                 self._sharp[prop.key] = corners
             self._upload(prop.key, slot, corners)
-        for key in change.retired:
-            self._free.append(self._slot.pop(key))
-            self._sharp.pop(key, None)
 
     def _upload(self, key: Key, slot: int, corners: npt.NDArray[np.int32]) -> None:
         if key in self._open:
@@ -239,6 +295,23 @@ class Scene:
         for key in touched & self._sharp.keys():
             self._upload(key, self._slot[key], self._sharp[key])
 
+    def _glides(self, slots: npt.NDArray[np.int64], places: npt.NDArray[np.float32], now: float) -> npt.NDArray[np.float32]:
+        """`in_glide` of the shader, for each of these."""
+        out = np.tile(np.array([-1.0, 1.0, 0.0], dtype=np.float32), (len(slots), 1))
+        if not self._gliding and not self._based:
+            return out
+        wide = places[:, 2] * QUADS
+        near = np.hypot(*(np.maximum(np.maximum(places[:, i], -places[:, i] - wide), 0.0) for i in (0, 1)))
+        far = np.hypot(*(np.maximum(np.abs(places[:, i]), np.abs(places[:, i] + wide)) for i in (0, 1)))
+        rough = np.isin(slots, np.fromiter((*self._based, *self._gliding), dtype=np.int64))
+        for n in np.flatnonzero(rough).tolist():
+            if (glide := self._gliding.get(int(slots[n]))) is not None and near[n] > STANDS_M:
+                part = min((now - glide[1]) / GLIDE_S, 1.0)
+                out[n, :2] = glide[0], part * part * (3.0 - 2.0 * part)
+        if rough.any():  # whatever touches one of them reaches at least as far out as the nearest of them begins
+            out[far >= near[rough].min(), 2] = HEM_M
+        return out
+
     def _shows(self, slots: npt.NDArray[np.int64], places: npt.NDArray[np.float32], z: int, yaw: float, pitch: float, size: tuple[int, int]) -> npt.NDArray[np.bool_]:
         """Which segments may be in the picture. Those near by and those of a giant always are.
 
@@ -246,6 +319,8 @@ class Scene:
         """
         corner, wide = places[:, :2].astype(np.float64), places[:, 2].astype(np.float64) * QUADS
         low, high = (self._span[slots] / STEPS_PER_M).T
+        if self._based or self._gliding:
+            low = low - HEM_M
         height = (low + high) / 2
         middle = bent(np.column_stack([corner + wide[:, None] / 2, height - z / STEPS_PER_M]), height)
         reach = (wide * math.sqrt(0.5) * (1.0 + np.maximum(high, 0.0) / RADIUS_M) + (high - low) / 2) * 1.001 + 1.0
@@ -272,6 +347,12 @@ class Scene:
         if not self._slot:
             return
 
+        now = clock.perf_counter()
+        for slot, (was, _, span) in [each for each in self._gliding.items() if now - each[1][1] >= GLIDE_S]:
+            del self._gliding[slot]
+            self._free.append(was)
+            self._span[slot] = span
+            self._sight.forget()
         if self._sight.stale((x, y, z), yaw, pitch, target.size, face_of(x), self.spares):
             slots = np.fromiter(self._slot.values(), dtype=np.int64, count=len(self._slot))
             slots = slots[np.argsort(~self._wet[slots], kind="stable")]
@@ -285,7 +366,7 @@ class Scene:
         places, turn = camera_offsets(address, x, y)
         first = address[:, 1:] * (QUADS * np.array(STRIDES, dtype=np.int64)[address[:, 0], None])
         first[:, 0] %= 2 * FACE_QUADS  # along its own face
-        self._places.write(places.tobytes())
+        self._places.write(np.column_stack([places, self._glides(slots, places, now)]).astype(np.float32).tobytes())
         self._segments.write(np.column_stack([slots, address[:, 0] | turn << 8, first]).astype(np.int32).tobytes())
         self._corners.use(9)
         self._colours.use(0)

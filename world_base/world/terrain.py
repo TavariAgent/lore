@@ -555,6 +555,14 @@ def base(seed: int, face: int, x: I64, y: I64, stride: int) -> Base:
     return Base(replace(f, height=before), humidity, ranges, mountain, f.height)
 
 
+def ordinary(face: int, x: int, y: int, wide: int) -> bool:
+    """Is a square of a face, in quads from its corner, its own land and nothing else: no pole, no edge that is shared, no level sea at a corner?"""
+    if face in (NORTH, SOUTH):
+        return False
+    aside, below = (min(at, FACE_QUADS - at - wide) for at in (x, y))
+    return min(aside, below) >= SEAM and not (aside < BASIN[1] and below < BASIN[1])
+
+
 def _face(seed: int, face: int, x: I64, y: I64, stride: int, wet: bool) -> Land:
     """One face's own land, in quads from its corner. It goes on past the edges."""
     seed ^= face * _FACE_SALT

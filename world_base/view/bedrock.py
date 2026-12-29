@@ -348,6 +348,15 @@ def _fragment(more: bool) -> str:
     return BEDROCK_FRAGMENT.replace("MORE", "layout(location =") if more else re.sub(r"MORE \d\) out ", "", BEDROCK_FRAGMENT)
 
 
+_SPOTS: Final = ((0, 7944392, 9279159), (1, 7918151, 9303137), (2, 7937309, 9302973), (3, 8022141, 9307904), (4, 8028625, 9293666), (5, 8049821, 9268970),
+                 (6, 8100971, 9333610), (4, 8077871, 9199671), (5, 7962066, 9202469))  # size, and where, in quads
+
+
+def ahead() -> tuple[str, str]:
+    """The very texts that a browser will be asked to compile, so that the page may do it beforehand, on the side. With as much as a space changed it would be done twice."""
+    return gl.texts(BEDROCK_VERTEX, _fragment(False))[:2]
+
+
 def own(key: Key) -> tuple[int, int, int, int]:
     """Where a segment's first stored corner is, in quads from the corner of its face, its stride, and the face."""
     level, sx, sy = key
@@ -382,6 +391,7 @@ class Bedrock:
         self._program["seeds"] = tuple((each & 0xFFFFFFFF, each >> 32) for each in faces)
         self._tops = ctx.texture((SQUARES, SQUARES * FACES), 4, bytes(16 * SQUARES * SQUARES * FACES), dtype="i4")
         self._known: set[tuple[int, int, int]] = set()  # squares whose giant, if there is one, stands in `_tops`
+        self._tall: dict[tuple[int, int, int], int] = {}  # of those that have one
         self._room = 0
         self._places: gl.Buffer
         self._vao: gl.VertexArray
@@ -395,8 +405,15 @@ class Bedrock:
                     if (face, i, j) not in self._known:
                         self._known.add((face, i, j))
                         if each := T.giant_of(self._seed, face, i, j):
+                            self._tall[face, i, j] = each.tall
                             row = np.array([each.x, each.y, each.wide, each.tall], dtype=np.int32)
                             self._tops.write(row.tobytes(), (i + 1, j + 1 + face * SQUARES, 1, 1))
+
+    def tallest(self, key: Key) -> int:
+        """How high the highest giant is that a segment may show, in metres, or 0. Only of one that has been laid."""
+        x, y, stride, face = own(key)
+        wide = (STORED - 1) * stride
+        return max((self._tall.get((face, i, j), 0) for i in range(x // T.GIANTS, (x + wide) // T.GIANTS + 1) for j in range(y // T.GIANTS, (y + wide) // T.GIANTS + 1)), default=0)
 
     def lay(self, target: gl.Framebuffer, where: Sequence[tuple[int, Key]]) -> None:
         """Each segment into its slot. The first sheet of `target` is as scene.py's corners are."""
@@ -436,6 +453,10 @@ class Bedrock:
         for page in pages:
             page.release()
         return all(np.array_equal(sheet[slot], right) for slot, key in enumerate(keys) for sheet, right in zip(got, expected(self._seed, key), strict=False))
+
+    def trusted(self) -> bool:
+        """`agrees`, about a few segments of every size. In our own world they have all there is between them: seas, plains, mountains and a giant."""
+        return self.agrees([(level, x // (QUADS * STRIDES[level]), y // (QUADS * STRIDES[level])) for level, x, y in _SPOTS])
 
     def release(self) -> None:
         if self._room:

@@ -149,6 +149,24 @@ function warn(card) {
     : name ? `This browser draws on: ${name}. If your computer has a better card, the browser is not using it.` : "";
 }
 
+// ---- a large shader, compiled on the side. The game asks for the very same one later, and has it at once
+lore.aside = false;
+function aside(gl, vertex, fragment) {
+  const how = gl.getExtension("KHR_parallel_shader_compile");
+  if (!how) { lore.aside = true; return; }  // then the game compiles it itself, and stands still for as long as it takes
+  const program = gl.createProgram();
+  for (const [kind, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+    const shader = gl.createShader(kind);
+    gl.shaderSource(shader, text); gl.compileShader(shader); gl.attachShader(program, shader);
+  }
+  gl.linkProgram(program);
+  const look = () => {
+    if (!gl.isContextLost() && !gl.getProgramParameter(program, how.COMPLETION_STATUS_KHR)) { setTimeout(look, 50); return; }
+    lore.aside = true; lore.kept = program;  // or some browsers would forget what came of it
+  };
+  look();
+}
+
 // ---- Python
 async function wake() {
   const status = await (await fetch("status.json")).json().catch(() => null);
@@ -192,6 +210,7 @@ import js, moderngl, pyodide_js
 `);
   const symbols = globalThis.eval(py.runPython("moderngl._extern_gl"))(py._module, gl);
   py._module.mergeLibSymbols(symbols);
+  aside(gl, ...py.pyimport("world_base.view.bedrock").ahead().toJs());
   return py.pyimport("world_base.browser.play");
 }
 

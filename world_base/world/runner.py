@@ -99,5 +99,10 @@ class SisterRunner[T]:
         return [future.result() for future in done if not future.cancelled()]
 
 
+def aside() -> bool:
+    """Is the page done with the shader it compiles on the side (site/boot.js)? Elsewhere nobody has to wait for one."""
+    return True
+
+
 if not TYPE_CHECKING and BROWSER:
-    from ..browser.elsewhere import Elsewhere as SisterRunner  # noqa: F811
+    from ..browser.elsewhere import Elsewhere as SisterRunner, aside  # noqa: F811

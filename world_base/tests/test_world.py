@@ -169,7 +169,7 @@ class Slow(InlineRunner):
         super().__init__()
         self.room, self.under_way, self.begun = room, [], 0
 
-    def submit(self, job):
+    def submit(self, job, wanted=None):
         self.under_way.append(job)
         self.begun += 1
 
@@ -216,6 +216,127 @@ def test_land_never_opens_up_on_the_move():
         near += len(mine)
         assert _covered(s.live, mine)
     assert near
+
+
+def laying(room=1 << 30, runner=None):
+    s = stream.Streamer(SEED, runner or Slow(room), None)
+    s.lay()
+    return s
+
+
+HERE = 30_000_000 * ring.STEPS_PER_M
+
+
+def test_a_base_lies_everywhere_at_once_and_the_nearest_is_finished_first():
+    s = laying(3)
+    s.update(HERE, HERE, 200)
+    change = s.pump()
+    assert set(change.laid) == set(s._rank) == s.live and not change.retired
+    done = [key for key in s._rank if stream.complete(key)]
+    assert done and all(key[0] >= stream.WHOLE_AT for key in done) and len(change.props) == 3 * stream.BATCH
+    turns, finished = [s._rank[key] for key in s._rank if not stream.complete(key)], sorted(s._rank[prop.key] for prop in change.props)
+    while not s.settled:
+        change = s.pump()
+        assert not change.laid and not change.retired and all(prop.glides for prop in change.props)
+        finished += sorted(s._rank[prop.key] for prop in change.props)
+    assert finished == turns  # and those that are complete were never worked out
+
+
+def test_a_complete_base_is_the_land_itself():
+    from world_base.view.bedrock import expected
+    rng, wrong = np.random.default_rng(4), 0
+    for level in (5, 6):
+        many = segments.COUNT[level]
+        keys = [(level, int(x), int(y)) for x, y in zip(rng.integers(0, 8 * many, 150), rng.integers(0, many, 150), strict=True)]
+        patch = surface.generate(SEED, np.array(keys))
+        for n, key in enumerate(keys):
+            sheet = expected(SEED, key)[0]
+            same = (sheet[..., 0] == patch.heights[n]).all() and (sheet[..., 1] == patch.climate[n]).all() and not patch.water[n].any()
+            assert same or not stream.complete(key), key
+            wrong += not same
+    assert wrong  # poles and shared edges are not in it, so it does matter
+
+
+def test_finished_land_is_never_given_up_for_a_base():
+    s, x = laying(6), HERE
+    s.update(x, HERE, 200)
+    while not s.settled:
+        s.pump()
+    for step in range(60):
+        x += 40 * ring.STEPS_PER_M
+        s.update(x, HERE, 200 + 10 * step)
+        stood = set(s.whole)
+        change = s.pump(limit=24)
+        for key in change.laid:
+            if not stream.complete(key):
+                assert not any(up in stood for up in stream._over(key))
+        assert _covered(s.live, s._rank)
+    while not s.settled:
+        s.pump()
+
+
+def test_at_full_speed_only_what_is_right_below_is_finished():
+    s, x, r = laying(8), HERE, None
+    s.update(x, HERE, 300)
+    while not s.settled:
+        s.pump()
+    r = s._runner
+    begun = r.begun
+    for _ in range(40):
+        x += 400 * ring.STEPS_PER_M
+        s.update(x, HERE, 1000, 400, speed_m=24_000)
+        assert s.pace == stream.NONE
+        s.pump()
+        assert s.live == set(s._rank)  # everything is there, and nothing that is behind us
+    assert r.begun - begun <= 40 + 8
+    foot = next(iter(s._rank))
+    s.pump(), s.pump()
+    assert foot in s.whole
+    s.update(x, HERE, 1000, 400)  # they stop, and it goes on right there
+    assert s.pace == stream.ALL and s._pending
+    s.pump()
+    assert _covered(s.live, s._rank)
+    while not s.settled:
+        s.pump()
+
+
+def test_speed_is_taken_back_only_when_one_is_clearly_slower():
+    ALL, LESS, NONE = stream.ALL, stream.LESS, stream.NONE
+    assert [stream.pace(v, 100) for v in (0, 199, 200, 899, 900)] == [ALL, ALL, LESS, LESS, NONE]
+    assert stream.pace(160, 100, LESS) == LESS and stream.pace(149, 100, LESS) == ALL
+    assert stream.pace(700, 100, NONE) == NONE and stream.pace(600, 100, NONE) == LESS
+    assert stream.pace(20_000, 20_000) == LESS  # high up it is slow, however many metres that are
+
+
+def test_jobs_nobody_wants_any_more_make_room():
+    class Late(InlineRunner):
+        def __init__(self):
+            super().__init__()
+            self.room, self.waiting = 4, []
+
+        def submit(self, job, wanted=None):
+            self.waiting.append((job, wanted))
+
+        def drain(self):
+            waiting, self.waiting = self.waiting, []
+            return [job() for job, wanted in waiting if wanted()]
+    s = laying(runner=Late())
+    s.update(HERE, HERE, 200)
+    assert s._batches == 4
+    s.update(HERE + 9_000_000 * ring.STEPS_PER_M, HERE, 200)
+    s.pump()  # the four of before turn out not to be wanted
+    for _ in range(2000):
+        s.pump()
+        if s.settled:
+            break
+    assert s.settled and not s._pending and s._batches == 0
+
+
+def test_one_by_one_is_the_same_as_all_at_once():
+    address = segments.plan(HERE, HERE, 9000.0).address[::9][:24]
+    made, whole = stream._made(SEED, address, None)[0], surface.generate(SEED, address)
+    for part in dataclasses.fields(surface.Patch):
+        assert np.array_equal(getattr(made, part.name), getattr(whole, part.name)) and getattr(made, part.name).dtype == getattr(whole, part.name).dtype
 
 
 def test_bobbing_at_any_height_changes_nothing():

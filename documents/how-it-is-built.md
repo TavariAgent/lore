@@ -182,9 +182,24 @@ once the player has gone a whole segment, or has left their **band** of heights 
 whoever is fast gets coarser land underfoot, by where they will be in half a second (`LEAD_S`).
 
 **The broad land on the graphics card** (`view/bedrock.py`): surface, humidity, mountains, giants and seas once more, as a shader, for hundreds of segments at one stroke. It gives the
-same whole numbers as `terrain.base` to the bit, in browsers too, and `Bedrock.agrees` asks a card whether it does. Nothing in the game uses it yet. What NumPy says is what counts:
+same whole numbers as `terrain.base` to the bit, in browsers too, and `Bedrock.agrees` asks a card whether it does. The game asks once at the start (`trusted`). What NumPy says is what counts:
 bodies, digging and the server never ask a card. **Whoever changes a step of `terrain.py` that belongs to the base changes it there too:** the numbers are taken over, the steps are not, and
 `tests/test_bedrock.py` says so if it was forgotten.
+
+**How land arrives** (`Streamer.lays`), where the card counts right. Elsewhere all of it is made by jobs, as above, and it comes a little later.
+
+1. **Everything in the plan is laid at once** as a base, wherever nothing finished stands. There is never a hole.
+2. **Jobs finish it, the nearest first.** Large segments of ordinary land are complete with their base (`stream.complete`), so they need none. Those at a pole or at an edge between faces do.
+3. **What is finished takes a slot of its own and glides there from its base** in half a second, in the vertex shader (`in_glide`), but at once where somebody stands. Until its neighbours are
+   finished too, skirts hang 500 m deeper and take their look from the land above them, so the step between the two does not show.
+4. **The faster one goes, the less is worked out** (`stream.pace`). From 200 m/s on, land is a size coarser and half as many jobs are under way. From 900 m/s on, for whoever goes three times their
+   height in a second, none is begun but for the segment right below. One has to slow down by a quarter to get it back, and then it goes on from right below.
+
+Trees stand on finished land only (`Streamer.whole`), since a base is off by up to 270 m where there are ravines. A browser compiles the shader on the side while somebody types their
+name (`aside` in `site/boot.js`), or it would stand still for more than a second.
+
+**One segment at a time.** Arrays over 16 KB come from a part of Windows' memory that all threads share one lock for, and land then took three to nine times as long on 16 cores. The arrays of one
+segment have 9 KB, so on a desktop a job goes through its segments one by one. Whoever writes a job with large arrays should measure it on all cores at once, and not only alone.
 
 **Jobs** (`world/runner.py`) are functions marked `@job()`. That certifies them with Type Sister once, and each goes into the pool by its row in the
 base table, without being checked again. `@job(urgent=True)` is the fast lane, for what takes a moment and would wait half a second behind the land.

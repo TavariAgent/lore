@@ -6,6 +6,7 @@ where the ones that stay are wider for it.
 """
 
 import math
+import time as clock
 from typing import Final
 
 import numpy as np
@@ -26,6 +27,7 @@ BLADE: Final = 24  # corners of one: four cells, each a face
 # Up to so many patches away, a patch has so many blades, and each is so many times as wide.
 _BANDS: Final = ((5.0, 84, 1.0), (11.0, 40, 1.45), (FAR + 0.0, 16, 2.3))
 _NEW: Final = 90  # patches asked about in one picture
+_LONGEST: Final = 0.005  # and seconds. Where nobody has been, each may have to look at the caves below first
 
 
 class Grass:
@@ -68,12 +70,14 @@ class Grass:
         if high > 90 * M or high < -4 * M:
             return
         if self._at != (mid_i, mid_j, 1):
-            new = 0
+            new, until = 0, clock.perf_counter() + _LONGEST
             found: list[tuple[int, ...]] = []
             for a, b in self._round:
                 at = mid_i + a, mid_j + b
                 known = self._known.get(at)
                 if known is None or self._asked[at] != now:
+                    if new < _NEW and clock.perf_counter() > until:
+                        new = _NEW  # the rest in the next one
                     if new < _NEW:
                         new += 1
                         known = self._known[at] = self._ask(*at)

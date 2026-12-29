@@ -59,7 +59,7 @@ from ..world.rides import (ABOARD, IN_BLIMP, IN_BOAT, ON_ENGINE, OVER, alight, b
                            ridden)
 from ..world.ring import FACE_STEPS, QUAD_BITS, STEPS_PER_M
 from ..world.quests import QUESTS, current
-from ..world.runner import BROWSER, SisterRunner
+from ..world.runner import BROWSER, SisterRunner, aside
 from ..world.starts import starts
 from ..world.store import SAVES, Store, TooNew, put_aside
 from ..world.stream import Streamer
@@ -67,6 +67,7 @@ from ..world.surface import U64, Patch
 from ..world.wards import PILE, near_heaps
 from ..world.winds import wind
 from ..world import terrain, things, weather
+from .bedrock import Bedrock
 from .blur import Blur
 from .bodies import Bodies
 from . import gl, poses, smithy
@@ -157,6 +158,7 @@ class Game:
 
         self.ground = arrived[0] if arrived else Ground(SEED, SisterRunner[Job]("cut"))
         self.streamer = Streamer(SEED, SisterRunner[tuple[Patch, U64]]("generate"), None)
+        self.bedrock: bool | None = None  # whether the card lays the base of the land. Not known yet
         self.server: Server | None = None
         if arrived:
             _, self.me, self.link = arrived
@@ -1732,6 +1734,26 @@ class Game:
         self.measure.begin(time.perf_counter())
         self.unhurt = self.me.life.health
 
+    def _compiled(self) -> bool:
+        """In a browser the page compiles that shader on the side: here it would stand still for a second or two."""
+        return aside()
+
+    def _ask_the_card(self) -> bool:
+        """Have it lay the base of the land from now on, if it counts as we do. If not, all of it is worked out here, as it was before."""
+        try:
+            bedrock = Bedrock(self.ctx, SEED)
+            good = bedrock.trusted()
+        except Exception as why:  # whatever a driver may say to it
+            print(f"[lore] This graphics card does not lay the land: {why}")
+            return False
+        if not good:
+            print("[lore] This graphics card counts differently, so it does not lay the land.")
+            bedrock.release()
+            return False
+        self.scene.lay_with(bedrock)
+        self.streamer.lay()
+        return True
+
     def _tidy(self, now: float) -> None:
         """Let go of what nobody holds, and choose when Python looks for rings of things that only hold each other. It stops everything for that, so it is done
         while nothing moves. Until the land round us stands it does so by itself."""
@@ -1920,6 +1942,8 @@ class Game:
             clearance = max(z - floor, EYE)
             WATER[0] = 0 if over is not None else self.ground.water(x, y) if self.ground.height(x, y) < self.ground.water(x, y) else 0
             self.streamer.update(x, y, z / STEPS_PER_M, clearance / STEPS_PER_M, PEAK_M, self._speed())
+            if self.bedrock is None and self._compiled():
+                self.bedrock = self._ask_the_card()
             change = self.streamer.pump(UPLOADS_PER_FRAME)
             if change.refused:
                 raise RuntimeError("client and server disagree on the land")
@@ -1940,7 +1964,7 @@ class Game:
                 lights = self.fire.lights((x, y, z), now)
                 self._under_the_sky((x, y, z), passed)
                 self.woods.update(x, y, (self.body.z - floor) / STEPS_PER_M,
-                                  self.streamer.live, self._speed())
+                                  self.streamer.whole, self._speed())
                 CANOPY[0] = self.woods.shade_corner(x, y)
                 self.woods.shade.use(6)
                 self.scene.draw(target, x, y, z, self.heading, self.pitch, self.levels, now % 3600.0,

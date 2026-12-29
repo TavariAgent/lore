@@ -35,6 +35,71 @@ void main() { colour = vec4(texelFetch(seen, ivec2(gl_FragCoord.xy), 0).r); }"""
     return np.frombuffer(page.read(), dtype=np.float32).reshape(fbo.height, fbo.width, 4)[..., 0]
 
 
+def test_land_glides_from_its_base_to_what_it_is(ctx, monkeypatch):
+    """However it came, once all is there the picture is the same as without a base. Until then there is no hole in it."""
+    from world_base.view import scene as module
+    from world_base.view.bedrock import Bedrock
+    ground, size, now = Ground(2026), (320, 180), [100.0]
+    monkeypatch.setattr(module.clock, "perf_counter", lambda: now[0])
+    x, y = find_home(2026)
+    z = ground.top(x, y) + 300 * STEPS_PER_M
+    bedrock = Bedrock(ctx, 2026)
+    assert bedrock.trusted()
+
+    def arrive(lays):
+        scene, streamer, seen = Scene(ctx, slots=64), Streamer(2026, InlineRunner(), None), []
+        if lays:
+            scene.lay_with(bedrock)
+            streamer._runner.room = 0
+            streamer.lay()
+        streamer.update(x, y, z / STEPS_PER_M, 300.0, 300.0)
+        for step in range(11):
+            scene.apply(streamer.pump())
+            target = ctx.begin(size)
+            scene.draw(target, x, y, z, 0.4, -0.5)
+            seen.append(np.frombuffer(target.read(), dtype=np.uint8).reshape(180, 320, 4)[..., :3].astype(int))
+            now[0] += 0.12 if step else 0.0
+            streamer._runner.room = 1 << 30
+        assert streamer.settled and not scene._gliding and not scene._based
+        assert len(scene._free) + len(streamer.live) == len(scene._address)  # and every slot is accounted for
+        return seen
+    without, laid = arrive(False), arrive(True)
+    off = np.abs(without[-1] - laid[-1]).max(axis=2)
+    assert off.max() <= 2 and (off > 0).sum() < 20  # where two segments meet, it may matter which is drawn first
+    assert (laid[0] != laid[-1]).any()  # it was only the base at first
+    middle = laid[4]
+    assert (middle != laid[0]).any() and (middle != laid[-1]).any()
+    for picture in laid:  # looking down, there is no sky to be seen through it
+        assert (picture[:60, :, 2] < picture[:60, :, 1] + 40).all()
+
+
+def test_grass_is_asked_about_a_little_at_a_time(ctx, monkeypatch):
+    """Where nobody has been, a patch may take long. Then few are asked about in one picture, and all of them in the end."""
+    from world_base.view import grass as module
+    now = [0.0]
+    monkeypatch.setattr(module.clock, "perf_counter", lambda: now[0])
+    ground = Ground(2026)
+    x, y = find_home(2026)
+    eye, target = (x, y, ground.top(x, y) + 2 * STEPS_PER_M), ctx.begin((64, 36))
+    counts = []
+
+    def picture(cost):
+        def ask(i, j):
+            now[0] += cost
+            counts[-1] += 1
+            return 0, 0, 0, 0, 0, 0, 0
+        grass._ask = ask
+        counts.append(0)
+        grass.draw(target, eye, (0.0, 0.0, 0.0), 0.0, 0.0, 0.0, (0.0, 0.0), 0.0, [])
+    grass = module.Grass(ctx, ground)
+    picture(0.03)
+    picture(0.002)
+    assert counts == [1, 3]
+    while counts[-1]:
+        picture(0.0)
+    assert max(counts) == module._NEW and sum(counts) == len(grass._round)
+
+
 def centre_colour(ctx, fbo, scene, x, y, z, pitch):
     scene.draw(fbo, x, y, z, 0.0, pitch)
     return np.frombuffer(fbo.read(), dtype=np.uint8).reshape(90, 160, 4)[45, 80, :3].astype(int)

@@ -54,6 +54,11 @@ class Elsewhere[T]:
         return out
 
 
+def aside() -> bool:
+    """Is the page done with compiling what it does on the side?"""
+    return bool(js.lore.aside)
+
+
 def work(data: Any) -> bytes:
     """What a worker does with one."""
     try:

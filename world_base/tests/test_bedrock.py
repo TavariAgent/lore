@@ -22,6 +22,17 @@ LEVELS = range(len(STRIDES))
 NAMES = (("height", "climate", "water", "again"), ("land", "highland", "hills", "calm"), ("crest", "bite", "belt", "humidity"), ("east", "north", "surface", "ranges"))
 
 
+def test_the_page_compiles_the_very_same_text(ctx, monkeypatch):
+    asked = []
+    monkeypatch.setattr(bedrock.gl.Program, "_make", lambda self: asked.append(self._texts) or original(self))
+    vertex, fragment = bedrock.ahead()
+    Bedrock(ctx, SEED).release()
+    assert asked == [(vertex, fragment)] and vertex.startswith("#version")
+
+
+original = bedrock.gl.Program._make
+
+
 def around(level, x, y, reach=1):
     """The segments of a level round a place, in quads."""
     wide = QUADS * STRIDES[level]

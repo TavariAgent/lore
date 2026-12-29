@@ -617,6 +617,7 @@ uniform isampler2D corners;   // height, climate, water: three to a corner
 
 in vec3 in_place;       // metres east and north of the camera, metres per quad
 in ivec4 in_segment;    // slot, level | turn << 8, first quad x, first quad y
+in vec3 in_glide;       // the slot it comes from or -1, how far along it is, and how many metres deeper its skirt hangs
 
 uniform mat3 view;      // rows: right, up, forward
 uniform vec2 lens;      // focal length over aspect, focal length
@@ -647,13 +648,24 @@ centroid out float v_polar;      // how much of a pole this is
 const int SIDE = 32;
 const int STORED = 34;      // one extra corner all round, for slopes
 
-ivec3 stored(ivec2 corner) {
-    ivec2 at = ivec2(in_segment.x % 4 * STORED * STORED + (corner.y + 1) * STORED + corner.x + 1, in_segment.x / 4);
+ivec3 stored_in(int slot, ivec2 corner) {
+    ivec2 at = ivec2(slot % 4 * STORED * STORED + (corner.y + 1) * STORED + corner.x + 1, slot / 4);
     return texelFetch(corners, at, 0).xyz;
 }
 
+ivec3 stored(ivec2 corner) {
+    return stored_in(in_segment.x, corner);
+}
+
+// Land that has just been finished rises or sinks there from its base.
+int glided(int height, ivec2 corner) {
+    if (in_glide.x < 0.0) return height;
+    int was = stored_in(int(in_glide.x), corner).x;
+    return was + int(float(height - was) * in_glide.y);
+}
+
 int height_at(ivec2 corner) {
-    return stored(corner).x;
+    return glided(stored(corner).x, corner);
 }
 """
     + TURN
@@ -676,11 +688,15 @@ void main() {
     int level = in_segment.y & 255, turn = in_segment.y >> 8;
     vec2 seated = vec2(seat(corner, turn));
     ivec3 here = stored(corner);
-    int height = here.x;
+    int height = glided(here.x, corner);
     v_ice = float(here.y >> 25 & 1);
     v_polar = float(here.y >> 26 & 31) / 31.0;
     v_height = float(height) / 1024.0;
     v_climate = vec3(here.y & 255, here.y >> 8 & 255, here.y >> 16 & 255) / 255.0;
+    if (in_glide.x >= 0.0) {
+        int was = stored_in(int(in_glide.x), corner).y;
+        v_climate = mix(vec3(was & 255, was >> 8 & 255, was >> 16 & 255) / 255.0, v_climate, in_glide.y);
+    }
     // A lake has a narrow beach, and a pool in a ravine has bare rock.
     v_shore = here.z == 0 ? v_height : float(height - here.z) / 1024.0 * 6.0 + 60.0 * smoothstep(0.1, 0.3, v_climate.z);
     vec2 slope = vec2(height_at(corner + ivec2(1, 0)) - height_at(corner - ivec2(1, 0)),
@@ -700,11 +716,11 @@ void main() {
         // The finest land only meets coarser land far off. Nearer, a hand's depth covers
         // the hairline joins, and a full skirt would hang into caves.
         vec2 away = in_place.xy + seated * in_place.z;
-        height -= level == 0 && length(away) < 900.0 ? 150 : int(in_place.z * 1024.0);
+        height -= (level == 0 && length(away) < 900.0 ? 150 : int(in_place.z * 1024.0)) + int(in_glide.z * 1024.0);
     }
     if (water) {
         height = here.z;
-        v_height = float(here.x - here.z) / 1024.0;     // of the bed, from the water
+        v_height = float(glided(here.x, corner) - here.z) / 1024.0;     // of the bed, from the water
     }
     // Subtract as integers, then convert: no jitter at any altitude.
     v_flat = vec3(in_place.xy + seated * in_place.z, float(height - camera_z) / 1024.0);
@@ -715,6 +731,7 @@ void main() {
     v_cut = 0;
     v_turn = turn;
     v_even = vec3(v_quad, v_height);
+    if (skirt) v_even.z -= in_glide.z;  // by which the other shader knows it
 
     v_bent = bend(v_flat, float(height) / 1024.0, planet_radius);
     vec3 eye = view * v_bent;
@@ -1034,6 +1051,8 @@ void main() {
         gone = (broken & 1) == 1;
     }
     vec3 normal = normalize(v_normal);
+    bool wall = v_height - v_even.z > 1.0;      // a skirt that shows, for as long as the land beside it is not finished: it is to look like that land
+    vec3 across = wall ? normalize(cross(dFdx(v_flat), dFdy(v_flat))) : normal;
     Shade shade = Shade(v_shade.x, v_shade.y, v_shade.z);
 
     float near = patches(16), wide = patches(240), region = patches(2640);
@@ -1042,12 +1061,12 @@ void main() {
     // A picture lies flat on open ground. Walls take theirs from the side they face.
     uv = vec2(v_first % 128) + v_quad;
     vec3 east = vec3(quarter(vec2(1.0, 0.0), v_turn), 0.0), north = vec3(quarter(vec2(0.0, 1.0), v_turn), 0.0);
-    vec2 facing = abs(vec2(dot(normal, east), dot(normal, north)));
+    vec2 facing = abs(vec2(dot(across, east), dot(across, north)));
     uv_x = over_x.xy; uv_y = over_y.xy;
     vec2 side_x = vec2(0.0, over_x.z / 4.0), side_y = vec2(0.0, over_y.z / 4.0);
-    if (v_cut == 1 && abs(normal.z) < 0.6) {
+    if (wall || v_cut == 1 && abs(normal.z) < 0.6) {
         bool other = facing.x > facing.y;
-        uv = vec2(other ? uv.y : uv.x, v_height / 4.0);
+        uv = vec2(other ? uv.y : uv.x, v_even.z / 4.0);
         uv_x = side_x + vec2(other ? uv_x.y : uv_x.x, 0.0);
         uv_y = side_y + vec2(other ? uv_y.y : uv_y.x, 0.0);
         if (other) east = north;

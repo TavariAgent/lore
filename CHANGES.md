@@ -2,8 +2,14 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
-## 0.4.0, not out yet
+## 0.3.6, land without holes
 
+The rules and the land are those of 0.3.5, so worlds carry over.
+
+- **The land is there at once.** Your graphics card lays all of it to the horizon the moment you arrive, with its mountains and seas. Ravines, lakes and small hills grow out of it, the nearest first: on a fast computer in a second, where it took more than three. In a browser it takes about 5 seconds and not 7.5, and there are no more holes to look through.
+- **Flying very fast,** you always have land below you. What you would only race past is left out until you slow down, and then it fills in right where you are.
+- **It needs nothing from you.** The game checks at the start whether your card counts right. If it doesn't, the land is made as it was before.
+- **Land is made several times faster on Windows,** card or not. All cores were waiting for each other.
 - **Trees and stones keep up when you fly off.** While the land still loaded they came last, and at 1,000 km/h you flew over bare ground. Now they go first, and what you have left behind is no longer made.
 - **Tidier over a long evening.** What the game no longer needs on the graphics card is let go of by itself, and Python clears up while you stand still or have a menu open.
 

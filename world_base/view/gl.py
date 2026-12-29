@@ -214,18 +214,22 @@ def _declared(source: str) -> tuple[str, dict[str, str], list[str], dict[str, An
     return _UNIFORM.sub(seen, source.strip()), types, samplers, worth
 
 
+def texts(vertex: str, fragment: str) -> tuple[str, str, dict[str, int]]:
+    """Two shaders as ModernGL gets them, and where each input sits."""
+    places: dict[str, int] = {}
+
+    def place(found: re.Match[str]) -> str:
+        places[found[3]] = at = int(found[1]) if found[1] else max(places.values(), default=-1) + 1
+        return f"layout (location = {at}) in {found[2]} {found[3]};"
+    return _INPUT.sub(place, _declared(vertex)[0]), _OUTPUT.sub(r"layout (location = 0) out \1 \2;", _declared(fragment)[0]), places
+
+
 class Program:
     def __init__(self, ctx: "Context", vertex_shader: str, fragment_shader: str) -> None:
         self._ctx = ctx
-        vertex, types, samplers, worth = _declared(vertex_shader)
-        fragment, more, others, too = _declared(fragment_shader)
-        self.places: dict[str, int] = {}
-
-        def place(found: re.Match[str]) -> str:
-            self.places[found[3]] = at = int(found[1]) if found[1] else max(self.places.values(), default=-1) + 1
-            return f"layout (location = {at}) in {found[2]} {found[3]};"
-
-        ctx.of.shaders["vertex"], ctx.of.shaders["fragment"] = _INPUT.sub(place, vertex), _OUTPUT.sub(r"layout (location = 0) out \1 \2;", fragment)
+        _, types, samplers, worth = _declared(vertex_shader)
+        _, more, others, too = _declared(fragment_shader)
+        ctx.of.shaders["vertex"], ctx.of.shaders["fragment"], self.places = texts(vertex_shader, fragment_shader)
         self.units = {name: UNITS[name] for name in samplers + others}
         self._texts = ctx.of.shaders["vertex"], ctx.of.shaders["fragment"]
         self._types = types | more
