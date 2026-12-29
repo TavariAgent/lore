@@ -5,9 +5,17 @@ administrator for it. If `world_assets/hoakit.bin` is there it goes in, too. Tha
 
 It wants pip, git and NSIS (https://nsis.sourceforge.io, or `apt install nsis`). It runs on Windows and on Linux alike, since everything in there is only fetched and packed.
 Downloads are kept in `build/`, so the second time is quick.
+
+    python installer/build.py --folder              the same as a folder, `build/lore-<version>`, for a server that keeps several versions: see launcher/
+    python installer/build.py --folder --as mine    under a name of its own. With changes that are not committed it needs one
+
+That wants no NSIS, and is for the kind of computer it is made on. On Linux it has a venv of this Python instead of one from python.org.
 """
 
+import argparse
 import hashlib
+import json
+import re
 import shutil
 import subprocess
 import sys
@@ -68,11 +76,18 @@ def put_packages(there: Path) -> None:
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def put_game(there: Path) -> None:
-    listed = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=False).stdout.decode().split("\0")
+def put_venv(there: Path) -> None:
+    print("Making a venv ...")
+    subprocess.run([sys.executable, "-m", "venv", str(there)], check=True)
+    subprocess.run([str(there / "bin" / "python"), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--no-compile", *ABOUT["dependencies"]], check=True)
+
+
+def put_game(there: Path, new_too: bool = False, wanted: tuple[str, ...] = GAME) -> None:
+    also = ["--cached", "--others", "--exclude-standard"] if new_too else []  # files that git does not know yet, but does not ignore either
+    listed = subprocess.run(["git", "ls-files", "-z", *also], cwd=ROOT, capture_output=True, check=False).stdout.decode().split("\0")
     names = [name for name in listed if name] or [each.relative_to(ROOT).as_posix() for each in ROOT.rglob("*") if each.is_file()]
     for name in names:
-        if name.startswith(GAME) and "/tests/" not in name and "/__pycache__/" not in name and (ROOT / name).exists():
+        if name.startswith(wanted) and "/tests/" not in name and "/__pycache__/" not in name and (ROOT / name).exists():
             (there / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, there / name)
     for name in ("play.pyw", "lore.ico"):
@@ -91,7 +106,64 @@ def nsis() -> str:
     sys.exit("NSIS is missing: https://nsis.sourceforge.io")
 
 
+def git(*words: str) -> str:
+    return subprocess.run(["git", *words], cwd=ROOT, capture_output=True, encoding="utf-8", check=False).stdout.strip()
+
+
+def named(asked: str, changed: bool) -> str:
+    """What a folder is called. Plain numbers are for a release exactly as it was committed: the website links to the installer of that name."""
+    name = asked or ABOUT["version"]
+    if not re.fullmatch(r"[A-Za-z0-9]([\w.+-]{0,38}[\w+-])?", name, re.ASCII):
+        sys.exit("A name is up to 40 letters, digits and . _ + -, like 0.4.0-mine")
+    if re.fullmatch(r"[\d.]+", name) and (changed or name != ABOUT["version"]):
+        sys.exit("There are changes that are not committed. Commit them, or give it a name: --as 0.4.0-mine" if changed else f"This is {ABOUT['version']}, so it can't be called {name}")
+    return name
+
+
+# Asked of the folder itself, by its own Python. So this is what will run, and not what we believe we put there.
+ASKED: Final = """import json
+from world_base.release import CONTRACT, RELEASE
+from world_base.world.net import VERSION
+from world_base.world.store import SAVE
+from world_base.world.surface import GENERATOR_VERSION
+print(json.dumps({"release": RELEASE, "protocol": VERSION, "land": GENERATOR_VERSION, "save": SAVE, "contract": CONTRACT}))"""
+
+
+def make_folder(asked: str) -> None:
+    changed = bool(git("status", "--porcelain", "--", *GAME, "launcher", "pyproject.toml", "installer"))
+    name = named(asked, changed)
+    there = OUT / f"lore-{name}"
+    if (there / "world_saves").exists():
+        sys.exit(f"Somebody has played in {there}. Take its world_saves away first")
+    shutil.rmtree(there, ignore_errors=True)
+    there.mkdir(parents=True)
+    if sys.platform == "win32":
+        python = "python/python.exe"
+        put_python(there / "python")
+        put_packages(there / "python" / "Lib" / "site-packages")
+    else:
+        python = "python/bin/python"
+        put_venv(there / "python")
+    put_game(there, new_too=True, wanted=(*GAME, "launcher/"))
+    print("Compiling ...")  # now, since nobody writes into it later. By what is in the files and not by their dates, so that a copy is as good
+    subprocess.run([str(there / python), "-m", "compileall", "-q", "-j", "0", "--invalidation-mode", "unchecked-hash", "."], cwd=there, stdout=subprocess.DEVNULL, check=False)
+    told = subprocess.run([str(there / python), "-B", "-c", ASKED], cwd=there, stdout=subprocess.PIPE, encoding="utf-8", check=True).stdout
+    about = {"name": name, **json.loads(told), "commit": git("rev-parse", "--short", "HEAD"), "changed": changed, "start": [python, "-B", "-u", "-m", "world_base.host", "--by-file"],
+             "settings": [python, "-B", "-m", "world_base.settings"]}
+    (there / "version.json").write_text(json.dumps(about, indent=1), encoding="utf-8")
+    print(f"{there}, {sum(each.stat().st_size for each in there.rglob('*') if each.is_file()) >> 20} MB")
+
+
 def main() -> None:
+    asked = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    asked.add_argument("--folder", action="store_true", help="make a folder and no installer")
+    asked.add_argument("--as", dest="name", default="", metavar="NAME", help="what the folder is called, if not like the release")
+    options = asked.parse_args()
+    if options.folder:
+        make_folder(options.name)
+        return
+    if options.name:
+        asked.error("--as goes with --folder")
     maker = nsis()
     game, out = OUT / "game", OUT / f"lore-{ABOUT['version']}-setup.exe"
     shutil.rmtree(game, ignore_errors=True)

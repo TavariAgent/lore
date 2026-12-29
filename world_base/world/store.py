@@ -9,6 +9,7 @@ one stays as it was.
 """
 
 import json
+import os
 import sqlite3
 import time
 from collections.abc import Collection, Mapping
@@ -29,7 +30,14 @@ from .pools import Pool
 from .surface import GENERATOR_VERSION
 from .works import PIECES, Work
 
-SAVES: Final = Path(__file__).parents[2] / "world_saves"
+
+def saves_at(asked: str) -> Path:
+    """Beside the game. Whoever keeps several versions of it for one world says in `LORE_SAVES` where that is."""
+    return Path(asked).resolve() if asked else Path(__file__).parents[2] / "world_saves"
+
+
+SAVES: Final = saves_at(os.environ.get("LORE_SAVES", ""))
+SAVE: Final = 1  # what is written, and how. It goes up when an older release would no longer read all of it: a new kind of thing, a new field of a life
 
 _TABLES: Final = """
 CREATE TABLE IF NOT EXISTS holes (
@@ -74,6 +82,10 @@ class Review(NamedTuple):
     fooled: int
     best: int
     lived: int
+
+
+class TooNew(RuntimeError):
+    """A newer release has written this world. We would read it, leave out what we do not know, and write it down without that."""
 
 
 def _file(seed: int, folder: Path) -> Path:
@@ -121,6 +133,10 @@ class Store:
             folder.mkdir(parents=True, exist_ok=True)
             where = str(_file(seed, folder))
         self._db = sqlite3.connect(where)
+        number = int(self._db.execute("PRAGMA user_version").fetchone()[0])  # 0 is from before anyone counted
+        if number > SAVE:  # before anything is written
+            self._db.close()
+            raise TooNew(f"A newer release has played in this world: its save is number {number}, and this one knows them up to {SAVE}. Use that release, or a copy of the world from before it")
         self._secret = _secret(folder)
         self._folder = folder
         self.broken: list[str] = []  # profiles that do not fit their seal
@@ -141,6 +157,8 @@ class Store:
         if not any(row[1] == "level" for row in self._db.execute("PRAGMA table_info(pools)")):
             self._db.execute("ALTER TABLE pools ADD COLUMN level INTEGER NOT NULL DEFAULT 0")
             self._db.execute("ALTER TABLE pools ADD COLUMN molten INTEGER NOT NULL DEFAULT 0")
+        if number < SAVE:
+            self._db.execute(f"PRAGMA user_version = {SAVE}")
 
     def holes(self) -> list[Removal]:
         """Every hole ever made here, oldest first."""

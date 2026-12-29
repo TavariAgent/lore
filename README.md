@@ -83,7 +83,7 @@ There is a release every week or two. Worlds carry over, but **a server and ever
 
 From the first page, or without a window:
 
-    python -m world_base.host --admin YourName --password something
+    python -m world_base.host --admin YourName --password something      # or without flags, as world_saves/server.properties says
     python -m world_base.host --survival --peaceful --bind 100.64.0.7
 
 Others join with your address and port 4477, on the first page or like this:

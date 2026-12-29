@@ -2,6 +2,23 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next.
 
+## 0.3.3, not out yet
+
+- **Any name may come in.** On Windows, somebody whose name has a letter from another country stopped a server that runs without a window, and an emoji in the chat threw out whoever said it.
+- **A page that is open when the server changes to a new release** loads it by itself. The link to the installer leads to the release that runs there.
+- **Names are looked at more closely.** A new one can't have two spaces together, which looked like somebody else's with one, and needs a letter or a number. Whoever has such a name already keeps it. If a name is refused, the game says what one may look like.
+- **Nobody can write into a server's log** by sending it nonsense, and an `orders.txt` in the wrong encoding no longer makes a server deaf to `stop`.
+- **Bats come down before they bite.** They leapt from so high up that they could only miss whoever stood still. Now they find you in a ravine too.
+- **No sword in your hand that lies beside your body.** After a fall you have what you still carry.
+- **A bow needs breath.** Out of stamina the string goes slack, and no arrow flies.
+- **"Your bag is full" only when it is.** Undoing the straps of a body says now if you are out of breath or too far away.
+- **Your cart rolls after you smoothly,** its wheels turn the right way, and whoever walks slowly behind a load takes short steps instead of gliding.
+- **Hands on the shafts.** Whoever pulls a cart or a body holds on to it, and only their legs walk. Everybody near sees it too. Strike, block or cast, and the hands let go for as long as that takes. If a cart is lost on the way, or left behind because an admin begins to fly, the game says so.
+- **Easier to look at.** Several of the same name behind each other share one tag that counts them. The dead lie with their arms and legs spread. Rainy nights are a little lighter, and a sword at rest is held lower.
+- **For whoever ships versions of a server: a launcher.** `python -m world_base.service install --versions` sets it up. It keeps several versions beside one world, goes to a new one and back again, and copies the world each time. If a new version does not come up, the old one runs again and the world is as it was. [Hosting](documents/hosting.md) says how. A server installed without `--versions` stays as it is.
+- **For whoever hosts: `server.properties`.** Everything a server is started with stands in one file beside the worlds, with a line on what each does. A wrong line is named, and nothing starts. The order `reload` takes over players, password, per-address and about while it runs. A server that is installed already moves its flags in there by itself, and one that is started with flags works as before.
+- `python -m world_base.service set players 64` changes a line of it. `LORE_SAVES` says where the worlds are, if not beside the game. `--check` says whether flags are right. A world that a newer release has played in is refused, instead of losing what this one does not know.
+
 ## 0.3.2, mown grass
 
 It plays together with 0.3.0 and 0.3.1.

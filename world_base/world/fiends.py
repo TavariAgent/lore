@@ -305,8 +305,10 @@ def live(wild: Wild, c: Creature, people: Mapping[int, Person]) -> tuple[int, Th
     c.feel(Mood.HUNT)
     body = person.body
     flat = _flat(body, c.x, c.y)
-    if flat < kind.close + (c.size - kind.size) // 2 and abs(body.z - c.z) < (7 * M if kind.manner == "flies" else 7 * M // 2) and (
-            kind.manner != "flies" or c.beats > BEATS) and people[number].tick + WARNING >= wild.busy.get(number, -TURNS) + TURNS:
+    flies = kind.manner == "flies"
+    high = 7 * M if kind.stuns else 3 * M if flies else 7 * M // 2  # well within what combat.py lets it aim at, or it would only ever miss
+    turn = (not flies or c.beats > BEATS) and people[number].tick + WARNING >= wild.busy.get(number, -TURNS) + TURNS
+    if turn and flat < kind.close + (c.size - kind.size) // 2 and abs(body.z - c.z) < high:
         c.heading = way_to(c, body)
         c.feel(Mood.LUNGE)
         c.after, c.lands, c.falls = number, person.tick + WARNING, person.life.falls
@@ -315,9 +317,11 @@ def live(wild: Wild, c: Creature, people: Mapping[int, Person]) -> tuple[int, Th
         return number, Threat(c.number, c.lands, c.x, c.y, c.z, kind.damage * c.harm // 100 * worse // 100, kind.defence + c.level, kind.leap, kind.windup,
                               kind.wide + max(c.size - kind.size, 0) // 3, fiend=True, energy=ENERGIES[(c.named - 1) // 4] if c.kind == GUARD else HEAT if c.kin in (1, 5) else COLD if c.kin == 2 else kind.energy,
                               keen=worse > 100, stuns=kind.stuns)
-    if kind.manner == "flies":  # round and round over them, until it is its turn
-        turn, far = way_to(c, body) + math.pi + (0.2 if kind.stuns else 0.5), (11 if kind.stuns else 5) * M
-        _fly(wild, c, body.x + round(math.sin(turn) * far), body.y + round(math.cos(turn) * far), body.z + 5 * M // 2 + c.number % 3 * M // 2, kind.speed)
+    if flies and turn and not kind.stuns:  # down to them first, into a ravine too
+        _fly(wild, c, body.x, body.y, body.z + 3 * M // 2, kind.speed)
+    elif flies:  # round and round over them, until it is its turn
+        round_, far = way_to(c, body) + math.pi + (0.2 if kind.stuns else 0.5), (11 if kind.stuns else 5) * M
+        _fly(wild, c, body.x + round(math.sin(round_) * far), body.y + round(math.cos(round_) * far), body.z + 5 * M // 2 + c.number % 3 * M // 2, kind.speed)
     elif kind.manner == "swims":
         _swim(wild, c, body.x, body.y, body.z - M // 2, kind.speed)
     elif flat > kind.close * 3 // 4:

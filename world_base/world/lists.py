@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from .store import SAVES
+from .text import words
 
 OURS: Final = Path(__file__).parents[2] / "servers.txt"  # comes with the game
 MINE: Final = SAVES / "servers.txt"  # and what a player added
@@ -84,10 +85,6 @@ class Heard:
 
 
 LOOKING, LISTED, UNREACHED, REFUSED = range(4)
-
-
-def words(what: object, most: int) -> str:
-    return "".join(letter for letter in what if letter.isprintable()).strip()[:most] if isinstance(what, str) else ""
 
 
 def clean(row: object, address: str = "", port: int = 0) -> Row | None:

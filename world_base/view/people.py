@@ -2,13 +2,14 @@
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Final, NamedTuple
 
 import numpy as np
 
-from ..world.confirm import COUNTERS_NOW, DRIVES, FLOATS, GLIDES, GUARDS, HANGS, SAILS, SITS, SLEEPS, WINGS, Intro, Link, Passer, Person
+from ..world.confirm import COUNTERS_NOW, DRIVES, FLOATS, GLIDES, GUARDS, HANGS, PULLS, SAILS, SITS, SLEEPS, WINGS, Intro, Link, Passer, Person
 from ..world.figures import dressed
+from ..world.things import FISTS
 from ..world.planet import apart, home
 from ..world.rides import ON_ENGINE, ridden
 from ..world.ring import STEPS_PER_M as M
@@ -39,6 +40,19 @@ class Tag:
     health: float
     hostile: bool = False
     tame: bool = False
+
+
+def gathered(tags: list[Tag]) -> list[Tag]:
+    """Where several of the same name are behind each other, one tag for all of them: the nearest's, with how many there are."""
+    kept: list[tuple[Tag, int]] = []
+    for tag in sorted(tags, key=lambda each: -each.size):
+        for i, (near, many) in enumerate(kept):
+            if tag.name == near.name and tag.tame == near.tame and abs(tag.x - near.x) < 70 * (tag.size + near.size) and abs(tag.y - near.y) < 24 * (tag.size + near.size):
+                kept[i] = near, many + 1
+                break
+        else:
+            kept.append((tag, 1))
+    return [replace(tag, name=f"{tag.name}  \u00d7{many}") if many > 1 else tag for tag, many in kept]
 
 
 @dataclass(slots=True)
@@ -106,11 +120,13 @@ class People:
             if who and 0.5 < ahead < NAMED_M:
                 self.tags.append(Tag(who.name, "asleep" if who.asleep else who.title, who.icon, size[0] / 2 + right / ahead * focal * size[1] / 2,
                                      size[1] / 2 + up / ahead * focal * size[1] / 2, min(1.0, 9 / ahead) * 0.55 + 0.45, now.health / 256))
+        beasts: list[Tag] = []
         for famed in self._cast.famed:
             right, up, ahead = rows @ np.array(famed.place)
             if 0.5 < ahead < READ:
-                self.tags.append(Tag(famed.name, f"Level {famed.level}   {famed.traits}   " + "|" * math.ceil(famed.health * 12), "", size[0] / 2 + right / ahead * focal * size[1] / 2,
+                beasts.append(Tag(famed.name, f"Level {famed.level}   {famed.traits}   " + "|" * math.ceil(famed.health * 12), "", size[0] / 2 + right / ahead * focal * size[1] / 2,
                                      size[1] / 2 + up / ahead * focal * size[1] / 2, min(1.0, 9 / ahead) * 0.55 + 0.45, famed.health, not famed.tame, famed.tame))
+        self.tags += gathered(beasts)
         for name, title, at in self.signs:
             right, up, ahead = rows @ np.array(at)
             if ahead > 0.5:
@@ -142,14 +158,17 @@ class People:
         if time - actor.checked > 0.25:
             actor.checked, actor.light = time, self._cast.light_on(x, y, round(z))
         who: Intro | None = self._link.known.get(now.number)
-        figure = dressed(who.species if who else 0, now.held, now.tier, now.shield, now.worn, who.colours if who else ())
         up = now.doing & COUNTERS_NOW
+        pulls = bool(now.doing & PULLS) and not now.doing & (COUNTERS_NOW | GUARDS)
+        in_hand = (FISTS, 0, -1) if pulls else (now.held, now.tier, now.shield)
+        figure = dressed(who.species if who else 0, *in_hand, now.worn, who.colours if who else ())
         pose = poses.person(actor.pace.stride, 0.0 if now.host or now.doing & (FLOATS | SAILS | DRIVES | HANGS) else actor.pace.speed, time + now.number, float(bool(now.doing & GUARDS)), None, 1.0,
-                            bool(now.doing & FLOATS), bool(now.doing & GLIDES), actor.sitting, now.held, (1.0, 1.0) if up else (0.0, 1.0), actor.pace.way(heading))
+                            bool(now.doing & FLOATS), bool(now.doing & GLIDES), actor.sitting, now.held, (1.0, 1.0) if up else (0.0, 1.0), actor.pace.way(heading),
+                            poses.HOLDS[1] if pulls else None)
         east, north, turn = self._cast.from_eye(x, y, eye)
         place = east, north, (z - eye[2]) / M
         if now.doing & SLEEPS and not now.host and not now.doing & (SAILS | DRIVES | HANGS):  # on their back, breathing
-            limp = {"arm_left": Turn(roll=-16), "arm_right": Turn(roll=16), "head": Turn(yaw=14 * math.sin(time * 0.07 + now.number))}
+            limp = {"arm_left": Turn(roll=16), "arm_right": Turn(roll=-16), "head": Turn(yaw=14 * math.sin(time * 0.07 + now.number))}
             self._cast.bodies.draw(figure, limp, standing(figure, east + math.sin(heading + turn) * 0.9, north + math.cos(heading + turn) * 0.9, place[2] + 0.14 + 0.01 * math.sin(time * 1.4),
                                                           heading + turn, tilt=-math.pi / 2), actor.light)
             for i, which in enumerate(now.beasts):  # they stand round the bed, and look out

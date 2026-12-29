@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 from typing import Final, NamedTuple
 
 from ..world.things import ARMOUR, FISTS, family_of, in_arms, pairs
-from ..world.combat import DAGGERS, ONE_HANDED, BEADS, Threat, gone
+from ..world.combat import DAGGERS, ONE_HANDED, BEADS, SWORDS, Threat, gone
 from ..world.confirm import Link, Person
 from ..world.creatures import BEATS, KIN_NAMES, KINDS, LARGEST, Glimpse, Kind, Mood, glimpsed
 from ..world.beasts import BEASTS, DEER as DEERS, WOLF
@@ -289,7 +289,8 @@ class Cast:
         old = stage(work, self._link.age)
         east, north, turn = self._from_eye(x, y, eye)
         up, heading = (z - eye[2]) / M - (0.14 if old == 3 else 0.0), work.turn * math.pi / 2 + turn
-        light, limp = light_at(self._me.ground, x, y, work.z), {"arm_left": Turn(roll=-24), "arm_right": Turn(roll=40, pitch=-10), "leg_left": Turn(roll=-8), "leg_right": Turn(roll=12), "head": Turn(yaw=30)}
+        light, limp = light_at(self._me.ground, x, y, work.z), {
+            "arm_left": Turn(roll=70), "arm_right": Turn(roll=-115, pitch=-10), "leg_left": Turn(roll=24), "leg_right": Turn(roll=-30), "shin_right": Turn(pitch=35), "head": Turn(yaw=30)}  # all out to the sides
         if work.look < 100:  # on their back, feet the way they look
             worn = tuple({family_of(thing): thing for thing, _ in pairs(work.bag) if family_of(thing) in ARMOUR}.values())
             figure = BONES if old >= 2 else _pale(dressed(work.look - 1, FISTS, 0, -1, worn), old)
@@ -335,7 +336,8 @@ class Cast:
         """The player: whole from outside. From `within` there are the arms, and whoever looks down sees the rest of themselves. `eye` is our own, wherever the camera is."""
         me, own = self._me, self._own
         body, life = me.body, me.life
-        figure = dressed(life.species, life.held, *in_arms(life), life.worn, self.colours)
+        pulls = self._pulled() if self._hands_rest(moves, time) else None
+        figure = dressed(life.species, life.held, *in_arms(life), life.worn, self.colours) if pulls is None else dressed(life.species, FISTS, 0, -1, life.worn, self.colours)
         # Not from the body: that moves 64 times a second, and most frames of a fast screen would see it stand still.
         now, was = (body.x, body.y, eye[0] - body.x, eye[1] - body.y), self._was
         east, north = apart(*was[:2], *now[:2])
@@ -346,20 +348,24 @@ class Cast:
             own.checked, own.light = time, light_at(me.ground, body.x, body.y, body.z)
         walking = speed if body.grounded and not life.riding else 0.0
         pose = poses.person(stride, walking, time, moves.guard, moves.blade, moves.asking(time),
-                            not body.grounded, me.tick < me.life.gliding, moves.sitting, me.life.held, moves.ward(time), self._pace.way(heading))
+                            not body.grounded, me.tick < me.life.gliding, moves.sitting, me.life.held, moves.ward(time), self._pace.way(heading), pulls)
         if not within:
             self.bodies.draw(figure, pose, standing(figure, *feet, heading), own.light, moves.flash(time))
             return
         if not life.down:
             # Upright, however fast we go, and a little behind the eye, or our own chest would be in the way.
-            below, back = _below(figure), 0.17 + 0.05 * moves.sitting
+            below, back = _below(figure, pulls is not None), 0.17 + 0.05 * moves.sitting
             root = standing(below, feet[0] - math.sin(heading) * back, feet[1] - math.cos(heading) * back, feet[2] - 0.04, heading)
             self.bodies.draw(below, {**poses.upright(pose, pose["body"].pitch), "body": Turn(push=pose["body"].push)}, root, own.light, moves.flash(time))
+        if pulls is not None:
+            return  # both hands are down there
         arms = _arms(figure)
         held = dict(pose)
         sway = math.sin(stride * math.tau) * min(walking, 9) * 0.5
         held["arm_right"] = Turn(pitch=-60 + sway, yaw=6)
         held["sword"] = Turn(pitch=2, yaw=10)
+        if life.held == SWORDS:  # low, or it stands in the middle of what one looks at
+            held["arm_right"], held["sword"] = Turn(pitch=-53 + sway, yaw=6), Turn(pitch=6, yaw=10)
         if moves.blade is not None:
             held["arm_right"], held["sword"] = poses.arm_with(moves.blade, held["arm_right"], held["sword"])
         if me.life.held == BEADS:  # they float over the hand, and rise when something is asked of them
@@ -379,6 +385,16 @@ class Cast:
         # The shoulders sit a little below the eye and turn with it.
         root[:3, 3] = root[:3, :3] @ (0.0, 3.5, -27.5 - 26 * moves.sitting)  # hands rest while we sit
         self.bodies.draw(arms, held, root, own.light)
+
+
+    def _pulled(self) -> float | None:
+        """How the arms hold what we pull along, or None if that is nothing."""
+        work = self._me.ground.works.all.get(self._me.life.dragging) if self._me.life.dragging else None
+        return poses.HOLDS[work.piece.rolls] if work is not None else None
+
+    def _hands_rest(self, moves: "Moves", time: float) -> bool:
+        """Whoever strikes, blocks or casts lets go of the shafts for as long as that takes."""
+        return moves.blade is None and moves.guard < 0.05 and moves.asking(time) >= 1 and moves.ward(time) == (0.0, 1.0) and self._me.life.cocked < 0
 
 
 @dataclass(slots=True)
@@ -418,9 +434,9 @@ def _pale(figure: Figure, old: int) -> Figure:
     return replace(figure, palette=tuple((r * keep + 0.30 * (1 - keep), g * keep + 0.33 * (1 - keep), b * keep + 0.24 * (1 - keep)) for r, g, b in figure.palette))
 
 
-def _below(figure: Figure) -> Figure:
-    """What one sees of oneself: everything but the head, the arms, wings, and what hangs from those."""
-    gone, kept = {"head", "arm_left", "arm_right", "wing_left", "wing_right"}, figure.parts
+def _below(figure: Figure, arms: bool = False) -> Figure:
+    """What one sees of oneself: everything but the head, wings, the `arms` unless they are down there too, and what hangs from those."""
+    gone, kept = {"head", "wing_left", "wing_right", *(() if arms else ("arm_left", "arm_right"))}, figure.parts
     while any(part.on in gone and part.name not in gone for part in kept):
         gone |= {part.name for part in kept if part.on in gone}
     return replace(figure, parts=tuple(part for part in kept if part.name not in gone))

@@ -104,7 +104,7 @@ def test_faster_than_time():
     (("walk", (1, 2)), "walk: makes no sense"),
     (("walk", (1, 2, 3.5, 0, 0, 0, 0)), "walk: makes no sense"),
     (("walk", (10**5000, 0, 0, 0, 0, 0, 0)), "walk: makes no sense"),
-    (("fly_to_the_moon", ()), "no such action: fly_to_the_moon"),
+    (("fly_to_the_moon", ()), "no such action"),
 ])
 def test_forged_requests(call, says):
     table = Table()

@@ -11,6 +11,8 @@ Three ways, from the smallest to the most open. In all of them you start it with
 Stop a server by typing `stop`. Then everything is written down. It lives in `world_saves/hosted` (tutorial) or `world_saves/hosted-survival`: **copy that folder now and then.** In it, `server.key` is what makes this server the one people know. Give it
 to nobody, and do not lose it: with a new one, every name on the server is free for whoever comes first.
 
+`world_saves` lies beside the game. To have it somewhere else, say where in the environment variable `LORE_SAVES`. A world that a newer release has played in is not opened by an older one, so copy it before you update if you may want to go back.
+
 ## Open to everyone
 
 People have to be able to reach your machine. There are four ways to that. The first is the one for a main server.
@@ -48,7 +50,7 @@ Cloudflare closes long connections now and then, when they renew their own serve
     python -m world_base.service install --survival --public "The Long Night" --web play.example.com --list --admin YourName
     python -m world_base.service start
 
-From then on `python -m world_base.service who` does what `who` does in the server's window, and so do `say`, `kick`, `ban` and `stop`. `remove` undoes it. It begins when you sign in to Windows, so set the machine not to sleep.
+From then on `python -m world_base.service who` does what `who` does in the server's window, and so do `say`, `kick`, `ban` and `stop`. `remove` undoes it. What you install with goes into `server.properties`: see Settings. It begins when you sign in to Windows, so set the machine not to sleep.
 
 ### Through Private Internet Access
 
@@ -139,7 +141,21 @@ What it cannot do:
 - **Words are not filtered.** `kick Name` and `ban Name` are yours to use. A ban holds for the name and the address, until `unban` and one of them.
 - **No program is without holes.** Run an open server as a user of its own, without rights to your files, or on a rented machine if you can.
 
-## Flags
+## Settings
+
+A server that is started without flags, or as a service, takes them from **`server.properties`**, beside the worlds in `world_saves`. The first time it makes that file, with a line on what each setting does. Edit it with any editor:
+
+    players = 64
+    admin = Joe, Ann
+    survival = yes
+
+- **A wrong line stops the start,** and the server says which one and what would be right. `python -m world_base.host --check` says so without starting anything.
+- **While it runs,** type `reload`, or `python -m world_base.service reload`. That takes over `players`, `password`, `per-address` and `about`. The rest counts from the next start.
+- **Without an editor:** `python -m world_base.service set players 64`.
+- **Started with flags, a server takes those and not the file.** So a quick test never comes up under the name of your main server. With `--settings` it takes both, and a flag counts for more.
+- **Keep the file to yourself** if there is a password in it.
+
+Each setting is also a flag of the same name. What is yes or no is only named, and `--no-` before it says no: `--survival`, `--no-site`.
 
 | Flag | Does |
 |---|---|
@@ -157,4 +173,37 @@ What it cannot do:
 | `--signpost FILE`, `--moved COMMAND` | write down the address when it changes, and run something then |
 | `--per-address 6` | connections from one address at once. 0 lifts all limits on addresses |
 | `--throwaway` | keep nothing |
+| `--settings` | take the file too |
+| `--check` | only say whether the settings are right. It ends with 0 if they are |
 | `--warp` | moves fluids with NVIDIA Warp (`pip install warp-lang`). Worth it only with a lot of water about |
+
+## Several versions, and back again
+
+For a server that gets new releases while people play on it, or one that ships its own. If you host one server and update it now and then, you don't need this.
+
+    python -m world_base.service install --versions --home D:/lore-server --survival --port 4477
+
+That makes a home for it: a launcher with a Python of its own, `versions/`, `world_saves/` with one world for all of them, and `backups/`. On Windows it is in the Start menu as **lore server**. Opened, it shows a menu, and in a terminal it takes commands: `D:\lore-server\lore-server.cmd status`.
+
+| Command | Does |
+|---|---|
+| `start`, `stop`, `restart`, `status`, `log` | what they say. If the server breaks, it is begun again |
+| `order say Back soon` | anything that a server's own window takes |
+| `settings`, `settings players 64` | what stands in `server.properties`, and change it |
+| `add FOLDER`, `versions`, `forget NAME` | keep another version, see which there are, delete one |
+| `try NAME` | run it on a copy of the world, for this computer only |
+| `use NAME` | go to that version. Whoever plays is told a minute before. `stay` calls it off |
+| `back` | to the one before |
+| `backup`, `backups`, `restore NAME` | copies of the world |
+| `bring FOLDER` | take over the world, the key and the settings of a server that ran without a launcher, from its `world_saves` |
+| `remove` | it does not begin with the computer any more. Its home stays |
+
+**A new release:** `python installer/build.py --folder`, then `add build/lore-0.4.0`, `try 0.4.0`, `use 0.4.0`.
+
+- **If the new one does not come up** within a minute, the world goes back to how it was, and the old one runs again. That holds if the power fails in the middle, too: the next start puts it right.
+- **Once it has come up, nothing goes back by itself.** People may have played since. `back` is for you to say.
+- **`back` keeps the world as it is,** if the older version can still read it. If not, it says from when the copy is that it can go on with, and wants `--old-world`. What people did since then stays in `backups`.
+- **Copies:** the last 20, and for each version you still have the one it can go back to. They are on the same disk, so put one somewhere else now and then. `server.key` is in them: give them to nobody.
+- **It begins when you sign in,** from the first `use` on, and not when the computer starts. If something else began under the same name until then, that file is kept in the home as `startup.before.cmd`.
+- **For a fork beside lore:** `--called my-fork`, a home and a `--port` of its own.
+- **Another launcher:** `leave`, then `python -m launcher --home D:/lore-server setup .` in the folder of a newer version, then `start`. The server goes on meanwhile.

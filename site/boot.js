@@ -5,7 +5,7 @@ export const PYTHON = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
 const $ = (id) => document.getElementById(id);
 const canvas = $("world"), state = $("state"), over = $("over");
 const events = [], heard = [], done = new Map();
-let line = null, closed = false, wanted = false, playing = false;
+let line = null, closed = false, wanted = false, playing = false, release = null;
 
 // ---- other hands. Work waits here until somebody who has said that they are ready takes it. It stays written down until it is done, so whoever breaks, or never comes, loses nothing.
 const TWO = 2, LONG = 30000, EARLY = 60000, AGAIN = 6;  // jobs under way with each, milliseconds until one counts as stuck, and until one should have said that it is ready, and how often a worker is begun anew
@@ -106,9 +106,26 @@ function dial() {
   line.onclose = line.onerror = () => { closed = true; };
 }
 
+// ---- another release. The server may come back as one, and then this page and the game in it are of no more use. While it is away nobody answers, and that means no.
+async function moved() {
+  try {
+    const now = (await (await fetch("status.json", { cache: "no-store", signal: AbortSignal.timeout(5000) })).json()).release;
+    return Boolean(release && now && now !== release);
+  } catch { return false; }
+}
+
+async function renew() {
+  playing = wanted = false;  // or the page would ask whether one really wants to leave
+  over.textContent = "There is a new release. Loading it ..."; over.style.display = "block";
+  lore.say("There is a new release. Loading it ...");
+  await Promise.race([new Promise((go) => lore.py ? lore.py.FS.syncfs(false, go) : go()), new Promise((go) => setTimeout(go, 3000))]);  // the key of one's name is in there
+  location.reload();
+}
+
 // ---- Python
 async function wake() {
   const status = await (await fetch("status.json")).json().catch(() => null);
+  release = status?.release ?? null;
   if (status) {
     $("server").textContent = `${status.name || "This server"}. ${status.players} of ${status.most} are playing. ${status.survival ? "Survival" : "Tutorial"}, ${status.pvp ? "and players can hurt each other" : "and nobody can hurt you but the land"}.`;
     if (status.about) $("about").textContent = status.about;
@@ -164,21 +181,26 @@ $("form").addEventListener("submit", (e) => {
   dial(); fit();
   game.begin(name, $("password").value, Number($("start").value));
   let tries = 0, shown = false, kept = performance.now();
+  const MOST = 16;  // tries, which is about two minutes: as long as a server may take to come back as another release
+  const back = () => setTimeout(async () => {  // a little later each time
+    if (await moved()) { renew(); return; }
+    events.length = 0; dial(); game.begin(name, $("password").value, Number($("start").value)); requestAnimationFrame(turn);
+  }, Math.min(800 * 1.6 ** tries++, 10000));
   const turn = () => {
     const why = game.step();
-    if (why === "The server is gone" && shown && tries < 8) {  // it may only have been the line: try again, a little later each time
+    if (/^The server is (gone|closing)$/.test(why ?? "") && shown && tries < MOST) {  // it may only have been the line, or it comes back at once
       over.textContent = "Finding the server again ..."; over.style.display = "block"; wanted = false;
-      const again = tries++;
-      setTimeout(() => { events.length = 0; dial(); game.begin(name, $("password").value, Number($("start").value)); requestAnimationFrame(turn); }, 800 * 1.6 ** again);
+      back();
       return;
     }
-    if (why !== undefined && why !== null && !(tries && tries < 8 && /^(The server does not answer|.*is already playing)$/.test(why))) {
+    if (why !== undefined && why !== null && !(tries && tries < MOST && /^(The server does not answer|.*is already playing)$/.test(why))) {
       playing = wanted = false; lore.hold(false); line?.close(); lore.keep();
       canvas.style.display = "none"; $("door").style.display = ""; $("play").disabled = false; document.title = "lore";
       lore.say(why);
+      moved().then((yes) => { if (yes) renew(); });  // that may be all that was wrong
       return;
     }
-    if (why !== undefined && why !== null) { setTimeout(() => { dial(); game.begin(name, $("password").value, Number($("start").value)); requestAnimationFrame(turn); }, 1500 * tries++); return; }
+    if (why !== undefined && why !== null) { back(); return; }
     if (tries && wanted) { tries = 0; over.textContent = "Click to look around"; show(); }
     if (!shown && wanted) { shown = true; canvas.style.display = "block"; $("door").style.display = "none"; canvas.focus(); grab(); show(); lore.keep(); }
     if (performance.now() - kept > 15000) { kept = performance.now(); lore.keep(); }

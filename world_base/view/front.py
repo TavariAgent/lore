@@ -21,6 +21,7 @@ from ..world.net import PORT, VERSION
 from ..world.planet import face_of
 from ..world.starts import Start, starts
 from ..world.store import SAVES
+from ..world.text import NAMES, fair_name
 from . import gl
 from .board import FAINT, GOLD, INK, Board, Column, Entry
 from .chart import country, marked
@@ -305,6 +306,9 @@ class Front:
         name = self._typed["name"].strip()
         if not name:
             self._join(True)
+            return
+        if not fair_name(name):
+            self._sorry, self._at = NAMES, "name"
             return
         try:
             safe.ready()

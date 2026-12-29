@@ -89,7 +89,7 @@ class Heaven:
             way, key = sun, _mix((0, 0, 0), hue, shining * (1 - 0.86 * cover))
         else:
             way, key = moons[best][0], _mix((0, 0, 0), moons[best][2].hue, lights[best] * 1.6 * (1 - shining / 0.02) * (1 - 0.8 * cover))
-        night = tuple(part + 0.9 * sum(lights) * hue for part, hue in zip(_NIGHT, (0.75, 0.9, 1.2), strict=True))
+        night = tuple((part + 0.9 * sum(lights) * hue) * (1 + 0.45 * cover) for part, hue in zip(_NIGHT, (0.75, 0.9, 1.2), strict=True))
         dome = _mix(night, _mix((1.0, 1.0, 1.0), (1.02, 0.82, 0.80), dusk * 0.8), day)
         dome = _grey(_mix(dome, tuple(part * 0.90 for part in dome), cover), 0.5 * cover)
         air = _mix(tuple(0.32 * part for part in night), _mix((1.0, 1.0, 1.0), (1.20, 0.84, 0.66), dusk), day)

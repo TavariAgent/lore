@@ -38,7 +38,7 @@ from ..world.air import warmth
 from ..world.body import EYE, TICKS, UNIT, Body
 from ..world.beasts import spirit
 from ..world.combat import BEADS, BOW, CASTERS, IN_HAND, MELEE, MOSS_STAFF, WAND, Event, gone, window
-from ..world.crafts import POUR_MANA, POURS, STAIR_MANA, batter, bring, gather, mow, drag, ghost_stairs, outline, pour, rob, scoop, strip, use
+from ..world.crafts import POUR_MANA, POURS, STAIR_MANA, batter, bring, gather, mow, drag, ghost_stairs, outline, pour, rob, scoop, strip, unmoved, use
 from ..world.figures import BODIES, Colour
 from ..world.confirm import Facing, Link, Person, Say, Server, Style, enter
 from ..world.net import NoEntry, own_key, visit
@@ -59,7 +59,7 @@ from ..world.ring import FACE_STEPS, QUAD_BITS, STEPS_PER_M
 from ..world.quests import QUESTS, current
 from ..world.runner import SisterRunner
 from ..world.starts import starts
-from ..world.store import SAVES, Store, put_aside
+from ..world.store import SAVES, Store, TooNew, put_aside
 from ..world.stream import Streamer
 from ..world.surface import U64, Patch
 from ..world.wards import PILE, near_heaps
@@ -81,7 +81,7 @@ from .fire import CANOPY, Fire, Light, shine
 from .front import Front
 from .kit import Kit
 from .grip import FOLLOW, WAITS, Angles, Grip, way_of
-from .hands import Aim, aimed, hint, middle, planned
+from .hands import Aim, aimed, hint, middle, planned, slipped
 from .homes import Homes, Spot
 from .mists import Mists
 from .rain import Rain
@@ -269,6 +269,7 @@ class Game:
             self.yaw = math.pi / 2
         aloft = self.me.admin and not self.me.life.riding and self.body.z - self.ground.top(self.body.x, self.body.y) > 3 * STEPS_PER_M
         self.fly, self.levels, self.lamp = aloft, False, False
+        self.pulled = 0  # what hung on us in the last frame, by its number
         self.blast = 1_000_000_000  # joules
         self.took = ""
         self.sure = 0  # strikes the server has agreed to
@@ -376,9 +377,12 @@ class Game:
         elif does == "art":
             self._art()
         elif does == "take" and (self.me.life.dragging or self.aim.work and self.aim.work.moves):
-            work = self.aim.work
+            work, self.pulled = self.aim.work, 0
             if drag(self.me, 0) if self.me.life.dragging else work is not None and drag(self.me, work.number):
                 self.sound.play("wield", 0.6)
+        elif does == "take" and self.fly:
+            self.sound.play("no", 0.5)
+            self.say("You are flying", f"{KEYS.spell('fly')} to walk. Then your hands can take hold.", passing=True)
         elif does == "take":
             if self.aim.work and rob(self.me, self.aim.work.number):
                 self.sound.play("wield", 0.7)
@@ -522,9 +526,10 @@ class Game:
     def undo(self, number: int, thing: int) -> bool:
         """One tug at something on a body."""
         had = self.ground.works.all.get(number)
+        why = unmoved(self.me, number, thing)  # asked first, since a tug takes its time even if nothing comes of it
         if had is None or not strip(self.me, number, thing):
-            if had is not None and had.bag and self.me.tick >= self.me.ready:
-                self.say("Your bag is full", passing=True)
+            if why:
+                self.say(why, passing=True)
             return False
         got = self.ground.works.all.get(number) != had
         self.sound.play("gather" if got else "wield", 0.8 if got else 0.3)
@@ -814,6 +819,8 @@ class Game:
                 if self.me.life.survival and not things.count(self.me.life.bag, things.ARROW):
                     self.sound.play("no", 0.6)
                     self.say("No arrows", "Sticks, flint and fibre make eight.", passing=True)
+                elif self.me.life.winded:
+                    self.say("You are out of breath", passing=True)
             elif self.me.life.mana < cost(0):
                 self.sound.play("no", 0.6)
                 self.say("No mana", "Sit with M, and it gathers.", passing=True)
@@ -967,6 +974,13 @@ class Game:
             long = length(way)
             x, y, z = (at + part * 4 * STEPS_PER_M // long for at, part in zip(own, way, strict=True))
             self.cast.draw_spirit((x, y, z), eye, spirit(shape, colour), size * (0.25 + 0.75 * fresh), now + i * 1.7, laugh)
+
+    def _keep_hold(self) -> None:
+        """Say so if what we pulled no longer comes along. Else one walks on, and wonders why the arms swing."""
+        was, self.pulled = self.pulled, self.me.life.dragging
+        if was and (words := slipped(self.ground.works.all.get(was), self.me.life, self.fly)):
+            self.sound.play("wield", 0.4)
+            self.say(*words)
 
     def _step(self, before: tuple[int, int, int]) -> None:
         """The sound of our own feet."""
@@ -1150,6 +1164,8 @@ class Game:
     def _throw(self, now: float) -> None:
         """Let the weapon fly, as soon as the hands are free. `now` is the frame's, not a newer one."""
         grip, me = self.grip, self.me
+        if grip.held and me.life.held == BOW and me.life.winded:  # nobody holds a string without breath
+            grip.drop()
         if not grip.held or grip.thrown < 0:
             return
         if me.life.held in THROWN:
@@ -1553,7 +1569,7 @@ class Game:
         self.people.draw(eye, now, passed, self.heading, self.pitch, (target.width, target.height))
         self._seen_from = eye
         self.rides.draw(eye, now)
-        self.carts.draw(eye, now, passed)
+        self.carts.draw(eye, own, now, passed)
         self.company.update(now, passed, self.heading)
         self.company.draw(self.ctx, eye, now)
         feet = ((own[0] - eye[0]) / STEPS_PER_M, (own[1] - eye[1]) / STEPS_PER_M, (own[2] - EYE - eye[2]) / STEPS_PER_M + self.moves.sitting * 0.7)
@@ -1687,7 +1703,8 @@ class Game:
             (_, x, y, _, _), good = self.plan_at
             why = "This ground is everyone's. Build a little further out" if not self.me.admin and self.ground.shared(x, y) else "Nothing to hold on to here"
             return ((piece.name.capitalize(), 18, GOLD), ("[left] put it down   [turn] turn   wheel: higher or lower   [right] stop" if good else why, 14 if good else 18, INK if good else WARN))
-        words = hint(self.me, self.aim) or self._aboard() or self._behind()
+        low = "You are flying, close to the ground   [fly] walk" if self.fly and self.body.grounded else ""
+        words = low or hint(self.me, self.aim) or self._aboard() or self._behind()
         return ((words, 15, INK),) if words else ()
 
     def _behind(self) -> str:
@@ -1776,6 +1793,7 @@ class Game:
                 self.before = (self.body.x, self.body.y, self.body.z)
 
             self._feel(now)
+            self._keep_hold()
             for said in self.link.said:
                 self.chat.hear(said, now)
             self.link.said.clear()
@@ -1914,7 +1932,7 @@ def main() -> None:
                 finally:  # whatever goes wrong, what the server agreed to is kept
                     again = game.again and not options.join
                     game.close()
-            except NoEntry as why:
+            except (NoEntry, TooNew) as why:
                 sorry = str(why)
                 print(f"[lore] {why}")
                 if not straight:  # back to the first page, which says so

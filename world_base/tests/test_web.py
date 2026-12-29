@@ -141,6 +141,8 @@ def test_who_comes_through_a_tunnel_is_not_the_one_at_home():
     assert who(asked(host="play.example.com", cf_connecting_ip="9.9.9.9"), "127.0.0.1") == "9.9.9.9"
     assert who(asked(host="localhost", x_forwarded_for="1.1.1.1, 8.8.8.8"), "127.0.0.1") == "8.8.8.8"  # the last one is what the tunnel itself wrote
     assert who(asked(host="play.example.com"), "127.0.0.1") not in web.HERE  # a tunnel that says nothing
+    assert who(asked(host="localhost", cf_connecting_ip="1.1.1.1\n[lore] Joe\x1b[2J"), "127.0.0.1") == "a tunnel"  # or nonsense
+    assert who(asked(host="localhost", cf_connecting_ip="0:0:0:0:0:0:0:1"), "127.0.0.1") not in web.HERE
     assert who(asked(host="localhost", cf_connecting_ip="127.0.0.1"), "127.0.0.1") not in web.HERE
     assert who(asked(cf_connecting_ip="1.1.1.1"), "9.9.9.9") == "9.9.9.9"  # whoever comes straight here may write what they like
 
@@ -155,7 +157,10 @@ def through(host, name, address):
                 other.sendall(data)
         except OSError:
             pass
-        other.close()
+        try:
+            other.shutdown(socket.SHUT_WR)  # as real ones do. To close it at once would throw away what is still on its way, and with it why somebody was refused
+        except OSError:
+            pass
 
     def tunnel():
         one, _ = door.accept()
@@ -279,7 +284,7 @@ def test_a_service_says_how_it_begins(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(service, "_starter", lambda: tmp_path / "begin" / "it.cmd")
     monkeypatch.setattr(service.subprocess, "run", lambda *_, **__: None)
     service.install(["--survival", "--public", "The Long Night"])
-    assert (tmp_path / "begin" / "it.cmd").exists() and service._flags()[-1] == "The Long Night"
+    assert (tmp_path / "begin" / "it.cmd").exists() and service._flags() == [] and "public = The Long Night" in (tmp_path / "server.properties").read_text(encoding="utf-8")
     with pytest.raises(SystemExit):
         service.order("who")  # it does not run
     service.remove()

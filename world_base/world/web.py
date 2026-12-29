@@ -20,6 +20,8 @@ from pathlib import Path
 from secrets import token_bytes
 from typing import Any, Final
 
+from .text import ip_of
+
 _MAGIC: Final = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"  # from RFC 6455: it says "yes, I do know what a WebSocket is"
 HEAD_MOST: Final = 16 * 1024  # bytes of a question
 HERE: Final = ("127.0.0.1", "::1")
@@ -84,7 +86,8 @@ def who(asked: Question, place: str) -> str:
         return place
     behind = asked.heads.get("cf-connecting-ip") or asked.heads.get("x-forwarded-for", "").rpartition(",")[2].strip()
     if behind:
-        return "through " + behind if behind in HERE else behind[:60]
+        behind = ip_of(behind)  # in the one usual way, so that nobody at home can be written differently
+        return "through " + behind if behind in HERE else behind or "a tunnel"  # one that says nonsense says nothing
     host = asked.heads.get("host", "").lower()
     return place if (host if host.endswith("]") else host.rpartition(":")[0] or host) in HOSTS else "a tunnel"
 
@@ -186,14 +189,14 @@ class Site:
         if "/index.html" in self.pages:
             self.pages["/"] = self.pages["/index.html"]
 
-    def front(self, name: str = "", pictures: Path = PICTURES) -> None:
+    def front(self, name: str = "", pictures: Path = PICTURES, installer: str = "latest") -> None:
         """The page that says what this is, for people who have only heard of it. It is at `/home/`. If the game is at play.example.com, then example.com and
-        www.example.com show it too, once the tunnel brings those here."""
+        www.example.com show it too, once the tunnel brings those here. `installer` is the page of the release that runs here: with another one, nobody could join."""
         for each in sorted(pictures.glob("*.jpg")):
             if not each.is_symlink():
                 self.put("/pictures/" + each.name, each.read_bytes(), ".jpg")
         if page := self.pages.get("/home/index.html"):
-            self.put("/home/index.html", page.body.replace(b"{{play}}", f"https://{name}/".encode() if name else b"/"), ".html")
+            self.put("/home/index.html", page.body.replace(b"{{play}}", f"https://{name}/".encode() if name else b"/").replace(b"{{installer}}", installer.encode()), ".html")
             self.pages["/home"] = self.pages["/home/"] = self.pages["/home/index.html"]
             above = name.lower().partition(".")[2]
             self.fronts = frozenset((above, "www." + above)) if "." in above else frozenset()

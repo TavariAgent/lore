@@ -444,3 +444,39 @@ def test_two_who_clear_the_same_outline_agree_that_it_is_gone():
     assert one.link.refused + two.link.refused == 1
     assert not any(number in ground.works.all for ground in (one.ground, two.ground, table.server._ground))
     assert not table.guest(one.link).flags and not table.guest(two.link).flags
+
+
+def test_a_sword_left_with_the_body_is_not_in_the_hand():
+    table = Table()
+    who, _ = table.sit()
+    twin = table.guest(who.link).person
+    sword = things.gear(things.SWORD, 2)
+    for person in (who, twin):
+        person.life.survival, person.life.held = 1, things.FISTS
+        assert things.receive(person.life, sword, 1)
+        person.life.held = things.SWORD
+        fall(person)
+        assert person.life.held == things.FISTS and things.in_arms(person.life)[0] == 0
+        person.life.survival, person.life.held = 0, things.SWORD
+        fall(person)
+        assert person.life.held == things.SWORD  # the tutorial lends one, bag or no bag
+
+
+def test_why_nothing_comes_off_a_body():
+    from world_base.world.crafts import strip, unmoved
+    from world_base.world.wards import heap
+    table = Table()
+    who, _ = table.sit()
+    heap_ = heap((things.STONE, 5), who.body.x, who.body.y, who.body.z, who.tick, 0)
+    who.ground.works.all[heap_.number] = heap_.now
+    who.life.winded = 1
+    assert unmoved(who, heap_.number, 0) == "You are out of breath" and not strip(who, heap_.number, 0)
+    who.life.winded, who.ready = 0, who.tick + 5
+    assert unmoved(who, heap_.number, 0) == "" and not strip(who, heap_.number, 0)  # in a moment
+    who.ready = 0
+    who.body.x += 9 * M
+    assert unmoved(who, heap_.number, 0) == "That is too far away" and not strip(who, heap_.number, 0)
+    who.body.x -= 9 * M
+    who.life.bag = (things.STONE, things.MOST)
+    assert unmoved(who, heap_.number, 0) == "Your bag is full" and not strip(who, heap_.number, 0)
+    assert unmoved(who, 12345, 0) == ""

@@ -512,3 +512,29 @@ def test_mythic_things_are_rare_and_whole():
     assert spirit_in(things.make_of(piece)._replace(wear=7).number) == spirit_in(piece)  # wear changes nothing about it
 
 
+@pytest.mark.parametrize("over", [2, 4, 6])
+def test_a_bat_hits_whoever_stands_still_below_it(calm, over):
+    """However high it circles, it comes down before it leaps, and does not bite the air over them."""
+    table = table_with()
+    alone(table.server.wild)
+    me, _ = table.sit()
+    c = fiends.make(table.server.wild, BAT, me.body.x + 3 * M, me.body.y, me.body.z + over * M)
+    leapt = []
+    for _ in range(20 * TICKS // 8):
+        was = c.mood
+        live(table, me, ticks=8)
+        if c.mood == Mood.LUNGE != was:
+            leapt.append(abs(c.z - me.body.z))
+    assert len(leapt) > 1 and max(leapt) < 4 * M
+    assert me.life.vigour < me.life.most_vigour and me.link.refused == 0
+
+
+def test_a_bat_comes_down_into_a_ravine(calm, monkeypatch):
+    table = table_with()
+    alone(table.server.wild)
+    me, _ = table.sit()
+    real, x0, y0 = table.server._ground.top, me.body.x, me.body.y
+    monkeypatch.setattr(table.server._ground, "top", lambda x, y: real(x, y) + (0 if max(abs(x - x0), abs(y - y0)) < 2 * M else 9 * M))
+    fiends.make(table.server.wild, BAT, x0 + 4 * M, y0, me.body.z + 11 * M)
+    live(table, me, ticks=20 * TICKS)
+    assert me.life.vigour < me.life.most_vigour and me.link.refused == 0

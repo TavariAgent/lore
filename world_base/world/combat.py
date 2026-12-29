@@ -21,7 +21,7 @@ from .life import POINT, Life
 from .runes import Sheet
 from .energy import COLD, FORCE, HEAT, lands
 from .gems import sum_of
-from .things import (BONE, FAMILIES, HIDE, JELLY, RAW_MEAT, SHIELD, VOLCANIC, chosen, exchange, like, make_of, receive, unworn, wear_down)
+from .things import (BONE, FAMILIES, HIDE, JELLY, RAW_MEAT, SHIELD, VOLCANIC, best, chosen, exchange, like, make_of, receive, unworn, wear_down)
 from .planet import apart
 from .ring import STEPS_PER_M
 from .spirits import Deal, Harmony
@@ -460,6 +460,8 @@ def fall(who: Person) -> None:
     ward = wards.watching(life)
     held = ward is not None and ward.nature == wards.RAISES
     wards.scatter(who, ward)
+    if life.survival and life.held != FISTS and best(life, life.held) < 0:
+        life.held = FISTS  # or they would go on with a sword that lies beside their body
     if ward is not None and held:
         life.down, life.spared = who.tick + wards.LIES, life.lived + wards.TIRED
         life.vigour = POINT

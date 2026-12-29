@@ -242,6 +242,8 @@ player's place. Copy the file to back a world up. `reset`, or `--dev --fresh`, b
 - A player's place is written every 5 seconds and on leaving.
 - Nothing refused is ever written.
 - A profile has a seal: a keyed BLAKE2 hash of its row, with a key from `seal.key` beside the save. A row that somebody changed by hand no longer fits it, and the server says whose it is. It is still used, since the likeliest reason is a host who meant it. A name itself is proven by its player's own key (`net.py`).
+- **`SAVE`** in `store.py` is the number of how things are written, and it is kept in the file. **Raise it when an older release could no longer read all of it:** a new row at the end of `KINDS` or `PIECES`, a new field of `Life`. An older one then refuses the file. Otherwise it would leave out what it does not know, and write the rest down without that.
+- `SAVES` is `world_saves` beside the game, or what `LORE_SAVES` says.
 - The generator's version is in the file's name. When the land changes a new file begins,
   because old holes would hang in the air. The old file is left alone.
 
@@ -635,6 +637,7 @@ In `world_base/world`, which never needs a GPU (`world_base/view` does):
 | `wire.py`, `net.py` | bytes, sockets, names |
 | `safe.py` | the locked line |
 | `lists.py` | lists of servers: keeping one, being on one, asking |
+| `text.py` | the door for words: names, chat, addresses |
 | `pia.py` | the port PIA forwards |
 | `web.py` | HTTP and WebSocket |
 | `store.py` | the save file |
@@ -968,12 +971,15 @@ It does not climb back up in a second pipe: there is no pressure yet.
 - **The line is locked** (`safe.py`) after two frames: the player's `Hello` with a fresh key, and the server's `Riddle` with its lasting key and a fresh one. Every frame after that goes through ChaCha20-Poly1305 with a number of its own.
   The proofs of name and password hang on a hash of that handshake, so none of them is worth anything on another line. A player's key for a name is made from the server's *public key*. An impostor who shows somebody else's cannot finish the handshake, and one who shows their own gets another key.
   With a new `server.key` the old keys of names mean nothing, so they are forgotten.
+- **Words of others** go through `text.py` before they are shown, kept or logged. A name that doesn't fit is refused, and they are told why. In chat what can't be seen is taken out, so every language and emoji may be spoken. **Never log a player's own words any other way:** with a line end in them they could write lines of their own into the log.
 - **What anyone may ask** without a handshake: `Ask` and `Here` (`lists.py`). They and `Hello` and `Refused` are the first in `carry`, and stay there, so that any two versions can tell each other that they do not fit.
 - **The list** (`Directory`) believes nothing it is told but a port. It goes back to the address the call came from and asks there, in threads, once a minute. `Teller` is the other side. `known` reads `servers.txt`, and an https text it points to, but only one step far.
 - **PIA** (`pia.py`) is asked every ten seconds through its own `piactl`. `Outside` in `host.py` opens a second door at the port it names, and closes the last. The first door stays, for whoever hosts. `Teller.sure` asks again right before every word to a list, since without PIA it would come from the home address.
 - **A much-dug world** goes to newcomers in frames of 4096 holes that are packed once for everybody (`Dug`), with only the newest in `Welcome`. 400,000 holes cost the server 0.9 s for each newcomer before that.
 - **Everyone's ground.** `Ground.commons` are the starts on a hosted world. `_strike`, `outline` and `pour` refuse there, on both sides alike.
 - **To change the protocol**, raise `VERSION`.
+- **`settings.py`** has each setting once: its flag, its line in `server.properties`, what it may be and what it is for. **For a new one add a line there** and use it in `host.py`. With flags and no `--settings` the file is not read. That is on purpose: the game starts servers for friends that way, and they must not come up as the main one.
+- **What a server without a window tells** (`--by-file`): every second its main loop writes `alive` beside the save, with the release, its process, its port, since when, and how many play. If the world hangs, that stops. Orders come from `orders.txt`, and `stop` ends it with 0. `/status.json` has the release too, so that an open page notices when it changes.
 
 ### Browsers at the same door
 
@@ -1029,6 +1035,41 @@ The server decides what is loose, since it alone knows every hole. Players see i
 moment before it is confirmed, as with digging. Bolts of magma and ice are the same thing with
 another material and a residue.
 
+## The launcher
+
+It is for a server that keeps several versions of the game and goes from one to another. [Hosting](hosting.md) has its commands.
+
+- **`python installer/build.py --folder`** makes a version in `build/`: a whole game with its Python, about 120 MB. With changes that are not committed it wants a name of its own, `--as 0.4.0-mine`. Plain numbers are for a release as it was committed, since the website links to the installer of that name.
+- **`python -m launcher add <folder>`** copies it beside the others, and lets it check itself before it counts. It is there whole or not at all. Nothing in there changes any more: it is compiled when it is made, and runs with `-B`.
+- **`launcher/` never imports the game,** and needs nothing but Python. It has to outlive every version.
+- **The world is beside the versions,** in `world_saves`, and they share it. `forget` never touches it.
+
+**The keeper** (`keeper.py`) is a process without a window that stays with the server. There is one for each home, since it holds a lock that the system lets go of when it ends, however it ends.
+
+- **If the server breaks** it is begun again after 2 seconds, then ever more slowly, up to 5 minutes. So is one that has not come up after 2 minutes, or whose world has stood still for 2.
+- **If the keeper is gone** the server goes on. The next `start` takes it over and doesn't begin a second one. `process.py` tells whether it is still the same one: the number of a process is used again, so when it began belongs to it.
+- **If somebody says stop**, to the keeper or to the server itself, it stays stopped until `start`.
+- It is asked through files in `asks/`, and says what it does in `state.json`. `launcher.log` has when and why, `server.log` what the server said.
+
+**From one version to another** (`keeper.py`, and `worlds.py` for the copies). What is about to happen is written into `launcher.json` before it is done, as `switch`:
+
+1. *asked.* The new version has looked at the world's save number and at the settings, and people are being told. Nothing is touched. Broken off here, the old one simply runs again.
+2. *ready.* The old one has ended, the world is copied, and the name of the copy is written down. Broken off here, the world is brought back from it.
+3. The new one is up and calls itself by the right name. `version` and `before` are written, and `switch` goes.
+
+`test_switch.py` pulls the plug before and after every file that is written or moved on the way. If a world can't be brought back, a full disk say, nothing runs until `start` has managed it. Rather no server than one on half a world.
+
+**Its own place** (`installed.py`). `setup` copies the launcher and the Python of a version into the home, so that no version and no working folder can take it away. `lore-server.cmd` there is all of its commands (`doing.py`), or the menu (`panel.py`).
+
+What a version has to keep to. This is contract 1, `CONTRACT` in `release.py`. If an older launcher could no longer run us, it goes up:
+
+- `version.json` has `name`, `release`, `protocol`, `land`, `save`, `contract`, `commit`, `changed` (made from files that were not committed) and `start`. That is the command, begun in the version's own folder, its first word a path from there. The server's flags come after it.
+- `settings` in there is a program of its own for `server.properties`, since the launcher knows no setting. With the file it says what stands in it, with a name and a value it changes that, `--alone PORT` makes the server one that nobody else hears of, and `--flags LIST` takes over a `service.json`. Whoever adds a setting that makes a server known has to turn it off in `alone`. Without this program there is no `try`.
+- With `--check` after the flags it says whether they and `server.properties` are right, ends with 0 if so, and opens nothing.
+- `server.properties`, beside the worlds, is what it is started with. A setting it doesn't know is wrong, so an older version may refuse a newer one's file.
+- `LORE_SAVES` says where the worlds are. In there it is `hosted*/world_<seed>_v<land>.db`, and `PRAGMA user_version` is the save number. A number higher than its own it refuses.
+- `alive` and `orders.txt`, as told under what a server without a window does. Ended on purpose it ends with 0 and takes `alive` away. If it broke, `alive` stays: a keeper that did not begin it can't tell otherwise. Orders from before it began it throws away.
+
 ## The installer
 
 `installer/build.py` fetches the Python that python.org makes for Windows, the one without the GIL, checks its hash, puts the packages into it, adds the game as git knows it, and lets NSIS pack that. It runs on Linux as well. `world_assets/hoakit.bin` goes in if it is there.
@@ -1036,4 +1077,4 @@ another material and a residue.
 - **`python314t._pth`** beside that Python makes it look into its own folders and the game's, and nowhere else. Another Python on the same computer cannot get in its way.
 - **`play.pyw`** is what the shortcut starts. There is no window for text, so what the game says is in `world_saves/last.log`, and if it breaks, a message says so.
 - **It installs for one person,** into `%LOCALAPPDATA%\Programs\lore`, since `world_saves` is inside and has to be writable. An update empties every folder but that one. So it refuses a folder with anything else in it, and refuses while the game or a server runs. Run again, it asks whether to update or remove. Removing keeps `world_saves` unless one ticks it.
-- **For a new release:** the number in `pyproject.toml`, a heading in `CHANGES.md`, `python installer/build.py`, then a release on GitHub with the installer and `SHA256SUMS.txt` attached. If a rule changed, `VERSION` in `net.py`, too, and the main server gets the same files.
+- **For a new release:** the number in `pyproject.toml` and in `world_base/release.py`, a heading in `CHANGES.md`, `python installer/build.py`, then a release on GitHub with the installer and `SHA256SUMS.txt` attached. If a rule changed, `VERSION` in `net.py`, too, and the main server gets the same files.

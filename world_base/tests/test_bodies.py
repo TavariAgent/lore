@@ -156,3 +156,83 @@ def test_what_one_sees_of_oneself():
         assert {"body", "leg_left", "shin_right", "boot_left", "coat", "skirt"} <= seen
         assert not seen & {"head", "helm", "arm_left", "sword", "shield", "plate_left", "plate_right", "wing_left"}
         pose_matrices(_below(whole), poses.person(0.2, 5, 1.0), np.eye(4))  # nothing hangs from what is not there
+
+
+def test_slow_legs_walk_too():
+    """Behind a loaded cart one goes two metres a second. The feet of whoever does that stay where they are put."""
+    from world_base.view.poses import Pace
+    for speed in (1.0, 2.0, 5.0):
+        most = max(abs(poses.gait(part / 40, speed)[0]["leg_left"].pitch) for part in range(40))
+        pace, turned = Pace(), 0.0
+        for _ in range(240):
+            before = pace.stride
+            pace.go(speed / 60, 0.0, 1 / 60)
+            turned += (pace.stride - before) % 1.0
+        steps = turned / 4
+        assert most > 12 and 0.8 < steps < 2.6
+        assert 0.6 < speed / steps / (2.4 * (most / 36.7)) < 1.4  # as long as the legs reach
+
+
+def test_a_cart_comes_along_smoothly_and_its_wheels_roll_forward():
+    from world_base.view.carts import HITCH, _Rolled, trail
+    from world_base.world.ring import STEPS_PER_M as M
+    from world_base.world.works import BY_NAME, Work
+    x, y = 10**10, 10**10
+    was = _Rolled(Work(1, BY_NAME["hand cart"], x, y, 0, 0, 0, (), stands=True))
+    moved = []
+    for frame in range(1, 181):  # three seconds north at 5 m/s
+        to = trail(was, x, y + HITCH + round(frame * 5 * M / 60))
+        moved.append(to[1] - was.y)
+        was.roll(to[0] - was.x, to[1] - was.y, 1 / 60)
+        was.x, was.y = to
+    assert max(moved) - min(moved) <= 2 and abs(sum(moved) - 15 * M) < 3 and abs(was.gone - 15) < 0.1
+    assert trail(was, was.x, was.y + M) == (was.x, was.y)  # walking back to it pushes nothing
+    heading, gone = was.heading, was.gone
+    was.roll(0, -M // 100, 1 / 60)
+    assert was.heading == heading and was.gone < gone
+    wheel = next(part for part in __import__("world_base.view.carts", fromlist=["_hand_cart"])._hand_cart(0).parts if part.name == "left")
+    top = pose_matrices(_figure(wheel), {"left": Turn(pitch=20)}, np.eye(4))[0] @ (0, 0, 10, 1)
+    rest = pose_matrices(_figure(wheel), {}, np.eye(4))[0] @ (0, 0, 10, 1)
+    assert top[1] > rest[1]  # the top of a wheel goes the way the cart does
+
+
+def test_whoever_pulls_keeps_hold_while_the_legs_walk():
+    """Arms that swung along with the legs went right through the shafts."""
+    from world_base.view.carts import _hand_cart, _spring_cart
+    from world_base.world.figures import dressed
+    from world_base.world.ring import STEPS_PER_M as M
+    from world_base.world.wagons import HITCH
+    from world_base.world.works import BY_NAME, PIECES
+    figure = dressed(0, 9, 0, -1, ())
+    names = [part.name for part in figure.parts]
+    for name, cart in (("hand cart", _hand_cart(0)), ("spring cart", _spring_cart(0))):
+        bar = max((box for box in cart.parts[0].boxes if box.slot == HORN), key=lambda box: box.y0)  # what lies across, in front
+        ahead, high = (bar.y0 + bar.y1) / 2 * cart.cell / M - HITCH / M, (bar.z0 + bar.z1) / 2 * cart.cell / M
+        for speed in (0.8, 1.25, 2.7, 5.0):
+            legs = []
+            for part in range(20):
+                pose = poses.person(part / 20, speed, 0.0, pulls=poses.HOLDS[PIECES[BY_NAME[name]].rolls])
+                placed = pose_matrices(figure, pose, standing(figure, 0, 0, 0, 0.0))
+                for arm, side in (("arm_left", -5.5), ("arm_right", 5.5)):
+                    hand = placed[names.index(arm)] @ (side, -0.5, 12, 1)
+                    assert abs(hand[1] - ahead) < 0.12 and abs(hand[2] - high) < 0.17
+                legs.append(pose["leg_left"].pitch)
+            assert max(legs) - min(legs) > 15
+    free, strikes = poses.person(0.25, 5, 0.0), poses.person(0.25, 5, 0.0, blade=(0.0, 0.0, 1.0), pulls=-16.0)
+    assert abs(free["arm_left"].pitch - free["arm_right"].pitch) > 30  # with nothing to hold they swing as ever
+    assert strikes["arm_right"].pitch < -50 and strikes["arm_left"].pitch > -30  # and one lets go to strike
+
+
+def _figure(part):
+    from world_base.world.figures import Figure
+    return Figure(128, (part,), ((0.5, 0.5, 0.5),) * 8)
+
+
+def test_names_behind_each_other_are_one():
+    from world_base.view.people import Tag, gathered
+
+    def tag(name, x, y=100.0, size=0.8, title="Level 3"):
+        return Tag(name, title, "", x, y, size, 1.0, True)
+    near, *rest = gathered([tag("Bat", 110, size=0.6), tag("Bat", 100, title="Level 9"), tag("Bat", 90, 110), tag("Ghoul", 100), tag("Bat", 700)])
+    assert (near.name, near.title, near.x) == ("Bat  \u00d73", "Level 9", 100) and sorted(each.name for each in rest) == ["Bat", "Ghoul"]
+    assert gathered([]) == []

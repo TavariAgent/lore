@@ -1,6 +1,6 @@
 """A server with no window, for others to join.
 
-    python -m world_base.host                        anyone who can reach this machine, port 4477
+    python -m world_base.host                        as server.properties beside the worlds says. The first time that is made: anyone who can reach this machine, port 4477
     python -m world_base.host --bind 100.64.0.7      only over the VPN whose address that is
     python -m world_base.host --password moss --admin Joe
     python -m world_base.host --survival --public "The Long Night"          for everyone, and on the list of servers
@@ -14,31 +14,35 @@ All of it is explained in documents/hosting.md.
 """
 
 import argparse
+import io
+import json
 import os
 import queue
 import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
+from .release import called, page_of
+from .settings import FILE, LIVE, Settings, add_flags, all_of, change, clash, given, made_of, read, shown
 from .world.body import Body
 from .world.confirm import Server
 from .world.creatures import Wild
 from .world.fluids import quickest
 from .world.ground import Ground
 from .world import pia
-from .world.lists import Directory, Teller, web_name
-from .world.net import PER_PLACE, PORT, VERSION, Host
+from .world.lists import Directory, Teller
+from .world.net import PORT, VERSION, Host
 from .world.nests import Cell
 from .world.ring import STEPS_PER_M
 from .world.runner import SisterRunner
 from .world.starts import starts
 from .world.safe import Unsafe
-from .world.store import SAVES, Store
+from .world.store import SAVES, Store, TooNew
 from .world.web import Site
 
 SEED: Final = 2026
@@ -123,91 +127,143 @@ class Outside:
             self.teller.stop()
 
 
-def main() -> None:
-    asked = argparse.ArgumentParser(prog="python -m world_base.host", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    asked.add_argument("--bind", default="", help="the address to listen on. Leave it out for all of this machine's")
-    asked.add_argument("--port", type=int, default=PORT)
-    asked.add_argument("--password", default="")
-    asked.add_argument("--admin", action="append", default=[], metavar="NAME", help="may type orders in the game. Say it again for more")
-    asked.add_argument("--players", type=int, default=32, metavar="N")
-    asked.add_argument("--throwaway", action="store_true", help="keep nothing")
-    asked.add_argument("--survival", action="store_true", help="nothing is given, and nobody says what there is")
-    asked.add_argument("--peaceful", action="store_true", help="players cannot hurt each other. Without it they can, but not within 100 m of home")
-    asked.add_argument("--per-address", type=int, default=PER_PLACE, metavar="N", help="connections from one address at once. 0 for as many as they like, if your VPN shows everyone by the same address")
-    asked.add_argument("--public", metavar="NAME", default="", help="be on the list of servers, by this name. Everyone who looks at it sees the address")
-    asked.add_argument("--about", default="", help="a line about it, for that list")
-    asked.add_argument("--list", action="store_true", help="keep a list of servers for others")
-    asked.add_argument("--inside", action="store_true", help="and take addresses on it that only work inside this network or VPN")
-    asked.add_argument("--pia", action="store_true", help="behind Private Internet Access: find out the port it lets through, and follow it")
-    asked.add_argument("--web", metavar="NAME", default="", help="the name by which a tunnel brings people here, like play.example.com. Then this server listens to this machine alone, and looks at no address on its list")
-    asked.add_argument("--no-site", action="store_true", help="show browsers no pages")
-    asked.add_argument("--signpost", metavar="FILE", type=Path, help="write the address there whenever it changes: a servers.txt, say")
-    asked.add_argument("--moved", metavar="COMMAND", default="", help="and run this then, with the address in LORE_ADDRESS")
-    asked.add_argument("--by-file", action="store_true", help=argparse.SUPPRESS)  # orders come from orders.txt beside the save: see service.py
-    asked.add_argument("--warp", action="store_true", help="move fluids with NVIDIA Warp, on the graphics card if there is one")
-    options = asked.parse_args()
-    if options.pia and options.bind:
-        asked.error("--pia listens where PIA says, so leave out --bind")
-    known_as = "wss://" + options.web.lower().removeprefix("https://").removeprefix("wss://").rstrip("/") if options.web else ""
-    if known_as and (options.pia or not web_name(known_as)):
-        asked.error("--web wants a name like play.example.com, and no --pia beside it")
+def aloud() -> None:
+    """Every name and every word can be written down. On Windows a file would only take the letters of this country, and anyone else's name would stop the server."""
+    for each in (sys.stdout, sys.stderr):
+        if isinstance(each, io.TextIOWrapper) and not each.isatty():
+            each.reconfigure(encoding="utf-8", errors="replace")
+
+
+def beat(where: Path, host: Host, since: float) -> None:
+    """Say in `alive` that the world still moves, and in which release. Whoever looks after this server reads it: service.py, and a launcher.
+    The loop that moves the world has to call this. A thread of its own would go on saying it while the world hangs."""
+    fresh = where / "alive.new"
     try:
-        host = open_host(bind=options.bind or ("127.0.0.1" if known_as else ""), port=options.port, password=options.password, admins=tuple(options.admin), most=options.players,
-                         keep=not options.throwaway, survival=options.survival, pvp=not options.peaceful, warp=options.warp)
-    except Unsafe as why:
+        fresh.write_text(json.dumps({"release": host.release, "version": VERSION, "pid": os.getpid(), "port": host.port, "since": round(since),
+                                     "players": len(host.server.guests), "most": host.row().most}), encoding="utf-8")
+        fresh.replace(where / "alive")  # whole, or not at all
+    except OSError:
+        pass  # somebody reads it at this very moment. The next one comes in a second
+
+
+def gather(where: Path | None, flags: Mapping[str, Any]) -> tuple[Settings, list[str]]:
+    """What to start with: a flag, or else the file, or else as usual. And what is wrong with that."""
+    try:
+        said, wrong = read(where) if where else ({}, [])
+    except FileNotFoundError:  # it will be made
+        said, wrong = {}, []
+    now = made_of({**said, **flags})
+    return now, wrong or clash(now)
+
+
+def complaint(where: Path | None, wrong: list[str]) -> str:
+    return "\n    ".join([f"[lore] Something is wrong with {'the settings in ' + str(where) if where else 'these flags'}:", *wrong])
+
+
+def again(host: Host, where: Path | None, flags: Mapping[str, Any], was: Settings) -> tuple[Settings, list[str]]:
+    """Read the file once more and take over what can change while the world goes on. What was a flag stays as it is."""
+    if where is None or not where.exists():
+        return was, ["[lore] There is no file to read. This server was started with flags"]
+    then, wrong = gather(where, flags)
+    if wrong:
+        return was, [complaint(where, wrong), "[lore] Nothing is changed"]
+    new, old = all_of(then), all_of(was)
+    differs = [name for name in new if new[name] != old[name]]
+    host.settle(then.players, then.password, then.per_address, then.about)
+    lines = [f"[lore] {name} is {'another one' if name == 'password' else shown(new[name]) or 'nothing'} now" for name in differs if name in LIVE]
+    if late := [name for name in differs if name not in LIVE]:
+        lines.append(f"[lore] From the next start: {', '.join(late)}")
+    return made_of(old | {name: new[name] for name in LIVE}), lines or ["[lore] It is all as before"]
+
+
+def main() -> None:
+    aloud()
+    asked = argparse.ArgumentParser(prog="python -m world_base.host", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    add_flags(asked)
+    asked.add_argument("--settings", action="store_true", help=f"take {FILE} beside the worlds, and these flags on top of it. Without any flags it does so anyway")
+    asked.add_argument("--throwaway", action="store_true", help="keep nothing")
+    asked.add_argument("--by-file", action="store_true", help=argparse.SUPPRESS)  # the file too, and orders come from orders.txt beside the save: see service.py
+    asked.add_argument("--check", action="store_true", help="say whether these flags and the file are right, and do nothing else")
+    options = asked.parse_args()
+    flags = given(options)
+    # Somebody's quick test with flags of its own must never come up under the name of the main server, whose file is in the same place.
+    where = SAVES / FILE if options.settings or options.by_file or not flags and not options.throwaway else None
+    now, wrong = gather(where, flags)
+    if wrong:
+        print(complaint(where, wrong), file=sys.stderr)
+        sys.exit(2)
+    if options.check:
+        print(f"[lore] {called()} takes these settings")
+        return
+    known_as = f"wss://{now.web}" if now.web else ""
+    try:
+        host = open_host(bind=now.bind or ("127.0.0.1" if known_as else ""), port=now.port, password=now.password, admins=now.admin, most=now.players,
+                         keep=not options.throwaway, survival=now.survival, pvp=not now.peaceful, warp=now.warp)
+    except (Unsafe, TooNew) as why:
         sys.exit(f"[lore] {why}")
-    host.per_place = max(options.per_address, 0)
-    host.about = replace(host.about, name=options.public or "A server", about=options.about, address=known_as)
-    if not options.no_site:
+    if where and not where.exists() and not flags:
+        change(where, {})
+        print(f"[lore] Its settings are in {where}")
+    host.per_place = now.per_address
+    host.about = replace(host.about, name=now.public or "A server", about=now.about, address=known_as)
+    if now.site:
         host.site = Site()
-        host.site.front(known_as.removeprefix("wss://"))
+        host.site.front(known_as.removeprefix("wss://"), installer=page_of(host.release))
         host.site.pack(Path(__file__).parents[1])
-    if options.list:
-        host.list = Directory(shunned=host.shunned, anywhere=options.inside, unseen=bool(known_as))
+    if now.list:
+        host.list = Directory(shunned=host.shunned, anywhere=now.inside, unseen=bool(known_as))
     teller = None
-    if options.public:
-        behind: Callable[[], bool] = lambda: not options.pia or pia.ask("connectionstate") == "Connected"
-        teller = Teller(0 if options.pia else host.port, sure=behind, keeps=options.list, row=host.row, itself=(known_as, 443)).start()
-    outside = Outside(host, teller, options.signpost, options.moved, options.pia).start()
+    if now.public:
+        behind: Callable[[], bool] = lambda: not now.pia or pia.ask("connectionstate") == "Connected"
+        teller = Teller(0 if now.pia else host.port, sure=behind, keeps=now.list, row=host.row, itself=(known_as, 443)).start()
+    outside = Outside(host, teller, Path(now.signpost) if now.signpost else None, now.moved, now.pia).start()
     if known_as:
         print(f"[lore] {VERSION}. Listening to this machine alone, port {host.port}, for the tunnel. Once that is up:\n    browsers    https://{known_as.removeprefix('wss://')}\n"
               f"    desktops    python -m world_base.view --join {known_as.removeprefix('wss://')} --name <name>")
     else:
-        print(f"[lore] {VERSION}. Listening on {options.bind or 'every address'}, port {host.port}. Join with\n"
-              f"    python -m world_base.view --join {options.bind or '<this address>'}:{host.port} --name <name>\n"
-              f"    or a browser at http://{options.bind or '<this address>'}:{host.port}")
-    for name in options.admin:
+        print(f"[lore] {VERSION}. Listening on {now.bind or 'every address'}, port {host.port}. Join with\n"
+              f"    python -m world_base.view --join {now.bind or '<this address>'}:{host.port} --name <name>\n"
+              f"    or a browser at http://{now.bind or '<this address>'}:{host.port}")
+    for name in now.admin:
         print(f"[lore] {name} is an admin. A name nobody has used yet can only be taken from this machine: join 127.0.0.1:{host.port}")
     typed: queue.Queue[str] = queue.Queue()
 
     def listen() -> None:
-        for line in sys.stdin:
+        for line in sys.stdin or ():  # without a window there is nothing to hear
             typed.put(line.strip())
 
-    beside = SAVES / ("hosted-survival" if options.survival else "hosted")
+    beside = SAVES / ("hosted-survival" if now.survival else "hosted")
 
     def look() -> None:
         while True:
-            beside.mkdir(parents=True, exist_ok=True)
-            (beside / "alive").touch()
             try:
                 taken = (beside / "orders.txt").replace(beside / "orders.taken")
-                for line in taken.read_text(encoding="utf-8").splitlines():
+                for line in taken.read_text(encoding="utf-8", errors="replace").splitlines():
                     typed.put(line.strip())
                 taken.unlink()
             except OSError:
                 pass  # nobody has written any
             time.sleep(1)
 
-    threading.Thread(target=look if options.by_file else listen, daemon=True, name="typed").start()
+    if options.by_file:
+        beside.mkdir(parents=True, exist_ok=True)
+        for old in ("orders.txt", "orders.taken"):  # they were for one that is gone. A stop among them would end this one at once
+            (beside / old).unlink(missing_ok=True)
+    since, told, meant = time.time(), -9.0, False
+    for ears in (listen, look) if options.by_file else (listen,):
+        threading.Thread(target=ears, daemon=True, name="typed").start()
     try:
         while True:
             host.step()
             outside.step()
+            if options.by_file and time.monotonic() - told >= 1:
+                told = time.monotonic()
+                beat(beside, host, since)
             while not typed.empty():
                 word, _, rest = typed.get().partition(" ")
                 match word.lower():
                     case "stop":
+                        meant = True
                         return
                     case "who":
                         for guest in host.server.guests.values():
@@ -221,6 +277,9 @@ def main() -> None:
                         print("[lore] They may come back" if host.unban(rest) else f"[lore] Banned are: {', '.join(sorted(host.banned)) or 'nobody'}")
                     case "admin":
                         print(f"[lore] {rest} is an admin now" if host.server.make_admin(rest) else "[lore] Nobody by that name is here")
+                    case "reload":
+                        now, lines = again(host, where, flags, now)
+                        print("\n".join(lines))
                     case "servers":
                         for row in host.list.rows() if host.list else ():
                             print(f"    {row.address}:{row.port}  {row.name}  {row.players} of {row.most}  {row.version}")
@@ -231,14 +290,14 @@ def main() -> None:
                     case "":
                         pass
                     case _:
-                        print("[lore] who, say, kick, ban, unban, admin, servers, unlist, relist or stop")
+                        print("[lore] who, say, kick, ban, unban, admin, reload, servers, unlist, relist or stop")
     except KeyboardInterrupt:
-        pass
+        meant = True
     finally:
         outside.stop()
         host.close()
         host.server.close()
-        if options.by_file:
+        if options.by_file and meant:  # if it broke, `alive` stays. That is how one can tell
             (beside / "alive").unlink(missing_ok=True)
         print("[lore] Everything is written down. Goodbye")
 

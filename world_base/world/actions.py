@@ -387,7 +387,7 @@ def kindle(who: Person, look: Way, far: int, trail: tuple[int, ...] = ()) -> Cas
         return None
     kind = life.held
     if kind == BOW:
-        if life.survival and not count(life.bag, ARROW):
+        if life.winded or life.survival and not count(life.bag, ARROW):
             return None
         power, skill = min((who.tick - life.cocked) * 256 // DRAW, 256), "ranging"
     else:

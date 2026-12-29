@@ -1,6 +1,6 @@
 [project]
 name = "lore"
-version = "0.3.2"
+version = "0.3.3"
 description = "A survival and exploration game on a planet kept in whole numbers"
 license = "MIT"
 authors = [{ name = "Tavari" }]
@@ -23,7 +23,7 @@ strict = true
 
 [tool.pyright]
 typeCheckingMode = "strict"
-include = ["world_base/world", "world_base/view"]
+include = ["world_base/world", "world_base/view", "launcher"]
 reportMissingTypeStubs = false
 reportUnknownMemberType = false
 

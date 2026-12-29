@@ -56,6 +56,7 @@ from .spirits import NEAR, Deal, Harmony, next_rate
 from .store import Store
 from . import fiends, gems, guardians, herds, mods, runes, things, wards
 from .runes import Sheet
+from .text import words
 from .things import in_arms
 from .fluids import Fluids, Wet
 from .clouds import BALM, DAMP, GASES, STEAM, Mist
@@ -277,7 +278,7 @@ class Passer:
     heading: int  # clockwise from the grain's north, a full turn is 65536
     pitch: int
     held: int
-    doing: int  # a bit each for: shield up, sitting, gliding, in the air, countering, in a boat, on an engine
+    doing: int  # a bit each for: shield up, sitting, gliding, in the air, countering, in a boat, on an engine, and so on: see `GUARDS`
     health: int  # of 256
     tier: int = 2  # how good what they hold is
     shield: int = -1  # and their shield, or none
@@ -338,7 +339,7 @@ class Style:
     colours: tuple[int, ...] = ()
 
 
-GUARDS, SITS, GLIDES, FLOATS, COUNTERS_NOW, SAILS, DRIVES, HANGS, WINGS, SLEEPS = (1 << i for i in range(10))
+GUARDS, SITS, GLIDES, FLOATS, COUNTERS_NOW, SAILS, DRIVES, HANGS, WINGS, SLEEPS, PULLS = (1 << i for i in range(11))
 SEEN_FAR: Final = 400 * STEPS_PER_M  # how far off other players are seen
 HAVEN: Final = 100 * STEPS_PER_M
 MAGMA_BURNS: Final = 12 * POINT  # a second
@@ -741,14 +742,14 @@ class Server:
                     guest.facing = Facing(what.heading % 65536, max(-16384, min(what.pitch, 16384)))
             case Say():
                 now = self._clock()
-                text = _plain(what.text, CHAT_MOST)
+                text = words(what.text, CHAT_MOST)
                 if text and now - guest.spoke > 0.4:
                     guest.spoke = now
                     self._everyone(Said(number, guest.name, text))
             case Style():
                 colours = what.colours if isinstance(what.colours, tuple) else ()  # pyright: ignore[reportUnnecessaryIsInstance]  # off the wire
                 if len(colours) <= 8 and all(type(c) is int and 0 <= c < 1 << 24 for c in colours):
-                    guest.style = Style(_plain(what.title, 24), what.icon if what.icon in ICONS else "", colours)
+                    guest.style = Style(words(what.title, 24), what.icon if what.icon in ICONS else "", colours)
                     if self._store:
                         self._store.dress(guest.name, guest.style.title, guest.style.icon, colours)
                     self._everyone(self._intro(number), but=number)
@@ -764,7 +765,7 @@ class Server:
             life = person.life
             doing = (GUARDS * life.guarding | SITS * bool(life.sitting) | GLIDES * (bool(life.wings) or person.tick < life.gliding) | FLOATS * (not body.grounded)
                      | COUNTERS_NOW * (person.tick - life.raised < 20) | SAILS * (life.riding == 1) | DRIVES * (life.riding == 2) | HANGS * (life.riding == 3)
-                     | WINGS * life.wings)
+                     | WINGS * life.wings | PULLS * bool(life.dragging))
             seen.append(Passer(other, body.x, body.y, body.z, guest.facing.heading, guest.facing.pitch, life.held, doing,
                                max(life.vigour, 0) * 256 // max(life.most_vigour, 1), *in_arms(life), life.worn, life.host if life.riding == 4 else 0,
                                life.seat, round(math.atan2(life.way_x, life.way_y) / math.tau * 65536) % 65536))
@@ -1379,7 +1380,7 @@ class Server:
         for name, args in packet.calls:
             rule = RULES.get(name)
             if rule is None:
-                return f"no such action: {name}"
+                return "no such action"  # not which: that is their own words, and this is logged
             if not all(type(a) is int and abs(a) < 1 << 256 for a in args):
                 return f"{name}: makes no sense"
             try:
@@ -1502,11 +1503,6 @@ class Server:
             for number, guest in self.guests.items():
                 if number != by:
                     guest.hear(hole)
-
-
-def _plain(text: object, most: int) -> str:
-    """Words with nothing hidden in them."""
-    return "".join(letter for letter in text if letter.isprintable()).strip()[:most] if isinstance(text, str) else ""
 
 
 from . import charges, needs, orbs, rides, sleepers  # their rules need `confirm`, which is up there

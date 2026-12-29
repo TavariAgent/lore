@@ -10,7 +10,7 @@ from ..world.crafts import ARMS, FAR_PLAN, allowed, force, held_up
 from ..world.planet import apart
 from ..world.plants import KINDS, Plant
 from ..world.ring import STEPS_PER_M
-from ..world.life import POINT
+from ..world.life import POINT, Life
 from ..world.needs import at_water
 from ..world.things import AXE, CRUCIBLE, FLASK, HOLDS, MOLTEN, PICK, TIERS, an, best, called, count
 from ..world.wagons import weight
@@ -60,6 +60,16 @@ def aimed(who: Person, eye: Place, look: tuple[int, int, int], magma_at: Callabl
         if dry and z <= ground.water(x, y) and ground.height(x, y) < ground.water(x, y):
             return Aim(water=at_water(who))
     return Aim()
+
+
+def slipped(work: Work | None, life: Life, fly: bool) -> tuple[str, str] | None:
+    """What to say to somebody who pulled this a moment ago and does not any more, though they never let go. Nothing, if they can see why."""
+    if life.dragging or life.riding or life.down:
+        return None
+    name = "it" if work is None else f"the {work.piece.name}" if work.piece.rolls else "the body"
+    if fly:
+        return f"You let go of {name}", "It cannot come along while you fly"
+    return f"You lost hold of {name}", "It was caught, or too far behind"
 
 
 def hint(who: Person, aim: Aim) -> str:

@@ -8,7 +8,7 @@ from ..world.confirm import Person
 from ..world.figures import CLOTH, HORN, LEATHER, METAL, PALE, Box, Figure, Part
 from ..world.planet import apart, home
 from ..world.ring import STEPS_PER_M as M
-from ..world.wagons import weight
+from ..world.wagons import HITCH, weight
 from ..world.works import Work
 from .bodies import Turn, standing
 from .cast import Cast
@@ -96,26 +96,50 @@ class _Rolled:
     def __init__(self, work: Work) -> None:
         self.x, self.y, self.z, self.heading, self.gone = work.x, work.y, float(work.z), work.turn * math.pi / 2, 0.0
 
+    def roll(self, east: float, north: float, passed: float) -> None:
+        """So far since the last frame. The wheels go round with it, and it turns that way, unless it only rolls back a little."""
+        far = math.hypot(east, north)
+        if far < 1:
+            return
+        off = (math.atan2(east, north) - self.heading + math.pi) % math.tau - math.pi
+        if abs(off) > math.pi * 0.6 and far < passed * M:  # slower than a metre a second
+            self.gone -= far / M
+        else:
+            self.heading += off * min(1.0, passed * 6)
+            self.gone += far / M
+
+
+def trail(was: _Rolled, x: int, y: int) -> tuple[int, int]:
+    """Where a wagon rolls to that hangs on somebody who stands here: straight after them, and no further than it must."""
+    dx, dy = apart(x, y, was.x, was.y)
+    far = math.hypot(dx, dy)
+    if far <= HITCH:
+        return was.x, was.y
+    return home(x + round(dx * HITCH / far), y + round(dy * HITCH / far))[:2]
+
 
 class Carts:
     def __init__(self, me: Person, cast: Cast) -> None:
         self._me, self._cast = me, cast
         self._seen: dict[int, _Rolled] = {}
 
-    def draw(self, eye: tuple[int, int, int], time: float, passed: float) -> None:
+    def draw(self, eye: tuple[int, int, int], own: tuple[int, int, int], time: float, passed: float) -> None:
+        """`own` is where our own eye is between two ticks. The rules move a wagon in steps of half a metre, and what hangs on us should come along as smoothly as we go."""
         body, works, near = self._me.body, self._me.ground.works, dict[int, _Rolled]()
         for work in works.near(body.x, body.y, SEEN) if works.all else ():
             if not work.piece.rolls or not work.stands or work.aboard:
                 continue
             was = near[work.number] = self._seen.get(work.number) or _Rolled(work)
-            dx, dy = apart(was.x, was.y, work.x, work.y)
-            far = math.hypot(dx, dy)
-            part = min(1.0, passed * 8) if far < 6 * M else 1.0  # its place comes in steps of half a metre
+            x, y = work.x, work.y
+            if work.number == self._me.life.dragging and math.hypot(*apart(was.x, was.y, x, y)) < 2 * M:
+                x, y = trail(was, *own[:2])
+                part = 1.0
+            else:
+                part = min(1.0, passed * 8) if math.hypot(*apart(was.x, was.y, x, y)) < 6 * M else 1.0  # its place comes in steps of half a metre
+            dx, dy = apart(was.x, was.y, x, y)
             was.x, was.y, _ = home(was.x + round(dx * part), was.y + round(dy * part))
-            was.z += (work.z - was.z) * part
-            if far > M // 16:
-                was.heading += ((math.atan2(dx, dy) - was.heading + math.pi) % math.tau - math.pi) * min(1.0, passed * 6)
-                was.gone += far * part / M
+            was.z += (work.z - was.z) * min(1.0, passed * 8 if abs(work.z - was.z) < 6 * M else 1.0)
+            was.roll(dx * part, dy * part, passed)
             self._one(work, was, eye, time)
         self._seen = near
 
@@ -126,7 +150,7 @@ class Carts:
         if kind == 2:
             up, pose = 0.06 * math.sin(time * 1.3 + work.number % 7), {"sail": Turn(yaw=-time * 200 % 360)}
         else:
-            pose = {name: Turn(pitch=-math.degrees(was.gone / wide) % 360) for name, wide in (("left", 0.7), ("right", 0.7), ("fore_left", 0.5), ("fore_right", 0.5))}
+            pose = {name: Turn(pitch=math.degrees(was.gone / wide) % 360) for name, wide in (("left", 0.7), ("right", 0.7), ("fore_left", 0.5), ("fore_right", 0.5))}
             pose |= {"gear_left": Turn(yaw=was.gone * 40 % 360), "gear_right": Turn(yaw=-was.gone * 40 % 360)}
         east, north, turn = self._cast.from_eye(was.x, was.y, eye)
         figure = _MADE[kind](full)

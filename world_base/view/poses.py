@@ -112,12 +112,17 @@ THIGH: Final = 7  # cells
 SHIN: Final = 6
 
 
+def _reach(speed: float) -> float:
+    """How far the legs swing, 1 at a run. Slow people take shorter steps, but steps still: behind a loaded cart one would seem to glide otherwise."""
+    return float(min(speed / 5, 1.0) ** 0.6)
+
+
 def gait(stride: float, speed: float, way: float = 0.0) -> tuple[Pose, float]:
     """The legs of somebody who walks, and how far their body comes down, in cells, for their feet to stay on the ground.
 
     One leg goes back, straight, while the other comes forward with its knee bent. `way` is where they are going, against where they look: 0 is ahead, half a turn is backwards.
     """
-    quick, turn = min(speed / 5, 1.0) + max(min(speed / 5, 1.8) - 1, 0) * 0.35, stride * math.tau
+    quick, turn = _reach(speed) + max(min(speed / 5, 1.8) - 1, 0) * 0.35, stride * math.tau
     along, aside, reach = math.cos(way), math.sin(way), 34 * quick
     held: dict[str, Turn] = {}
     low = 0.0
@@ -150,7 +155,7 @@ class Pace:
         soon, passed = min(1.0, passed * 8), max(passed, 1e-4)
         self.east += (east / passed - self.east) * soon
         self.north += (north / passed - self.north) * soon
-        self.stride = (self.stride + min(self.speed, 12.0) * passed / 2.4) % 1.0
+        self.stride = (self.stride + min(self.speed, 12.0) * passed / (2.4 * max(_reach(self.speed), 0.2))) % 1.0  # shorter ones are more of them
 
     @property
     def speed(self) -> float:
@@ -161,16 +166,23 @@ class Pace:
         return math.atan2(self.east, self.north) - heading if self.speed > 0.05 else 0.0
 
 
+HOLDS: Final = (26.0, -16.0, -36.0, -16.0)  # how far back the arms reach for what is pulled: a body, and the shafts of each wagon, by `Piece.rolls`
+
+
 def person(stride: float, speed: float, time: float, guard: float = 0.0, blade: Blade | None = None, asking: float = 1.0,
-           aloft: bool = False, gliding: bool = False, sitting: float = 0.0, held: int = 0, ward: tuple[float, float] = (0.0, 1.0), way: float = 0.0) -> Pose:
+           aloft: bool = False, gliding: bool = False, sitting: float = 0.0, held: int = 0, ward: tuple[float, float] = (0.0, 1.0), way: float = 0.0,
+           pulls: float | None = None) -> Pose:
     """`asking` runs from 0 to 1 over a rite, and rests at 1. `ward` is a counter: how far it is up, and how far
-    thrown. `way` is where they walk, against where they look."""
+    thrown. `way` is where they walk, against where they look. `pulls` is one of `HOLDS`: the legs walk, and the hands keep hold."""
     legs, low = gait(stride, 0.0 if aloft else speed, way)
     step = _swing(stride, 38 * min(speed / 5, 1.3)) * math.cos(way)
     breath = math.sin(time * 1.8)
     right = Turn(pitch=-step * 0.7 - 12)
     left = Turn(pitch=step * 0.7)
     body = Turn(pitch=min(speed, 9) * 1.2 * math.cos(way))
+    if pulls is not None:
+        body = Turn(pitch=body.pitch + 2 * min(speed, 3) * math.cos(way))  # leaning into it
+        left = right = Turn(pitch=pulls - body.pitch)
     sword = Turn(pitch=25)
     if blade is not None:
         right, sword = arm_with(blade, right, sword)

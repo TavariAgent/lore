@@ -439,3 +439,14 @@ def test_a_world_from_before_lives_still_opens(tmp_path):
     assert store.find("me") == (Body(7, 8, 9), None)
     server = Server(LAND.twin(), lambda: 0.0, store)
     assert server.join("me", Body(0, 0, 0), SHELLED).life.kind == SPECIES[SHELLED]
+
+
+def test_no_arrow_without_breath():
+    from world_base.world.actions import kindle
+    from world_base.world.combat import BOW
+    table = Table()
+    me, _ = table.sit()
+    me.life.held, me.life.cocked, me.tick, me.ready = BOW, 0, 200, 0
+    assert kindle(me, (0, 1024, 0), 50 * 256) is not None or kindle(me, (0, LOOK, 0), 50 * 256) is not None
+    me.life.winded = 1
+    assert kindle(me, (0, 1024, 0), 50 * 256) is None and kindle(me, (0, LOOK, 0), 50 * 256) is None

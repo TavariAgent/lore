@@ -475,6 +475,18 @@ def strip(who: Person, number: int, thing: int) -> bool:
     return True
 
 
+def unmoved(who: Person, number: int, thing: int) -> str:
+    """If `strip` did nothing now, why, in words. Nothing if there is no need to say it."""
+    work = who.ground.works.all.get(number)
+    if work is None or not work.bag or who.tick < who.ready:
+        return ""
+    if who.life.winded:
+        return "You are out of breath"
+    if _find(who, number) is None:
+        return "That is too far away"
+    return "Your bag is full" if count(work.bag, thing or work.bag[0]) else ""
+
+
 @confirm
 def drag(who: Person, number: int) -> bool:
     """Take hold of a body or a wagon, or let go of it with 0."""

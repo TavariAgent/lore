@@ -20,7 +20,6 @@ import selectors
 import socket
 import time
 import struct
-import unicodedata
 import zlib
 from collections import deque
 from collections.abc import Callable, Generator
@@ -31,6 +30,7 @@ from secrets import token_bytes
 from typing import Any, Final, Protocol
 
 from . import actions, admin, charges, crafts, needs, rides, web
+from ..release import called
 from .body import Body
 from .cells import Removal
 from .combat import Calm, Gift, Keen, Key, Lesson, Reading, Threat, Turned
@@ -39,11 +39,12 @@ from .confirm import (MOST, Aside, Clock, Facing, Gone, Intro, Link, Message, Ne
 from .creatures import Glimpse
 from .ground import Ground
 from .guardians import Oath
-from .lists import Ask, Directory, Heard, Here, Listing, Row, split, words
+from .lists import Ask, Directory, Heard, Here, Listing, Row, split
 from .life import SPECIES, Life
 from .magic import Burst
 from .spirits import Deal, Harmony
 from .store import Store
+from .text import NAMES, fair_name, new_name, words
 from .surface import GENERATOR_VERSION
 from .clouds import Mist
 from .fluids import Wet
@@ -55,9 +56,10 @@ from .wire import Garbled, carry, pack, unpack
 
 PORT: Final = 4477
 RULEBOOKS: Final = (actions, admin, charges, crafts, needs, rides)  # a rule exists once its file is read, so a server has to read them all
-VERSION: Final = f"lore 15, land {GENERATOR_VERSION}"  # both sides need the same rules, or nothing would ever agree
+VERSION: Final = f"lore 16, land {GENERATOR_VERSION}"  # both sides need the same rules, or nothing would ever agree
 FROM_PLAYERS: Final = 16 * 1024  # bytes in the largest frame a server reads
 FROM_SERVERS: Final = 64 * 1024 * 1024  # and a client
+_SELECTS: Final = 500  # sockets that select can wait on at once on Windows, where it stops at 512
 BEHIND: Final = 8 * 1024 * 1024  # bytes one may be behind by before we let go, once they have all of the world
 FRAMES: Final = 120  # a second, and twice that at once
 PER_PLACE: Final = 6  # connections from one address at once
@@ -68,7 +70,6 @@ WAITING: Final = 24  # connections that are not players yet
 CHUNK: Final = 4096  # holes in one frame
 PATIENCE: Final = 10.0  # seconds to say who you are
 SILENCE: Final = 30.0  # and to be heard from again
-NAME_MOST: Final = 20
 _HOME: Final = ("127.0.0.1", "::1")  # this machine
 
 
@@ -265,18 +266,27 @@ class Pipe:
         self.wire.close()
 
 
+def sane(what: Facing | Say | Style) -> bool:
+    """Is every part of it what it should be? Nobody's game sends anything else."""
+    parts: tuple[object, ...]
+    match what:
+        case Facing():
+            return type(what.heading) is int and type(what.pitch) is int
+        case Say():
+            parts = (what.text,)
+        case Style():
+            parts = (what.title, what.icon)
+            if type(what.colours) is not tuple:
+                return False
+    return all(type(part) is str for part in parts)
+
+
 def sound(packet: Packet) -> bool:
     """Is every part of it what it should be? What it claims is for `Server.confirm` to judge."""
     return (all(type(part) is int for part in (packet.who, packet.after, packet.seen, packet.seal)) and type(packet.calls) is tuple
             and len(packet.calls) <= MOST and all(
                 type(call) is tuple and len(call) == 2 and type(call[0]) is str and type(call[1]) is tuple and len(call[1]) <= 256
                 and all(type(part) in (int, bool) for part in call[1]) for call in packet.calls))
-
-
-def fair_name(name: object) -> bool:
-    return (isinstance(name, str) and 2 <= len(name) <= NAME_MOST and name == name.strip()
-            and all(letter.isalnum() or letter in " _-'" for letter in name)
-            and unicodedata.normalize("NFKC", name) == name and len({unicodedata.name(letter, "?").split()[0] for letter in name if letter.isalpha()}) <= 1)  # no letters that only look like others
 
 
 @dataclass(slots=True)
@@ -305,6 +315,7 @@ class Host:
             store.forget_keys()
         self._ours = Ours(store.identity())
         self.about = Row("", "", "", port, self._ours.public.hex(), VERSION, 0, most, False, True, bool(password), False)  # what is told to anyone who asks
+        self.release = called()
         self.list: Directory | None = None  # of other servers, if we keep one
         self.per_place = PER_PLACE
         self._called: dict[str, deque[float]] = {}  # when each address came knocking
@@ -342,7 +353,10 @@ class Host:
 
     def step(self, wait: float = 0.004) -> None:
         """Take in what has come, let the world live, and send what there is to say."""
-        self._watch.select(wait)
+        if isinstance(self._watch, selectors.SelectSelector) and len(self._watch.get_map()) > _SELECTS:
+            time.sleep(wait)  # too many to wait on. All of them are still heard below
+        else:
+            self._watch.select(wait)
         self._let_in()
         now = time.monotonic()
         for each in list(self.visitors):
@@ -351,7 +365,7 @@ class Host:
             except Garbled as why:
                 self._drop(each, f"sent nonsense: {why}")
             except Exception as why:  # one player's packet must not stop everyone's world
-                self.log(f"[lore] {each.name or each.place}: {type(why).__name__}: {why}")
+                self.log(f"[lore] {each.name or each.place}: {type(why).__name__}: {words(str(why), 200)}")
                 self._drop(each, "broke something")
         self.server.live()
         if self.list:
@@ -441,8 +455,10 @@ class Host:
                         if len(guest.flags) > flags and guest.flags[-1] not in guest.flags[:-1]:  # each kind once
                             self.log(f"[lore] {each.name} flagged: {guest.flags[-1]}")
                     case Facing() | Say() | Style():
-                        if isinstance(what, Say) and isinstance(what.text, str):  # pyright: ignore[reportUnnecessaryIsInstance]  # off the wire
-                            self.log(f"<{each.name}> {''.join(filter(str.isprintable, what.text))[:200]}")
+                        if not sane(what):
+                            raise Garbled("words that are none")
+                        if isinstance(what, Say):
+                            self.log(f"<{each.name}> {words(what.text, 200)}")
                         self.server.aside(each.number, what)
                     case _:
                         pass
@@ -478,7 +494,7 @@ class Host:
             raise Garbled(str(why)) from why
         row = self.row()
         news = {"name": row.name, "about": row.about, "players": row.players, "most": row.most, "survival": row.survival, "pvp": row.pvp, "locked": row.locked, "version": row.version,
-                "key": row.key}
+                "key": row.key, "release": self.release}
         each.pipe.out += self.site.tell(asked, news) if self.site else web.answer("404 Not Found", b"A server of lore. It has no pages.")
         each.over, each.since = True, now + 5 * PATIENCE  # some lines are slow
 
@@ -495,7 +511,7 @@ class Host:
         if hello.version != VERSION:
             return self._refuse(each, f"This server runs {VERSION}. Yours is {str(hello.version)[:40]}")
         if not fair_name(hello.name):
-            return self._refuse(each, f"A name is 2 to {NAME_MOST} letters and numbers")
+            return self._refuse(each, NAMES)
         if hello.name.lower() in self.banned:
             return self._refuse(each, "You are banned here")
         each.name, each.nonce = hello.name, token_bytes(16).hex()
@@ -521,6 +537,8 @@ class Host:
         if new := key is None:
             if self.server.is_admin(each.name) and each.place not in _HOME:
                 return self._refuse(each, "That name is kept for whoever runs this server")
+            if not new_name(each.name):
+                return self._refuse(each, NAMES)
             try:
                 key = bytes.fromhex(claim.key)
             except ValueError as why:
@@ -566,6 +584,11 @@ class Host:
                 self.server.leave(each.number)
             if each.name and why:
                 self.log(f"[lore] {each.name}: {why}")
+
+    def settle(self, most: int, password: str, per_place: int, about: str) -> None:
+        """Change what can change while people play. Nobody is sent away for it: it holds for whoever comes next."""
+        self._most, self._password, self.per_place = most, password, per_place
+        self.about = replace(self.about, most=most, locked=bool(password), about=about)
 
     @property
     def shunned(self) -> set[str]:

@@ -8,6 +8,7 @@ from world_base.tests.test_lakes import NEAR
 from world_base.tests.test_rides import EAST, STILL, pass_time
 from world_base.tests.test_things import give, put, quiet, settle
 from world_base.world import rides, things, wagons
+from world_base.world.actions import walk
 from world_base.world.body import AFLOAT, TICKS, Body
 from world_base.world.confirm import Server, enter
 from world_base.world.crafts import batter, bring, drag, keep, lock, outline
@@ -122,6 +123,22 @@ def test_a_locked_one_goes_nowhere_with_a_stranger():
     assert not drag(thief, number) and drag(who, number)
 
 
+def test_everybody_sees_who_pulls():
+    """Their hands are on the shafts then: see poses.py."""
+    from world_base.world.confirm import PULLS
+    from world_base.world.wire import pack, unpack
+    table = Table()
+    who, _ = table.sit()
+    settle(table, who)
+    number = build(table, who, HAND)
+    friend = other(table, who)
+    for pulls in (True, False):
+        assert drag(who, number if pulls else 0)
+        settle(table, who, friend)
+        seen, = table.server._crowd(friend.link.number)
+        assert bool(seen.doing & PULLS) is pulls and unpack(pack(seen)) == seen
+
+
 def test_it_comes_along_in_a_boat_and_out_of_it_again():
     table = Table()
     who, _ = table.sit()
@@ -192,3 +209,19 @@ def test_one_hears_somebody_break_a_wall():
     assert batter(thief, number)
     settle(table, who, thief)
     assert [work.number for work in who.link.battered] == [number] and not thief.link.battered
+
+
+def test_whoever_loses_a_cart_is_told():
+    """Flying lets go of it. Nothing said so, and one walked on with swinging arms."""
+    from world_base.view.hands import slipped
+    table = Table()
+    who, _ = table.sit()
+    settle(table, who)
+    number = build(table, who, HAND)
+    assert drag(who, number) and slipped(of(who, number), who.life, False) is None
+    assert walk(who, 0, 0, 0, False, False, True, False) and not who.life.dragging
+    assert slipped(of(who, number), who.life, True) == ("You let go of the hand cart", "It cannot come along while you fly")
+    assert "lost hold of the hand cart" in slipped(of(who, number), who.life, False)[0]
+    assert slipped(None, who.life, False)[0] == "You lost hold of it"
+    who.life.riding = 1
+    assert slipped(of(who, number), who.life, False) is None  # it is stowed, and comes along
