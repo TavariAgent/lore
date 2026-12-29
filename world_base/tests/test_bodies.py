@@ -63,6 +63,30 @@ def test_poses_only_name_parts_there_are(mood):
     assert set(poses.person(0.2, 0, 1.0, sitting=0.5)) <= every
 
 
+@pytest.mark.parametrize("fps", [20, 60, 144, 500])
+def test_whoever_sat_once_walks_like_anybody_else(fps):
+    """A trace of sitting was left for good, and it held the legs still while both arms swung together."""
+    sat = 0.0
+    for _ in range(3 * fps):
+        sat = poses.toward(sat, 1.0, 5 / fps)
+    assert sat == 1.0
+    for _ in range(3 * fps):
+        sat = poses.toward(sat, 0.0, 5 / fps)
+    assert sat == 0.0
+
+
+def test_sitting_and_walking_run_into_each_other():
+    """However little of the one is left, the other is nearly all there: no pose takes over at a stroke."""
+    for step in range(20):
+        walks, sits = poses.person(step / 20, 5, 1.0), poses.person(step / 20, 5, 1.0, sitting=1.0)
+        for much, whole in ((1e-9, walks), (1 - 1e-9, sits)):
+            for name, turn in poses.person(step / 20, 5, 1.0, sitting=much).items():
+                assert (turn.pitch, turn.roll, turn.yaw, *turn.push) == pytest.approx((whole[name].pitch, whole[name].roll, whole[name].yaw, *whole[name].push), abs=1e-5), name
+        assert sits["leg_left"] == Turn(pitch=-86, yaw=38) and sits["shin_left"] == Turn() and sits["arm_left"].pitch == sits["arm_right"].pitch == -38
+    legs = [poses.person(step / 20, 5, 1.0, sitting=0.01)["leg_left"].pitch for step in range(20)]
+    assert max(legs) - min(legs) > 60
+
+
 def test_everyone_can_be_drawn_with_the_glass_over_them(ctx):
     fbo = ctx.sheet((160, 90), samples=False)
     bodies, hud = Bodies(ctx), Hud(ctx)

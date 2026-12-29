@@ -78,6 +78,20 @@ def slime(mood: str, time: float, stride: float, part: float = 0.0) -> tuple[flo
     return 1 + 0.05 * math.sin(time * 2.6), 0.0
 
 
+def toward(now: float, wanted: float, part: float) -> float:
+    """Part of the way there. It arrives: only ever a part of what is left would leave a trace of the old pose for good."""
+    now += (wanted - now) * min(1.0, part)
+    return wanted if abs(wanted - now) < 1e-3 else now
+
+
+def between(a: Turn, b: Turn, much: float) -> Turn:
+    """`a` at 0, `b` at 1."""
+    if not 0 < much < 1:
+        return b if much else a
+    mix = [x + (y - x) * much for x, y in ((a.pitch, b.pitch), (a.roll, b.roll), (a.yaw, b.yaw), *zip(a.push, b.push, strict=True))]
+    return Turn(mix[0], mix[1], mix[2], (mix[3], mix[4], mix[5]))
+
+
 def arm_with(blade: Blade, arm: Turn, sword: Turn) -> tuple[Turn, Turn]:
     """The arm and sword that point a blade somewhere, blended with how they were."""
     yaw, pitch, held = blade
@@ -101,11 +115,7 @@ def ward_with(held: int, up: float, thrown: float, arm: Turn, sword: Turn) -> tu
     else:  # beads let go of, over an open hand
         block, across = Turn(pitch=-74 - 10 * out, yaw=2), Turn(pitch=-105 - 30 * out)
     much = max(up, out)
-
-    def between(a: Turn, b: Turn) -> Turn:
-        return Turn(pitch=a.pitch + (b.pitch - a.pitch) * much, yaw=a.yaw + (b.yaw - a.yaw) * much, roll=a.roll + (b.roll - a.roll) * much)
-
-    return between(arm, block), between(sword, across)
+    return between(arm, block, much), between(sword, across, much)
 
 
 THIGH: Final = 7  # cells
@@ -198,26 +208,25 @@ def person(stride: float, speed: float, time: float, guard: float = 0.0, blade: 
         left = Turn(pitch=right.pitch, yaw=right.yaw + 30)
     if guard > 0:
         left = Turn(pitch=-70 * guard + left.pitch * (1 - guard), yaw=28 * guard)
-    if sitting > 0:  # legs crossed before them, hands on their knees, breathing slowly
-        up = 1 - sitting
-        rest = Turn(pitch=-38 * sitting + left.pitch * up, yaw=-12 * sitting)
-        return {
-            "body": Turn(pitch=3 * sitting, push=(0, 0, -11 * sitting)), "head": Turn(pitch=(8 + 2 * breath) * sitting),
-            "arm_left": rest, "arm_right": Turn(pitch=rest.pitch, yaw=12 * sitting), "sword": Turn(pitch=95 * sitting),
-            "shield": Turn(pitch=30 * sitting), "leg_left": Turn(pitch=-86 * sitting, yaw=38 * sitting),
-            "leg_right": Turn(pitch=-86 * sitting, yaw=-38 * sitting),
-            "wing_left": Turn(roll=-12 - breath * 2), "wing_right": Turn(roll=12 + breath * 2),
-        }
     wings = 78 if gliding else 8 + breath * 3
     if aloft:
         legs = {"leg_left": Turn(pitch=20), "shin_left": Turn(pitch=34), "leg_right": Turn(pitch=-30), "shin_right": Turn(pitch=48)}
     legs = upright(legs, -body.pitch)  # the hips stay where they are, however far the body leans
-    return {
+    stands: Pose = {
         **legs, "body": replace(body, push=(0, 0, -low)), "head": Turn(pitch=-body.pitch + breath),
         "arm_left": left, "arm_right": right, "sword": sword,
         "shield": sword if held == 4 else Turn(pitch=70 * guard),
         "wing_left": Turn(roll=-wings, yaw=0), "wing_right": Turn(roll=wings), "tail": Turn(yaw=_swing(time * 0.3, 8)),
     }
+    if sitting <= 0:
+        return stands
+    # Legs crossed before them, hands on their knees, breathing slowly. On the way down and up again it is some of both, so that whoever walks off at once has their legs back.
+    sits: Pose = {
+        "body": Turn(pitch=3, push=(0, 0, -11)), "head": Turn(pitch=8 + 2 * breath), "arm_left": Turn(pitch=-38, yaw=-12), "arm_right": Turn(pitch=-38, yaw=12),
+        "sword": Turn(pitch=95), "shield": Turn(pitch=30), "leg_left": Turn(pitch=-86, yaw=38), "leg_right": Turn(pitch=-86, yaw=-38),
+        "wing_left": Turn(roll=-12 - breath * 2), "wing_right": Turn(roll=12 + breath * 2),
+    }
+    return {name: between(turn, sits.get(name, Turn()), sitting) for name, turn in stands.items()}
 
 
 def skeleton(mood: str, time: float, stride: float, part: float = 0.0) -> Pose:

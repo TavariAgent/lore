@@ -2,6 +2,12 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next.
 
+## 0.3.5, on your feet again
+
+It plays together with 0.3.3 and 0.3.4.
+
+- **Your legs walk again after you sat down.** Whoever had meditated, or sat in a boat or on an engine, stood up but never quite: from then on their legs stayed still and both arms swung together, until the game was started again. It was the same for everybody one saw get up.
+
 ## 0.3.4, less to draw
 
 It plays together with 0.3.3.
