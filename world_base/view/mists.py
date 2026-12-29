@@ -129,14 +129,18 @@ class Mists:
             rows.append(np.column_stack([place, np.full(len(cells), 2.3), solid, (cells * (13, 57, 91)).sum(axis=1) % 97, lit]))
         return rows
 
-    def _fog(self, eye: Spot, now: float, beat: int) -> npt.NDArray[np.float64] | None:
+    @property
+    def settled(self) -> bool:
+        return not self._asked
+
+    def _fog(self, eye: Spot, now: float, beat: int, least: float) -> npt.NDArray[np.float64] | None:
         """Low over the water round here, in lumps that drift."""
         x, y, _ = home(eye[0], eye[1])
         i, j = x >> QUAD_BITS, y >> QUAD_BITS
         for name, level in self._jobs.drain():
             self._asked.discard(name)
             self._water[name] = level
-        thick = fogged(self._ground.seed, self._ground.clime(x, y), x, y, max(eye[2], 0), beat)
+        thick = max(fogged(self._ground.seed, self._ground.clime(x, y), x, y, max(eye[2], 0), beat), least)
         if thick <= 0.02:
             return None
         found: list[npt.NDArray[np.float64]] = []
@@ -172,9 +176,10 @@ class Mists:
             [east, north, level[shown] + 1.0 + lumps[shown], np.full(len(at), 10.0), solid, seeds, np.ones(len(at))])
         return rows
 
-    def draw(self, target: gl.Framebuffer, eye: Spot, yaw: float, pitch: float, now: float, beat: int, lantern: float, lights: list[Light]) -> None:
+    def draw(self, target: gl.Framebuffer, eye: Spot, yaw: float, pitch: float, now: float, beat: int, lantern: float, lights: list[Light], least: float = 0.0) -> None:
+        """`least` is how thick the fog is at the very least, wherever there is water."""
         rows = self._clouds(eye, now)
-        fog = self._fog(eye, now, beat)
+        fog = self._fog(eye, now, beat, least)
         if fog is not None and len(fog):
             rows.append(fog)
         if not rows:

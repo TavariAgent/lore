@@ -102,6 +102,21 @@ def get_clipboard_string(_window: Window) -> bytes:
     return b""
 
 
+def set_clipboard_string(_window: Window, text: str) -> None:
+    """If the browser does not let us, the page shows it in a box, to be copied by hand."""
+    if not js.lore.copy(text):
+        raise OSError("the browser keeps its clipboard to itself")
+
+
+def card() -> str:
+    """What draws here, if the browser says so."""
+    return str(js.lore.card)
+
+
+def browser() -> str:
+    return str(js.lore.browser)
+
+
 def set_window_title(_window: Window, text: str) -> None:
     js.lore.title(text)
 

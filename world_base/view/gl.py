@@ -10,11 +10,14 @@ The picture is drawn on a sheet of our own (`Context.begin`) and put into the wi
 
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any, Final
 
 import moderngl
 import numpy as np
 import numpy.typing as npt
+
+from .shaders import HUD_VERTEX, LARGER_FRAGMENT
 
 BLEND, DEPTH_TEST, CULL_FACE = 1, 2, 4
 TRIANGLES, TRIANGLE_STRIP, POINTS = "triangles", "triangle_strip", "points"
@@ -28,6 +31,15 @@ _OUTPUT: Final = re.compile(rf"^out[ \t]+({_KINDS})[ \t]+(\w+);", re.M)
 _NUMBER: Final = re.compile(r"-?\d+(?:\.\d*)?")
 
 UNITS: Final = {"ground": 0, "words": 0, "seen": 0, "pages": 0, "roofs": 1, "relief": 3, "skins": 5, "canopy": 6, "forms": 7, "heaven": 8, "corners": 9}  # where each picture is looked for
+
+
+@dataclass(frozen=True, slots=True)
+class How:
+    """What is left out of the picture, while somebody measures what each thing takes: see measure.py. At any other time, nothing."""
+
+    without: frozenset[str] = frozenset()
+    samples: bool = True  # several to a dot, for smooth edges
+    half: bool = False  # half as wide and half as high, and made larger in the end
 
 
 class Buffer:
@@ -234,20 +246,28 @@ class VertexArray:
             vertices = self._index.size // 4 if self._index else self.of.vertices
         if vertices and instances:
             self._ctx.now(self._program)
+            self._ctx.count(vertices // 3 if mode == TRIANGLES else vertices - 2, instances)
             self.of.use()
             self.of.draw(vertices, first, instances=instances, mode=mode)  # type: ignore[arg-type]
 
     def orders(self, rows: npt.NDArray[np.int64]) -> None:
         """What `draw_each` will draw: how many corners and instances, and the first of each."""
         self._drop()
-        self._each = [(self._bound(first), (corners, many, start)) for corners, many, start, first in rows.tolist() if corners and many]
+        self._each = [(self._bound(first), (corners, many, start)) for corners, many, start, first in rows.tolist()]
 
-    def draw_each(self) -> None:
-        """All of the orders. OpenGL 4 could take them at one stroke, but not a browser, and there are never more than a few hundred."""
+    def draw_each(self, only: Sequence[int] | None = None) -> None:
+        """All of the orders. OpenGL 4 could take them at one stroke, but not a browser, and there are never more than a few hundred.
+
+        `only`: so many instances of each, the first ones.
+        """
         self._ctx.now(self._program)
-        for of, (corners, many, start) in self._each:
-            of.use()
-            of.draw(corners, start, instances=many, mode=TRIANGLES)  # type: ignore[arg-type]
+        for n, (of, (corners, many, start)) in enumerate(self._each):
+            if only is not None:
+                many = only[n]
+            if corners and many:
+                self._ctx.count(corners // 3, many)
+                of.use()
+                of.draw(corners, start, instances=many, mode=TRIANGLES)  # type: ignore[arg-type]
 
     def _drop(self) -> None:
         for of, _ in self._each:
@@ -268,8 +288,15 @@ class Context:
         self._blends = False
         self.fbo: Framebuffer | None = None
         self._sheet: Framebuffer | None = None
+        self._samples = True
+        self._large: tuple[Texture, Framebuffer] | None = None  # as large as the window, for a sheet that is not
+        self._stretch: tuple[Program, VertexArray] | None = None
+        self._dot: Any = None  # see `finish`
         self._flat: dict[tuple[int, int], tuple[Any, Any]] = {}
         self.size = (1, 1)
+        self.how = How()
+        self.sent: dict[str, tuple[int, int]] = {}  # in this frame, by what it was for: how often something was drawn, and triangles
+        self._for = ""
 
     # ---- things
 
@@ -300,6 +327,22 @@ class Context:
         colour = self.of.texture(size, "rgba8unorm", multisampled=samples)
         depth = self.of.texture(size, "depth32float", multisampled=samples)
         return Framebuffer(self, self.of.framebuffer([colour, depth]), size, (colour, depth))
+
+    # ---- what is drawn
+
+    @property
+    def card(self) -> str:
+        """What draws here, by its own name."""
+        return str(self.of.info["renderer"])
+
+    def shows(self, what: str) -> bool:
+        """Whether this is drawn, and not left out. What is drawn from now on counts as it."""
+        self._for = what
+        return what not in self.how.without
+
+    def count(self, triangles: int, instances: int) -> None:
+        times, before = self.sent.get(self._for, (0, 0))
+        self.sent[self._for] = times + 1, before + triangles * instances
 
     # ---- how to draw
 
@@ -351,16 +394,22 @@ class Context:
     # ---- a frame
 
     def begin(self, size: tuple[int, int]) -> Framebuffer:
-        """The sheet for this frame."""
-        self.size = size
+        """The sheet for this frame, as large as the window unless `how` says otherwise."""
         self.of.screen.size = size
-        if self._sheet is None or self._sheet.size != size:
+        if self.how.half:
+            size = max(size[0] // 2, 1), max(size[1] // 2, 1)
+        self.size, self.sent, self._for = size, {}, ""
+        if self._sheet is None or self._sheet.size != size or self._samples != self.how.samples:
             for old in (*(self._sheet.owns if self._sheet else ()), *(each for pair in self._flat.values() for each in pair[:1])):
                 self.of.release(old)
             if self._sheet:
                 self._sheet.release()
             self._flat.clear()
-            self._sheet = self.sheet(size)
+            if self._large:
+                self._large[1].release()
+                self._large[0].release()
+                self._large = None
+            self._sheet, self._samples = self.sheet(size, self.how.samples), self.how.samples
         self._blends, self._blend, self._bound = False, (SRC_ALPHA, ONE_MINUS_SRC_ALPHA), None
         self.of.start_frame()
         self._sheet.use()
@@ -369,8 +418,37 @@ class Context:
     def end(self) -> None:
         """Put it into the window."""
         if self._sheet:
-            self.of.present(self.resolved(self._sheet.owns[0]))
+            picture = self.resolved(self._sheet.owns[0])
+            self.of.present(picture if picture.size == self.of.screen.size else self._larger(picture, self.of.screen.size))
         self._bound = None
+
+    def finish(self) -> None:
+        """Wait until the card is done with all it was told. It is asked for a single dot of the picture, and cannot say before: that holds in a browser too."""
+        if self._sheet:
+            if self._dot is None:
+                self._dot = self.of.texture((1, 1), "rgba8unorm")
+            self.of.copy_texture(self.resolved(self._sheet.owns[0]), self._dot, (1, 1))
+            self._dot.read()
+
+    def _larger(self, picture: Any, size: tuple[int, int]) -> Any:
+        """The same, as large as the window."""
+        if self._large is None:
+            page = self.texture(size, 4)
+            self._large = page, self.framebuffer([page])
+        if self._stretch is None:
+            program = self.program(HUD_VERTEX, LARGER_FRAGMENT)
+            self._stretch = program, self.vertex_array(program, [])
+        (page, target), (program, all_of) = self._large, self._stretch
+        target.use()
+        self.disable(DEPTH_TEST | CULL_FACE | BLEND)
+        program["screen"], program["box"] = size, (0, 0, *size)
+        how: dict[str, Any] = {"min_filter": LINEAR, "mag_filter": LINEAR, "wrap_x": "clamp_to_edge", "wrap_y": "clamp_to_edge"}
+        look = self.of.sampler(picture, **how)
+        look.use(UNITS["seen"])
+        self._for = ""
+        all_of.render(TRIANGLE_STRIP, vertices=4)
+        self.of.release(look)
+        return page.of
 
     def resolved(self, picture: Any) -> Any:
         """The same with one colour to a dot."""
@@ -391,7 +469,7 @@ class Context:
 
     def release(self) -> None:
         self.of.release("all")
-        self._bound = self._sheet = self.fbo = None
+        self._bound = self._sheet = self.fbo = self._large = self._stretch = self._dot = None
         self._flat.clear()
 
 

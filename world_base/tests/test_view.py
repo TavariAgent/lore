@@ -5,13 +5,15 @@ moderngl = pytest.importorskip("moderngl")
 
 from world_base.tests.test_planet import beside  # noqa: E402
 from world_base.view import gl  # noqa: E402
-from world_base.view.scene import Scene  # noqa: E402
+from world_base.view.scene import FOV, MOVES_M, TURNS, Scene, Sight, in_sight, view_rows  # noqa: E402
 from world_base.view.shaders import BEND, CUT_VERTEX, GROUND_FRAGMENT, GROUND_VERTEX, SEA_FRAGMENT  # noqa: E402
+from world_base.view.woods import Woods  # noqa: E402
+from world_base.world import terrain  # noqa: E402
 from world_base.world.biomes import find_home  # noqa: E402
 from world_base.world.cells import Removal  # noqa: E402
 from world_base.world.ground import Ground  # noqa: E402
 from world_base.world.planet import RADIUS_M as R  # noqa: E402
-from world_base.world.ring import STEPS_PER_M  # noqa: E402
+from world_base.world.ring import QUAD_BITS, STEPS_PER_M  # noqa: E402
 from world_base.world.runner import InlineRunner  # noqa: E402
 from world_base.world.stream import Streamer, local_server  # noqa: E402
 
@@ -176,3 +178,74 @@ def test_every_shader_is_one_that_browsers_read(ctx):
             ctx.of.program("a", "b", samplers=program.units, uniforms=program._types)
             made += 1
     assert made >= 12
+
+
+def test_nothing_that_shows_is_called_out_of_sight():
+    """Not even once one has turned and gone on a little since it was asked."""
+    luck = np.random.default_rng(5)
+    size, focal = (1600, 900), 1 / np.tan(FOV / 2)
+    middle = luck.normal(size=(4000, 3)) * luck.choice([5, 80, 2000, 90_000], (4000, 1))
+    reach = np.abs(luck.normal(size=4000)) * luck.choice([0.5, 30, 900], 4000)
+    out = luck.normal(size=(4000, 3))
+    spot = middle + out / np.linalg.norm(out, axis=1)[:, None] * reach[:, None]  # on the rim of each
+    left = shown = 0
+    for yaw, pitch in luck.uniform((-4, -1.55), (4, 1.55), (60, 2)):
+        kept = in_sight(middle, reach, yaw, pitch, size)
+        turned, gone = luck.uniform(-TURNS / 2, TURNS / 2, 2), luck.normal(size=3)
+        right, up, ahead = view_rows(yaw + turned[0], pitch + turned[1]) @ (spot - gone / np.linalg.norm(gone) * MOVES_M).T
+        shows = (ahead > 0) & (np.abs(up) * focal < ahead) & (np.abs(right) * focal * size[1] / size[0] < ahead)
+        assert kept[shows].all()
+        shown, left = shown + shows.sum(), left + (~kept).sum()
+    assert shown > 10_000 and left > 100_000  # and it does leave out most
+
+
+def test_sight_holds_until_one_turns_or_goes_on():
+    sight, eye = Sight(), (0, 0, 0)
+    assert sight.stale(eye, 3.1, 0.0, "wide") and not sight.stale(eye, 3.1, 0.0, "wide")
+    assert not sight.stale(eye, 3.15 - 2 * np.pi, 0.0, "wide")  # round the back of the head
+    assert not sight.stale((3 * STEPS_PER_M, 0, 0), 3.1, 0.04, "wide")
+    assert sight.stale(eye, 3.1, 0.2, "wide") and sight.stale(eye, 3.1, 0.2, "narrow")
+    assert sight.stale((0, 0, 5 * STEPS_PER_M), 3.1, 0.2, "narrow")
+    sight.forget()
+    assert sight.stale((0, 0, 5 * STEPS_PER_M), 3.1, 0.2, "narrow")
+
+
+@pytest.mark.parametrize("beside_giant", (False, True))
+def test_what_is_out_of_sight_is_left_out_and_nobody_sees_it(ctx, beside_giant):
+    ground, size = Ground(1), (320, 180)
+    x, y = find_home(1)
+    if beside_giant:
+        near = x >> QUAD_BITS, y >> QUAD_BITS
+        giant = min(terrain.giants(1, *near, 6_000_000), key=lambda each: np.hypot(each.x - near[0], each.y - near[1]))
+        x, y = giant.x << QUAD_BITS, giant.y - giant.wide << QUAD_BITS
+    z = ground.top(x, y) + 2 * STEPS_PER_M
+    scene, woods, streamer = Scene(ctx), Woods(ctx, ground), Streamer(1, InlineRunner(), None)
+
+    def look(spares, yaw, pitch, eye=(x, y, z)):
+        scene.spares = woods.spares = spares
+        target = ctx.begin(size)
+        scene.draw(target, *eye, yaw, pitch)
+        ctx.shows("trees")
+        woods.draw(target, eye, yaw, pitch, 5.0, 0.0, [])
+        return np.frombuffer(target.read(), dtype=np.uint8).astype(int), sum(triangles for _, triangles in ctx.sent.values())
+
+    streamer.update(x, y, z / STEPS_PER_M, 2.0, 300.0)
+    rounds = 0
+    while not (streamer.settled and woods.settled):
+        scene.apply(streamer.pump(512))
+        woods.update(x, y, 2.0, streamer.live)
+        if rounds % 8 == 0:
+            look(True, 0.1, 0.0)  # what comes after this has to be seen as well
+        rounds += 1
+    late, whole = look(True, 0.1, 0.0)[0], look(False, 0.1, 0.0)[0]
+    assert np.abs(late - whole).max() <= 1
+
+    all_of = some = 0
+    for pitch in (-1.55, -0.6, 0.0, 0.7, 1.55):
+        for yaw in np.arange(8) * np.pi / 4 + 0.1:
+            whole, many = look(False, yaw, pitch)
+            look(True, yaw + 0.06, pitch - 0.03, (x + 2 * STEPS_PER_M, y - 2 * STEPS_PER_M, z))  # what was in sight from there still counts
+            spared, few = look(True, yaw, pitch)
+            assert np.abs(whole - spared).max() <= 1  # a card is off by one now and then, even if told the same twice
+            all_of, some = all_of + many, some + few
+    assert some < all_of / 2

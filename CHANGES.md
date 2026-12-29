@@ -2,6 +2,14 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next.
 
+## 0.3.4, less to draw
+
+It plays together with 0.3.3.
+
+- **Measure this computer.** If the game is slow, open Settings and click it. For about a minute you stand still while one thing after another is left out of the picture: the ground, trees, grass, bodies, water, rain and more. Then a table says what each of them takes, on your graphics card and in Python, and whether it is the screen or the browser that holds the pictures back. It rains hard meanwhile, but only for you. Esc breaks it off. You can copy the table, and it is sent nowhere.
+- **A browser that does not use your graphics card** is told apart before you play. The page says so if it draws on the processor, which makes the game crawl, and names the card otherwise.
+- **Less to draw.** Land and trees that are out of sight are left out, which is most of them. You see no difference, except that it is a little faster.
+
 ## 0.3.3, hands on the shafts
 
 The rules changed, so it does not play together with anything before it: a server and everybody on it need 0.3.3. Worlds carry over.

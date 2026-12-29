@@ -90,8 +90,8 @@ class Board:
         self._hits: list[tuple[tuple[int, int, int, int], Callable[[], object], tuple[int, int, int, int]]] = []
         self.at = 0.0, 0.0  # where in what it hit the last click was, of its width and height
         self._columns: list[tuple[int, int]] = []
-        self.scroll: list[int] = [0] * 6
-        self._over: list[int] = [0] * 6  # how much of each column does not fit
+        self.scroll: list[int] = [0] * 8
+        self._over: list[int] = [0] * 8  # how much of each column does not fit
         self._hover: tuple[int, int, int, int] | None = None
         self._shown: dict[int, set[int]] = {}  # which entries of each column are in sight
 
@@ -228,7 +228,7 @@ class Board:
 
     def fresh(self) -> None:
         """Another page: begin at the top of it."""
-        self.scroll = [0] * 6
+        self.scroll = [0] * 8
 
 
 @lru_cache(maxsize=256)

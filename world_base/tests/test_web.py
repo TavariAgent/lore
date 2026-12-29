@@ -275,6 +275,24 @@ def test_what_browsers_are_given_is_ours():
     assert {"/", "/index.html", "/boot.js", "/worker.js", "/vendor/moderngl.whl"} <= site.pages.keys()
 
 
+def test_the_page_knows_a_card_from_a_processor():
+    """As browsers name them. What the page looks for reads the same in Python."""
+    import re
+    from pathlib import Path
+
+    page = (Path(web.__file__).parents[2] / "site" / "boot.js").read_text(encoding="utf-8")
+    soft, card = (re.compile(re.search(rf"^const {name} = /(.+)/i?;", page, re.MULTILINE)[1], flags) for name, flags in (("SOFT", re.IGNORECASE), ("CARD", 0)))
+    for slow in ("ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)", "llvmpipe, or similar", "llvmpipe (LLVM 20.1.2, 256 bits)",
+                 "ANGLE (Mesa, llvmpipe (LLVM 17.0.6, 256 bits), OpenGL 4.5)", "ANGLE (Microsoft, Microsoft Basic Render Driver (0x0000008C) Direct3D11 vs_5_0 ps_5_0, D3D11)", "Apple Software Renderer"):
+        assert soft.search(slow), slow
+    for whole, name in (("ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 SUPER (0x00002783) Direct3D11 vs_5_0 ps_5_0, D3D11)", "NVIDIA GeForce RTX 4070 SUPER"),
+                        ("ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1060 6GB/PCIe/SSE2, OpenGL 4.5.0)", "NVIDIA GeForce GTX 1060 6GB"),
+                        ("ANGLE (AMD, AMD Ryzen 5 7600 6-Core Processor (radeonsi, raphael_mendocino, LLVM 20.1.2), OpenGL 4.6)", "AMD Ryzen 5 7600 6-Core Processor"),
+                        ("ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)", "Intel(R) UHD Graphics 630"),
+                        ("ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)", "Apple M2"), ("NVIDIA GeForce GTX 980, or similar", "NVIDIA GeForce GTX 980"), ("Apple GPU", "Apple GPU")):
+        assert not soft.search(whole) and card.match(whole)[1] == name
+
+
 def test_a_service_says_how_it_begins(tmp_path, monkeypatch, capsys):
     from world_base import service
 

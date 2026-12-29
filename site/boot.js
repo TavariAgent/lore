@@ -54,7 +54,9 @@ setInterval(() => {
 }, 2000);
 
 const lore = globalThis.lore = {
-  canvas, sound, hands: 0,
+  canvas, sound, hands: 0, card: "",
+  browser: ["Edg", "OPR", "Firefox", "Chrome", "Safari"].map((name) => navigator.userAgent.match(RegExp(`${name}/\\d+`))?.[0]).find(Boolean) ?? "a browser",
+  copy,
   say: (text) => { state.textContent = text; },
   title: (text) => { document.title = text; },
   take: () => events.splice(0),
@@ -67,6 +69,20 @@ const lore = globalThis.lore = {
   done: (who) => { const all = done.get(who) ?? []; done.set(who, []); return all; },
 };
 
+// ---- the clipboard. It is asked for right after a click, and the oldest way is the one that works without https too. If it fails, there is a box to copy from.
+const box = $("box"), words = $("words");
+function copy(text) {
+  words.value = text;
+  box.style.display = "block";
+  words.focus(); words.select();
+  let good = false;
+  try { good = document.execCommand("copy"); } catch { /* then by hand */ }
+  if (good) shut();
+  return good;
+}
+function shut() { box.style.display = "none"; words.value = ""; canvas.focus(); }
+$("shut").addEventListener("click", shut);
+
 const grab = () => canvas.requestPointerLock()?.catch?.(() => {});  // it says no unless somebody has just clicked
 function show() { over.style.display = playing && wanted && document.pointerLockElement !== canvas ? "block" : "none"; }
 
@@ -74,6 +90,7 @@ function show() { over.style.display = playing && wanted && document.pointerLock
 const mods = (e) => (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0);
 addEventListener("keydown", (e) => {
   if (!playing) return;
+  if (box.contains(e.target)) { if (e.code === "Escape") shut(); return; }  // it is for the box, and not for the game
   if (!(e.code === "F5" || e.code === "F11" || e.code === "F12" || e.metaKey)) e.preventDefault();
   events.push(["down", e.code, e.key, mods(e)]);
 });
@@ -122,6 +139,16 @@ async function renew() {
   location.reload();
 }
 
+// ---- what draws. Some browsers do it all on the processor, without a word, or on the lesser of two cards. Then the game crawls, and nobody knows why.
+const SOFT = /swiftshader|llvmpipe|softpipe|software|basic render/i;
+const CARD = /^(?:ANGLE \([^,]*, )?(?:ANGLE Metal Renderer: )?(.+?)(?: \(| Direct3D|\/|,|\)?$)/;  // its name, without all that stands around it
+function warn(card) {
+  const slow = SOFT.test(card), name = card.match(CARD)?.[1];
+  $("card").classList.toggle("slow", slow);
+  $("card").textContent = slow ? "This browser does not use your graphics card. It draws on the processor, and the game will be very slow. Turn on hardware or graphics acceleration in the browser's settings, and start the browser again. If it is on already, look at the driver of the card."
+    : name ? `This browser draws on: ${name}. If your computer has a better card, the browser is not using it.` : "";
+}
+
 // ---- Python
 async function wake() {
   const status = await (await fetch("status.json")).json().catch(() => null);
@@ -133,6 +160,8 @@ async function wake() {
   }
   const gl = canvas.getContext("webgl2", { antialias: false, depth: false, stencil: false, alpha: false, powerPreference: "high-performance" });
   if (!gl) throw new Error("This browser cannot draw it: it has no WebGL 2, or that is switched off.");
+  lore.card = String(gl.getParameter(gl.getExtension("WEBGL_debug_renderer_info")?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER) ?? "");  // it is shown here and in the table on the Settings page, and goes nowhere else
+  warn(lore.card);
   const { loadPyodide } = await import(PYTHON + "pyodide.mjs");
   lore.say("Loading Python ...");
   const game = fetch("lore.zip").then((r) => r.arrayBuffer()), draws = fetch("vendor/moderngl.whl").then((r) => r.arrayBuffer());

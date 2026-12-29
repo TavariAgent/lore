@@ -99,7 +99,7 @@ def test_every_page_can_be_painted(tmp_path):
     pytest.importorskip("moderngl")
     from world_base.view.__main__ import Game
     from world_base.view.hud import _gauges
-    from world_base.view.pages import Menu
+    from world_base.view.pages import MEASURED, Menu
     table = Table()
     who, _ = table.sit()
     sword = things.Make(things.gear(things.SWORD, 4), 1, 3, (things.Set(1, 0, 9), things.Set(2, 0, 3)), 30).number
@@ -109,12 +109,20 @@ def test_every_page_can_be_painted(tmp_path):
     game = SimpleNamespace(me=who, kit=Kit(tmp_path / "none"), name="Ann", breeze=lambda: "3 m/s to the N", hud=SimpleNamespace(plain=lambda words: words), ground=who.ground,
                            link=who.link, body=who.body, over=weather.Sky(200, 60, 80), snows=False,
                            body_colours=lambda: [(0.5, 0.5, 0.5)] * 8, plan=lambda kind: None, leave=lambda: None,
-                           sound=SimpleNamespace(play=lambda *_, **__: said.append(1), on=True, both=True, own=False, choose=lambda own: None), shut=lambda: None)
+                           sound=SimpleNamespace(play=lambda *_, **__: said.append(1), on=True, both=True, own=False, choose=lambda own: None), shut=lambda: None,
+                           measure=SimpleNamespace(cells=lambda: [("Rain", "16.7", "8.0", "3.0", "+1.0", "2", "25,400")], text=lambda: "all of it", about=("A card", "In a window"), told=("Nothing.",), rows=()),
+                           gauge=lambda: said.append("gauged"), copy=lambda words: words == "all of it", riding=None)
     menu = Menu(game)
-    for page in ("Yourself", "Condition", "Bag", "Craft", "Build", "Quests", "Looks", "Settings", "Help"):
+    for page in ("Yourself", "Condition", "Bag", "Craft", "Build", "Quests", "Looks", "Settings", "Help", MEASURED):
         menu.show(page) if page != menu.open else None
         menu.paint((-1.0, -1.0), 1.0)
         assert menu.board.image and menu.board.image.getbbox()
+    entries = [entry for column in menu.columns[MEASURED]() for entry in column.entries]
+    assert "A card" in [entry.text for entry in entries] and "+1.0" in [entry.right for entry in entries]
+    next(entry for entry in entries if entry.text == "Copy the table").do()
+    assert "Copied" in [entry.text for column in menu.columns[MEASURED]() for entry in column.entries]
+    next(entry for column in menu.columns["Settings"]() for entry in column.entries if entry.text == "Measure this computer").do()
+    assert said[-1] == "gauged"
     words = " ".join(entry.text + entry.right for column in menu.columns["Condition"]() for entry in column.entries)
     assert "Strength" in words and "Density" in words and "Toxic" in words and "3 m/s" in words
     assert "Toxic rain" in words and "kcal" in words and "Day 1 of your life" in " ".join(column.title for column in menu.columns["Condition"]())

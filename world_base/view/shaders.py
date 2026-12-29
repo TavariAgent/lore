@@ -1755,6 +1755,14 @@ void main() {
 }
 """
 
+LARGER_FRAGMENT: Final = """
+#version 330 core
+in vec2 v_uv;
+uniform sampler2D seen;
+out vec4 colour;
+void main() { colour = vec4(texture(seen, v_uv).rgb, 1.0); }
+"""
+
 TEXT_FRAGMENT: Final = """
 #version 330 core
 in vec2 v_uv;

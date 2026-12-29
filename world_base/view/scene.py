@@ -13,7 +13,7 @@ from ..world.planet import RADIUS_M, apart, face_of, home, seen_from, sun_at
 from ..world.ring import FACE_QUADS, QUAD_BITS, QUAD_M, STEPS_PER_M
 from ..world.segments import COUNT, QUADS, STRIDES
 from ..world.stream import Change, Key, camera_offsets
-from ..world.terrain import FOOT, FROZEN, RIM, volcano
+from ..world.terrain import FOOT, FROZEN, ORDINARY_M, RIM, volcano
 from . import gl
 from .fire import Light, shine
 from .kit import Kit
@@ -26,6 +26,9 @@ CORNERS: Final = (SIDE + 2) ** 2  # of a segment, each with its height, climate 
 ACROSS: Final = 4  # segments side by side on the sheet they lie on: see `stored` in shaders.py
 SEEN_M: Final = 900.0  # holes farther off are inside coarser land, which has none
 FOV: Final = math.radians(70)
+NEAR_M: Final = 200.0  # land this near is always drawn, whichever way one looks
+TURNS: Final = 0.1  # what is in sight is worked out for a view this much wider to all sides, so that it holds until one has turned as far
+MOVES_M: Final = 4.0  # or has gone as far
 
 
 def view_rows(yaw: float, pitch: float) -> np.ndarray[tuple[int, int], np.dtype[np.float32]]:
@@ -52,6 +55,49 @@ def aim(program: gl.Program, target: gl.Framebuffer, x: int, y: int, z: int, yaw
             program[name] = value
 
 
+class Sight:
+    """Says when to look again at what is in sight."""
+
+    def __init__(self) -> None:
+        self._from: tuple[tuple[int, int, int], float, float, tuple[object, ...]] | None = None
+
+    def forget(self) -> None:
+        self._from = None
+
+    def stale(self, eye: tuple[int, int, int], yaw: float, pitch: float, *of: object) -> bool:
+        """Whether what `in_sight` said the last time this was so does not hold any more. `of`: whatever else it hangs on."""
+        if self._from is not None:
+            at, around, up, rest = self._from
+            if rest == of and math.dist(at, eye) <= MOVES_M * STEPS_PER_M and abs(math.remainder(yaw - around, math.tau)) + abs(pitch - up) <= TURNS:
+                return False
+        self._from = eye, yaw, pitch, of
+        return True
+
+
+def in_sight(middle: npt.NDArray[np.floating], reach: npt.NDArray[np.floating], yaw: float, pitch: float, size: tuple[int, int]) -> npt.NDArray[np.bool_]:
+    """Which of these balls may be in the picture, now or before `Sight` is stale. `middle` is in metres from the eye, and nothing of a thing is farther from there than its `reach`.
+
+    It may say yes to one that is outside of it, but never no to one that shows.
+    """
+    reach = reach + np.linalg.norm(middle, axis=1) * TURNS + MOVES_M * 1.1  # turning by an angle moves nothing by more than that much of how far off it is
+    seen = middle @ view_rows(yaw, pitch).T.astype(np.float64)  # right, up, ahead
+    focal = 1.0 / math.tan(FOV / 2)
+    out: npt.NDArray[np.bool_] = seen[:, 2] > -reach
+    for across, lens in ((0, focal * size[1] / size[0]), (1, focal)):  # how far it is outside of the two edges on either side
+        out &= np.abs(seen[:, across]) * lens - seen[:, 2] < reach * math.hypot(lens, 1.0)
+    return out
+
+
+def bent(flat: npt.NDArray[np.float64], height: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+    """Where a place on flat land, in metres from the eye, is on the ball: BEND in shaders.py says the same."""
+    along = np.hypot(flat[:, 0], flat[:, 1])
+    a, tall = along / RADIUS_M, 1.0 + height / RADIUS_M
+    aa = a * a
+    reach = tall * (1.0 - aa / 6.0 * (1.0 - aa / 20.0 * (1.0 - aa / 42.0)))
+    drop = 0.5 * along * a * tall * (1.0 - aa / 12.0 * (1.0 - aa / 30.0))
+    return np.column_stack([flat[:, 0] * reach, flat[:, 1] * reach, flat[:, 2] - drop])
+
+
 class Scene:
     def __init__(self, ctx: gl.Context, slots: int = 4096, kit: Kit | None = None, seed: int = 2026) -> None:
         self._ctx, self._volcano = ctx, volcano(seed)
@@ -62,6 +108,7 @@ class Scene:
         self._sky_vao = ctx.vertex_array(self._sky, [])
         self._colours, self._reliefs = self._load_textures(kit)
         self.deep = True  # whether the ground near by has relief
+        self.spares = True  # whether land out of sight is left out: nobody sees a difference, so only a test turns it off
 
         # One mesh, two triangles per quad, folded (0,0)-(1,1) like world/ground.py.
         # Then a skirt under each of the four edges.
@@ -82,8 +129,11 @@ class Scene:
         self._open: dict[Key, set[tuple[int, int]]] = {}  # broken quads, by segment
         self._sharp: dict[Key, npt.NDArray[np.int32]] = {}  # corners of live level 0 segments
         self._free: list[int] = []
+        self._sight = Sight()
+        self._kept: npt.NDArray[np.int64] = np.zeros(0, dtype=np.int64)  # the slots that were in sight then, wet ones first
         self._corners = ctx.texture(_sheet(slots), 4, dtype="i4")
         self._wet = np.zeros(0, dtype=np.bool_)  # by slot: is any of it under water?
+        self._span = np.zeros((0, 2), dtype=np.int64)  # by slot: the lowest and the highest that is drawn of it, in steps
         self._address = np.zeros((0, 3), dtype=np.int64)  # by slot
         self._places: gl.Buffer
         self._segments: gl.Buffer
@@ -116,6 +166,7 @@ class Scene:
                 stale.release()
         self._address = np.concatenate([self._address, np.zeros((slots - old, 3), dtype=np.int64)])
         self._wet = np.concatenate([self._wet, np.zeros(slots - old, dtype=np.bool_)])
+        self._span = np.concatenate([self._span, np.zeros((slots - old, 2), dtype=np.int64)])
         self._free.extend(range(slots - 1, old - 1, -1))
         self._places = self._ctx.buffer(reserve=slots * 12, dynamic=True)
         self._segments = self._ctx.buffer(reserve=slots * 16, dynamic=True)
@@ -125,13 +176,18 @@ class Scene:
 
     def apply(self, change: Change) -> None:
         """Take what the streamer said changed."""
+        self._sight.forget()
         for prop in change.props:
             if not self._free:
                 self._reserve(2 * len(self._address))
             slot = self._free.pop()
             self._slot[prop.key] = slot
             self._address[slot] = prop.key
-            self._wet[slot] = (prop.heights < prop.water).any()
+            self._wet[slot] = wet = (prop.heights < prop.water).any()
+            low, high = int(prop.heights.min()), int(prop.heights.max())
+            if wet:
+                low, high = min(low, int(prop.water.min())), max(high, int(prop.water.max()))
+            self._span[slot] = low - STRIDES[prop.key[0]] * QUAD_M * STEPS_PER_M, high  # its skirt hangs a quad deep
             ice = ((prop.water >= FROZEN_FROM[prop.climate & 255]) | (prop.climate >> COLD_BITS >= FROZEN)).astype(np.int32) << 25
             corners = np.stack([prop.heights, prop.climate | ice, prop.water], axis=-1)
             if prop.key[0] == 0:
@@ -183,6 +239,20 @@ class Scene:
         for key in touched & self._sharp.keys():
             self._upload(key, self._slot[key], self._sharp[key])
 
+    def _shows(self, slots: npt.NDArray[np.int64], places: npt.NDArray[np.float32], z: int, yaw: float, pitch: float, size: tuple[int, int]) -> npt.NDArray[np.bool_]:
+        """Which segments may be in the picture. Those near by and those of a giant always are.
+
+        One lies in a ball round its middle. Laid on the planet, no two spots get farther apart than they are on flat land, but for how high up they are.
+        """
+        corner, wide = places[:, :2].astype(np.float64), places[:, 2].astype(np.float64) * QUADS
+        low, high = (self._span[slots] / STEPS_PER_M).T
+        height = (low + high) / 2
+        middle = bent(np.column_stack([corner + wide[:, None] / 2, height - z / STEPS_PER_M]), height)
+        reach = (wide * math.sqrt(0.5) * (1.0 + np.maximum(high, 0.0) / RADIUS_M) + (high - low) / 2) * 1.001 + 1.0
+        aside = np.maximum(np.maximum(corner, -corner - wide[:, None]), 0.0)
+        always: npt.NDArray[np.bool_] = (np.hypot(aside[:, 0], aside[:, 1]) < NEAR_M) | (high > ORDINARY_M)
+        return always | in_sight(middle, reach, yaw, pitch, size)
+
     def draw(self, target: gl.Framebuffer, x: int, y: int, z: int,
              yaw: float, pitch: float, show_levels: bool = False, time: float = 0.0,
              lantern: float = 0.0, lights: list[Light] | None = None, marks: list[Light] | None = None) -> None:
@@ -197,16 +267,22 @@ class Scene:
 
         shine((self._ground, self._cut), lights or [], marks or [])
         self._ctx.disable(gl.DEPTH_TEST | gl.CULL_FACE)
-        self._sky_vao.render(gl.TRIANGLES, vertices=3)
+        if self._ctx.shows("sky"):
+            self._sky_vao.render(gl.TRIANGLES, vertices=3)
         if not self._slot:
             return
 
-        slots = np.fromiter(self._slot.values(), dtype=np.int64, count=len(self._slot))
-        slots = slots[np.argsort(~self._wet[slots], kind="stable")]  # wet ones first
+        if self._sight.stale((x, y, z), yaw, pitch, target.size, face_of(x), self.spares):
+            slots = np.fromiter(self._slot.values(), dtype=np.int64, count=len(self._slot))
+            slots = slots[np.argsort(~self._wet[slots], kind="stable")]
+            places, turn = camera_offsets(self._address[slots], x, y)
+            seen = turn >= 0
+            if self.spares:
+                seen &= self._shows(slots, places, z, yaw, pitch, target.size)
+            self._kept = slots[seen]
+        slots = self._kept
         address = self._address[slots]
         places, turn = camera_offsets(address, x, y)
-        seen = turn >= 0
-        slots, address, places, turn = slots[seen], address[seen], places[seen], turn[seen]
         first = address[:, 1:] * (QUADS * np.array(STRIDES, dtype=np.int64)[address[:, 0], None])
         first[:, 0] %= 2 * FACE_QUADS  # along its own face
         self._places.write(places.tobytes())
@@ -215,18 +291,19 @@ class Scene:
         self._colours.use(0)
         self._reliefs.use(3)
         for program in (self._ground, self._cut):
-            program["deep"] = self.deep
+            program["deep"] = self.deep and "relief" not in self._ctx.how.without
         for program in (self._ground, self._sea):
             program["camera_z"] = z
             program["water"] = program is self._sea
         self._ground["show_levels"] = show_levels
         self._ground["lantern"] = lantern
         self._ctx.enable(gl.DEPTH_TEST)
-        self._vao.render(gl.TRIANGLES, instances=len(slots))
+        if self._ctx.shows("ground"):
+            self._vao.render(gl.TRIANGLES, instances=len(slots))
 
         self._cut["show_levels"] = show_levels
         self._cut["lantern"] = lantern
-        for entry in self._cuts.values():
+        for entry in self._cuts.values() if self._ctx.shows("caves") else ():
             if entry is None:
                 continue
             cutout, _, vao = entry
@@ -241,7 +318,7 @@ class Scene:
             vao.render(gl.TRIANGLES)
 
         wet = int(np.count_nonzero(self._wet[slots]))
-        if wet:
+        if self._ctx.shows("water") and wet:
             self._sea["time"] = time
             # Waves follow the camera's grain, so they run over an edge without a line.
             self._sea["afloat"] = tuple(at % (480 << QUAD_BITS) / (1 << QUAD_BITS) for at in (x, y))

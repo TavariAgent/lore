@@ -33,6 +33,7 @@ from ..world.works import LOCK, PIECES, Work
 from .board import BAD, FAINT, GOLD, GOOD, INK, Board, Column, Entry, Ink, Tab
 from .hud import sheet_lines
 from .keys import DOES, KEYS
+from .measure import EXPLAINS, HEADS
 
 if TYPE_CHECKING:
     from .__main__ import Game
@@ -43,6 +44,8 @@ COLOURS: Final = (  # to dress in
 SLOTS: Final = ("Skin", "Underside", "Hair", "Eyes", "Cloth", "Leather", "Metal", "Trim")
 PLACED: Final[tuple[Ink, ...]] = ((150, 190, 255, 255), (150, 225, 210, 255), (255, 150, 110, 255), (255, 205, 90, 255))  # prefix, suffix, mythical, unique
 DRAWS: Final = {"force": "force", "fire": "fire", "cold": "cold", "guard": "guard", "blood": "health and thirst", "speed": "speed", "mind": "mana, rest and learning", "craft": "good work", "keen": "critical hits", "power": "Power", "shock": "lightning"}
+MEASURING, MEASURED = "Measuring", "Measured"  # while this computer is measured nothing of the menu is drawn, and then the table is: see measure.py
+_HIDDEN: Final = ("Chest", "Lock", MEASURING, MEASURED)  # pages that are not in the row, unless one is on them
 _STATIONS: Final = ("", "campfire", "bench", "furnace", "anvil", "cauldron")
 
 
@@ -76,15 +79,17 @@ class Menu:
         self.by = 1  # so many at a click
         self.columns: dict[str, Callable[[], tuple[Column, ...]]] = {
             "Yourself": self._self, "Condition": self._condition, "Bag": self._bag, "Craft": self._craft, "Smithy": self._smithy, "Build": self._build, "Map": self._map, "Quests": self._quests,
-            "Looks": self._looks, "Settings": self._settings, "Help": self._help, "Chest": self._chest, "Lock": self._lock}
+            "Looks": self._looks, "Settings": self._settings, "Help": self._help, "Chest": self._chest, "Lock": self._lock,
+            MEASURING: tuple, MEASURED: self._measured}
+        self.copied = ""  # what came of copying the table
 
     def show(self, page: str) -> None:
         self.open = "" if page == self.open else page
-        self.wants_key, self.writing = "", False
+        self.wants_key, self.writing, self.copied = "", False, ""
         self.board.fresh()
 
     def paint(self, mouse: tuple[float, float], scale: float) -> None:
-        tabs = tuple(Tab(name, partial(self._go, name), name == self.open) for name in self.columns if name not in ("Chest", "Lock") or name == self.open)
+        tabs = tuple(Tab(name, partial(self._go, name), name == self.open) for name in self.columns if name not in _HIDDEN or name == self.open)
         self.board.paint(tabs, self.columns[self.open](), "Esc closes this. The world does not wait while you read.", mouse, scale)
 
     def _go(self, page: str) -> None:
@@ -646,12 +651,31 @@ class Menu:
         sounds = [Entry("On" if sound.on else "Off", KEYS.spell("sound"), do=self._hush, on=sound.on)]
         if sound.both:
             sounds += [Entry("The HoaKit sounds", do=partial(sound.choose, False), on=not sound.own), Entry("Our own, simple ones", do=partial(sound.choose, True), on=sound.own)]
+        riding = self.game.me.life.riding
+        measures = [Entry("Get off first, then measure this computer" if riding else "Measure this computer", do=None if riding else self.game.gauge),
+                    Entry("What slows the picture down here? It leaves out one thing after another, for about a minute, while you stand still. Find a safe spot. Nothing is sent anywhere.", ink=FAINT, size=13)]
+        if self.game.measure.rows:
+            measures.append(Entry("Show the last table", do=partial(self._go, MEASURED)))
         return (Column("Click one, then press its new key", 2.4, tuple(rows), 2),
                 Column("The mouse", 1.0, (
                     Entry("Left click: hold back, swipe, let go. With a wand, a staff or a bow: hold to gather, let go to throw.", size=14),
                     Entry("Right click: the shield, while a hand is free for it.", size=14),
                     Entry("Wheel, or 1 to 0: what you hold.", size=14), Entry(""), Entry("Put all keys back", do=KEYS.reset),
-                    Entry(""), Entry("Sound", ink=GOLD, size=17), *sounds)))
+                    Entry(""), Entry("Sound", ink=GOLD, size=17), *sounds, Entry(""), Entry("If it is slow", ink=GOLD, size=17), *measures)))
+
+    def _measured(self) -> tuple[Column, ...]:
+        """What each thing in the picture takes on this computer."""
+        measure = self.game.measure
+        cells = measure.cells()
+        table = [Column(HEADS[n], share, tuple(Entry(line[n]) if n == 0 else Entry("", right=line[n]) for line in cells))
+                 for n, share in ((0, 1.6), (1, 0.8), (2, 0.9), (3, 0.9), (4, 0.8), (6, 0.8))]  # how often it is drawn is only in what one copies: there is no room for it
+        says = [Entry(measure.about[0], ink=GOLD), *(Entry(words, ink=FAINT, size=13) for words in (*measure.about[1:], "Rain and fog were drawn as hard as they get, for you alone."))]
+        says += [Entry(""), Entry(self.copied or "Copy the table", do=self._copy, on=bool(self.copied)), Entry("Measure again", do=self.game.gauge)]  # above what may be long
+        says += [Entry(""), *(Entry(words, size=14) for words in measure.told), Entry(""), *(Entry(words, ink=FAINT, size=13) for words in EXPLAINS)]
+        return (*table, Column("", 2.2, tuple(says)))
+
+    def _copy(self) -> None:
+        self.copied = "Copied" if self.game.copy(self.game.measure.text()) else "Copy it from the box"
 
     def _hush(self) -> None:
         self.game.sound.on = not self.game.sound.on

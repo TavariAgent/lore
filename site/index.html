@@ -22,13 +22,18 @@
   button { margin-top: 22px; font-weight: 600; color: #17140c; background: var(--gold); border-color: var(--gold); cursor: pointer; }
   button:disabled { opacity: .55; cursor: default; }
   #state { min-height: 3em; }
+  #card { margin: 18px 0 0; }
+  #card.slow { padding: 10px 12px; color: var(--ink); font-size: 16px; border: 1px solid var(--gold); border-radius: 6px; }
   #over { position: fixed; left: 50%; bottom: 14%; transform: translateX(-50%); padding: 10px 16px; background: rgba(14, 14, 20, .88); border: 1px solid var(--line); border-radius: 6px; display: none; pointer-events: none; }
+  #box { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(760px, 92%); padding: 16px; background: #0e0e14; border: 1px solid var(--line); border-radius: 6px; display: none; }
+  #words { width: 100%; height: 50vh; font: 13px/1.4 ui-monospace, monospace; color: var(--ink); background: var(--box); border: 1px solid var(--line); border-radius: 6px; }
   [hidden] { display: none; }
 </style>
 </head>
 <body>
 <canvas id="world" tabindex="0"></canvas>
 <div id="over">Click to look around</div>
+<div id="box"><p>This browser does not let the game copy by itself. Press Ctrl and C.</p><textarea id="words" readonly spellcheck="false"></textarea><button id="shut" type="button">Close</button></div>
 <main id="door">
   <section>
     <h1>lore</h1>
@@ -40,6 +45,7 @@
       <label for="start">If you are new here, begin at</label>
       <select id="start"><option value="0">the first start</option><option value="1">the second</option><option value="2">the third</option><option value="3">the fourth</option><option value="4">the fifth</option><option value="5">the sixth</option></select>
       <div id="lock" hidden><label for="password">Password</label><input id="password" type="password" autocomplete="off"></div>
+      <p class="faint" id="card" role="status"></p>
       <button id="play" disabled>Play</button>
     </form>
     <p id="state" role="status">Loading ...</p>

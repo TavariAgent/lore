@@ -25,7 +25,7 @@ from ..world.shapes import SHAPES, Leaves, shapes
 from ..world.stream import Key
 from . import gl
 from .fire import Light, shine
-from .scene import aim
+from .scene import Sight, aim, in_sight
 from .shaders import WOOD_FRAGMENT, WOOD_VERTEX
 from .kit import Kit
 from .skins import FINE, LAYER, SKINS, pages
@@ -190,11 +190,14 @@ class Woods:
         self.lanterns: list[tuple[int, int, int]] = []  # old ones that still burn, near by
         rows: list[Rows] = []
         self._part = np.zeros((len(KINDS) * SHAPES * 3, 2), dtype=np.int64)  # first corner and how many, by shape and distance
+        self._reach = np.zeros(len(self._part))  # and how far from its foot any of it is, in metres
         total = 0
         for k, kind in enumerate(KINDS):
             for n in range(SHAPES):
                 for level, each in enumerate(_drawn(kind.name, n)):
                     self._part[(k * SHAPES + n) * 3 + level] = total, len(each)
+                    if len(each):
+                        self._reach[(k * SHAPES + n) * 3 + level] = np.linalg.norm(each[:, :3], axis=1).max() + 0.1  # leaves stir
                     rows.append(each)
                     total += len(each)
         self._mesh = ctx.buffer(np.concatenate(rows).tobytes())
@@ -210,6 +213,15 @@ class Woods:
         self._anchor = (1 << 60, 0)
         self._stale, self._count, self._resettled, self._gathered = True, 0, False, 0.0
         self._base, self._shade_from = 0, (0, 0)
+        self.spares = True  # whether plots out of sight are left out: nobody sees a difference, so only a test turns it off
+        self._rows: Rows = np.zeros((0, 4), dtype=np.float32)  # all that may be drawn, by shape
+        self._first: I64 = np.zeros(0, dtype=np.int64)  # where each shape begins in there
+        self._which: I64 = np.zeros(0, dtype=np.int64)  # by row: which of those shapes it is
+        self._plot: I64 = np.zeros(0, dtype=np.int64)  # by row: which plot it stands on
+        self._balls: tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]] = np.zeros((0, 3)), np.zeros(0)  # by plot: middle and reach of all that stands there
+        self._sight = Sight()
+        self._seen: npt.NDArray[np.bool_] = np.zeros(0, dtype=np.bool_)  # the plots that were in sight when the card was last told
+        self._many: list[int] = []  # and how many of each shape that made
 
     def _arrange(self) -> gl.VertexArray:
         return self._ctx.vertex_array(self.program, [(self._mesh, "3f 3f 2f", "in_position", "in_normal", "in_look"),
@@ -227,6 +239,11 @@ class Woods:
     def resettled(self) -> None:
         """The land that is drawn has changed, and what stands on it may have to move."""
         self._resettled = True
+
+    @property
+    def settled(self) -> bool:
+        """Nothing is still being worked out."""
+        return not self._asked and not self._stale and not self._resettled
 
     def _grow(self, key: Name) -> tuple[Name, Grown | None]:
         """Runs elsewhere. Whether caves have swallowed any of it takes the longest, so that is asked here too."""
@@ -303,11 +320,12 @@ class Woods:
             return
         all_of = np.concatenate([rows for rows, _ in self._plots.values()])
         dx, dy = (all_of[:, 0] - x) / STEPS_PER_M, (all_of[:, 1] - y) / STEPS_PER_M
+        plot = np.repeat(np.arange(len(self._plots), dtype=np.int64), [len(rows) for rows, _ in self._plots.values()])
         far = np.hypot(dx, dy)
         seen = (all_of[:, 6] > 0) & (far < np.where(all_of[:, 5] > 0, FAR_M, SMALL_M))
         level = _land_under(all_of, live)
         seen &= level < np.where(all_of[:, 5] > 0, LAND_LEVELS, 1)
-        all_of, dx, dy, far, level = all_of[seen], dx[seen], dy[seen], far[seen], level[seen]
+        all_of, dx, dy, far, level, plot = all_of[seen], dx[seen], dy[seen], far[seen], level[seen], plot[seen]
         foot = np.choose(level, [all_of[:, 2], *(all_of[:, _STANDS + each] for each in range(1, LAND_LEVELS))])
         self._shade(all_of[far < SHADE_M / 2 + 12], x, y)
         hangs = all_of[all_of[:, 3] // SHAPES == _LANTERN]
@@ -316,7 +334,8 @@ class Woods:
         order = np.argsort(part, kind="stable")
         # The height is kept in whole steps from a round number, so that a float can hold it.
         self._base = int(foot[0]) if len(all_of) else 0
-        spots = np.column_stack([dx, dy, (foot - self._base) / STEPS_PER_M, all_of[:, 4]])[order].astype(np.float32)
+        place = np.column_stack([dx, dy, (foot - self._base) / STEPS_PER_M])
+        spots = np.column_stack([place, all_of[:, 4]])[order].astype(np.float32)
         kinds, first, many = np.unique(part[order], return_index=True, return_counts=True)
         orders = np.column_stack([self._part[kinds, 1], many, self._part[kinds, 0], first])
         if self._spots.size < spots.nbytes:
@@ -325,9 +344,28 @@ class Woods:
             self._vao.release()
             self._vao = self._arrange()
         if len(spots):
-            self._spots.write(spots.tobytes())
             self._vao.orders(orders)
+            begins = np.flatnonzero(np.diff(plot, prepend=-1)).astype(np.intp)  # they still stand plot by plot
+            low, high = np.minimum.reduceat(place, begins), np.maximum.reduceat(place, begins)
+            self._balls = (low + high) / 2, np.linalg.norm(high - low, axis=1) / 2 + np.maximum.reduceat(self._reach[part], begins)
+            self._rows, self._first = spots, first
+            self._which, self._plot = np.repeat(np.arange(len(kinds), dtype=np.int64), many), np.cumsum(np.diff(plot, prepend=plot[0]) > 0, dtype=np.int64)[order]
+            self._seen = np.zeros(0, dtype=np.bool_)  # it has been told nothing of these yet
+            self._sight.forget()
         self._count = len(orders)
+
+    def _turn(self, seen: npt.NDArray[np.bool_]) -> None:
+        """Tell the card what stands on the plots in sight. Each shape keeps its place among the rows, and has those to be drawn first."""
+        if np.array_equal(seen, self._seen):
+            return
+        kept = seen[self._plot]
+        rows, which = self._rows[kept], self._which[kept]
+        many = np.bincount(which, minlength=len(self._first))
+        if len(rows):
+            page = self._rows.copy()
+            page[(self._first - np.cumsum(many) + many)[which] + np.arange(len(rows), dtype=np.int64)] = rows
+            self._spots.write(page.tobytes())
+        self._seen, self._many = seen, many.tolist()
 
     def _stamp(self, kind: int, n: int, turn: int) -> tuple[int, int, npt.NDArray[np.uint8]]:
         """The shade under a shape, seen from the sun, which stands high in the south-west: dark by the bushel."""
@@ -372,19 +410,23 @@ class Woods:
         """Have the pictures ready, for what grows and for what is built."""
         self.texture.use(5)
         self.forms.use(7)
-        self.program["deep"] = self.deep
+        self.program["deep"] = self.deep and "relief" not in self._ctx.how.without
 
     def draw(self, target: gl.Framebuffer, eye: tuple[int, int, int], yaw: float, pitch: float, clock: float, lantern: float,
              lights: list[Light]) -> None:
         if not self._count:
             return
+        shift = tuple((a - b) / STEPS_PER_M for a, b in zip((*self._anchor, self._base), eye, strict=True))
+        if self._sight.stale(eye, yaw, pitch, target.size, self.spares):
+            middle, reach = self._balls
+            self._turn(in_sight(middle + np.array(shift), reach, yaw, pitch, target.size) if self.spares else np.ones(len(reach), dtype=np.bool_))
         program = self.program
         aim(program, target, *eye, yaw, pitch)
         shine((program,), lights, [])
         program["canopy_at"] = 0.0, 0.0, 0.0  # leaves have shade of their own
-        program["shift"] = tuple((a - b) / STEPS_PER_M for a, b in zip((*self._anchor, self._base), eye, strict=True))
+        program["shift"] = shift
         program["time"], program["lantern"], program["far"] = clock, lantern, FAR_M
         self.dress()
         self._ctx.enable(gl.DEPTH_TEST)
         self._ctx.disable(gl.CULL_FACE | gl.BLEND)
-        self._vao.draw_each()
+        self._vao.draw_each(self._many)

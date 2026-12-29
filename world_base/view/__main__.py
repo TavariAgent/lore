@@ -83,6 +83,7 @@ from .kit import Kit
 from .grip import FOLLOW, WAITS, Angles, Grip, way_of
 from .hands import Aim, aimed, hint, middle, planned, slipped
 from .homes import Homes, Spot
+from .measure import Measure
 from .mists import Mists
 from .rain import Rain
 from .carts import Carts
@@ -92,7 +93,7 @@ from .sparks import Sparks
 from .rides import Rides
 from .hud import FAINT, GOLD, INK, WARN, Gauge, Glass, Hud, Line, Need, quest_lines, trance_lines
 from .keys import KEYS
-from .pages import Menu
+from .pages import MEASURED, MEASURING, Menu
 from .scene import FOV, WATER, Scene, aim, view_rows
 from .sound import Sound, place
 from .sprites import Sprites
@@ -197,6 +198,8 @@ class Game:
         self.grass = Grass(self.ctx, self.ground)
         self.rain = Rain(self.ctx, self.ground)
         self.heaven = Heaven(self.ctx, SEED)
+        self.measure, self.unhurt = Measure(self.ctx, self.heaven), 0
+        self.falling = weather.Sky(0, 0, 0), False  # what is drawn of the weather, and whether as snow
         self.age, self.over, self.open_sky, self.looked_up = 0.0, weather.Sky(0, 0, 0), 1.0, (-9.0, 1.0)
         self.dark = False  # whether they were told how to light a lantern
         self.snows, self.sickly, self.struck, self.thunder = False, False, -1, list[float]()  # the last lightning, and thunder on its way
@@ -1557,6 +1560,48 @@ class Game:
 
     def _draw_bodies(self, target: gl.Framebuffer, own: tuple[int, int, int], eye: tuple[int, int, int],
                      now: float, passed: float, owed: float, lights: list[Light]) -> None:
+        self._seen_from = eye
+        feet = ((own[0] - eye[0]) / STEPS_PER_M, (own[1] - eye[1]) / STEPS_PER_M, (own[2] - EYE - eye[2]) / STEPS_PER_M + self.moves.sitting * 0.7)
+        if self.ctx.shows("bodies"):
+            self._draw_figures(target, own, eye, feet, now, passed, owed, lights)
+        if self.link.pools and self.ctx.shows("water"):
+            water = self.water.program
+            aim(water, target, *eye, self.heading, self.pitch)
+            shine((water,), lights, [])
+            water["lantern"] = 1.5 if self.lamp else 0.0
+            self.ctx.enable(gl.BLEND)
+            self.water.draw(eye, [(pool, self._light_on(pool, now)) for pool in self.link.pools], now % 3600.0)
+            self.ctx.disable(gl.BLEND)
+        if self.flood.drawn and self.ctx.shows("water"):
+            flood = self.flood.program
+            aim(flood, target, *eye, self.heading, self.pitch)
+            shine((flood,), lights, [])
+            flood["lantern"] = 1.5 if self.lamp else 0.0
+            self.ctx.enable(gl.BLEND)
+            self.flood.draw(eye, now % 3600.0, self.cast.light_on(self.body.x, self.body.y, self.body.z))
+            self.ctx.disable(gl.BLEND)
+        if self.ctx.shows("built"):
+            self.panes.draw(target, eye, self.heading, self.pitch, 1.5 if self.lamp else 0.0, lights, now % 3600.0)
+        self._spread(own, eye, feet, now)
+        if self.ctx.shows("bodies"):
+            aim(self.wings.program, target, *eye, self.heading, self.pitch)
+            self.wings.draw(now)
+        if self.ctx.shows("rain"):
+            east, north = wind(SEED, self.body.x, self.body.y, self.body.z, 40 * STEPS_PER_M)
+            self.rain.draw(target, eye, self.heading, self.pitch, self.age * BEAT / TICKS, *self.falling,
+                           (east / STEPS_PER_M, north / STEPS_PER_M), (0.5, 0.36, 0.2) if self.lamp else (0.0, 0.0, 0.0))
+        if self.ctx.shows("mist"):
+            self.mists.draw(target, eye, self.heading, self.pitch, now, self.link.age, 1.5 if self.lamp else 0.0, lights,
+                            self.measure.weather.falls / 256 if self.measure.weather else 0.0)
+        if self.ctx.shows("bodies"):
+            self._draw_lights(target, eye, now)
+        self.blur.draw(target, self.haze)
+        self.ctx.enable(gl.DEPTH_TEST)
+        self._spirit(eye, now)
+
+    def _draw_figures(self, target: gl.Framebuffer, own: tuple[int, int, int], eye: tuple[int, int, int], feet: tuple[float, float, float],
+                      now: float, passed: float, owed: float, lights: list[Light]) -> None:
+        """Whoever is here, what they ride and pull, and fire."""
         bodies = self.cast.bodies
         aim(bodies.program, target, *eye, self.heading, self.pitch)
         bodies.program["lantern"] = 1.5 if self.lamp else 0.0
@@ -1567,12 +1612,10 @@ class Game:
         self.cast.draw_bodies(eye, passed)
         self.people.signs = smithy.draw(self.cast.bodies, self.me, now, owed) if self.me.life.forge else []
         self.people.draw(eye, now, passed, self.heading, self.pitch, (target.width, target.height))
-        self._seen_from = eye
         self.rides.draw(eye, now)
         self.carts.draw(eye, own, now, passed)
         self.company.update(now, passed, self.heading)
         self.company.draw(self.ctx, eye, now)
-        feet = ((own[0] - eye[0]) / STEPS_PER_M, (own[1] - eye[1]) / STEPS_PER_M, (own[2] - EYE - eye[2]) / STEPS_PER_M + self.moves.sitting * 0.7)
         if self.outside or not self.fly:
             self.cast.draw_me(own, feet, self.heading, self.pitch, now, passed, self.moves, not self.outside)
         aim(self.fire.program, target, *eye, self.heading, self.pitch)
@@ -1581,30 +1624,9 @@ class Game:
         if self.me.life.held in (*CASTERS, BEADS) and (up > 0 or thrown < 1):
             aim(self.ward.program, target, *eye, self.heading, self.pitch)
             self.ward.draw(self.me.life.held, (feet[0], feet[1], feet[2] + 1.0), up, 1 - thrown, now % 3600.0)
-        if self.link.pools:
-            water = self.water.program
-            aim(water, target, *eye, self.heading, self.pitch)
-            shine((water,), lights, [])
-            water["lantern"] = 1.5 if self.lamp else 0.0
-            self.ctx.enable(gl.BLEND)
-            self.water.draw(eye, [(pool, self._light_on(pool, now)) for pool in self.link.pools], now % 3600.0)
-            self.ctx.disable(gl.BLEND)
-        if self.flood.drawn:
-            flood = self.flood.program
-            aim(flood, target, *eye, self.heading, self.pitch)
-            shine((flood,), lights, [])
-            flood["lantern"] = 1.5 if self.lamp else 0.0
-            self.ctx.enable(gl.BLEND)
-            self.flood.draw(eye, now % 3600.0, self.cast.light_on(self.body.x, self.body.y, self.body.z))
-            self.ctx.disable(gl.BLEND)
-        self.panes.draw(target, eye, self.heading, self.pitch, 1.5 if self.lamp else 0.0, lights, now % 3600.0)
-        self._spread(own, eye, feet, now)
-        aim(self.wings.program, target, *eye, self.heading, self.pitch)
-        self.wings.draw(now)
-        east, north = wind(SEED, self.body.x, self.body.y, self.body.z, 40 * STEPS_PER_M)
-        self.rain.draw(target, eye, self.heading, self.pitch, self.age * BEAT / TICKS, self.over, self.snows,
-                       (east / STEPS_PER_M, north / STEPS_PER_M), (0.5, 0.36, 0.2) if self.lamp else (0.0, 0.0, 0.0))
-        self.mists.draw(target, eye, self.heading, self.pitch, now, self.link.age, 1.5 if self.lamp else 0.0, lights)
+
+    def _draw_lights(self, target: gl.Framebuffer, eye: tuple[int, int, int], now: float) -> None:
+        """Rails and ropes, sparks and bolts, and what flares up and is gone."""
         self.rides.lines(target, eye, self.heading, self.pitch, now)
         if self.cast.sparks or self.cast.bolts:
             aim(self.sparks.program, target, *eye, self.heading, self.pitch)
@@ -1615,9 +1637,6 @@ class Game:
             self.sparks.draw(self.cast.sparks, [(bolt, seen(bolt.start), seen(bolt.end)) for bolt in self.cast.bolts], now)
         aim(self.sprites.program, target, *eye, self.heading, self.pitch)
         self.sprites.draw(eye, now)
-        self.blur.draw(target, self.haze)
-        self.ctx.enable(gl.DEPTH_TEST)
-        self._spirit(eye, now)
 
     def _spread(self, own: tuple[int, int, int], eye: tuple[int, int, int], feet: tuple[float, float, float], now: float) -> None:
         """Our own wings, and the slab we have just jumped off."""
@@ -1656,7 +1675,12 @@ class Game:
         if lit is not None and lit[0] != self.struck:
             self.struck = lit[0]
             self.thunder = [*self.thunder, self.age + lit[1] * 16 // 3]  # three seconds to a kilometre
-        self.heaven.update(eye, self.age, self.over, self.open_sky, passed, self.snows, max(1 - (self.age - self.struck) / 5, 0.0) if lit is not None else 0.0)
+        flash = max(1 - (self.age - self.struck) / 5, 0.0) if lit is not None else 0.0
+        self.falling = self.over, self.snows
+        if self.measure.weather is not None:
+            self.falling, flash = (self.measure.weather, False), 0.0
+            self.heaven.wet, self.heaven.snow = min(self.measure.weather.falls / 256, 1.0), 0.0
+        self.heaven.update(eye, self.age, self.falling[0], self.open_sky, passed, self.falling[1], flash)
         self.sound.hum("rain", 0.0 if self.snows else self.over.falls / 256 * (0.12 + 0.88 * self.open_sky) * 0.55)
         for due in [each for each in self.thunder if each <= self.age]:
             self.thunder.remove(due)
@@ -1675,7 +1699,37 @@ class Game:
             self.pool_light[pool[:2]] = now, light
         return light
 
+    def gauge(self) -> None:
+        """Begin to measure this computer. The page for it hides everything behind it but the world, and nothing one presses reaches the body."""
+        self._open(MEASURING)
+        self.measure.begin(time.perf_counter())
+        self.unhurt = self.me.life.health
+
+    def _gauge(self, began: float) -> None:
+        """Go on with it, or break it off."""
+        if not self.measure.going:
+            return
+        if self.menu.open != MEASURING or min(glfw.get_framebuffer_size(self.window)) <= 0:
+            self.measure.stop()
+        elif self.me.life.health < self.unhurt:
+            self.measure.stop()
+            self.say("Something hurts you", "So the measuring was broken off.")
+        elif self.measure.frame(began, self.streamer.settled and self.woods.settled and self.mists.settled):
+            self._open(MEASURED)
+            return
+        if not self.measure.going and self.menu.open == MEASURING:
+            self._open("")
+
+    def copy(self, words: str) -> bool:
+        """Put something on the clipboard. In a browser that may fail, and then the page shows it to be copied by hand."""
+        try:
+            glfw.set_clipboard_string(self.window, words)
+        except OSError:
+            return False
+        return True
+
     def close(self) -> None:
+        self.measure.stop()
         self.sound.close()
         if self.server:
             self.server.close()
@@ -1696,6 +1750,9 @@ class Game:
         self.homes.update(self.body.x, self.body.y, plan, good)
 
     def _hint(self) -> tuple[Line, ...]:
+        if self.measure.going:
+            words, about = self.measure.says
+            return (words, 18, GOLD), (about, 14, INK)
         if self.menu.open:
             return ()
         if self.plan_at:
@@ -1760,7 +1817,9 @@ class Game:
         last = shown = time.perf_counter()
         owed, frames = 0.0, 0
         while not glfw.window_should_close(self.window):
+            began = time.perf_counter()
             glfw.poll_events()
+            self._gauge(began)
             self._look()
             now = time.perf_counter()
             passed = min(now - last, 0.25)
@@ -1845,17 +1904,23 @@ class Game:
                 self.woods.shade.use(6)
                 self.scene.draw(target, x, y, z, self.heading, self.pitch, self.levels, now % 3600.0,
                                 1.5 if self.lamp else 0.0, lights, self.fire.scorches((x, y, z), now))
-                self.woods.draw(target, (x, y, z), self.heading, self.pitch, now % 3600.0, 1.5 if self.lamp else 0.0, lights)
-                self._draw_grass(target, own, (x, y, z), now, lights)
-                self.homes.draw(target, (x, y, z), self.heading, self.pitch, now % 3600.0, 1.5 if self.lamp else 0.0, lights)
+                if self.ctx.shows("trees"):
+                    self.woods.draw(target, (x, y, z), self.heading, self.pitch, now % 3600.0, 1.5 if self.lamp else 0.0, lights)
+                if self.ctx.shows("grass"):
+                    self._draw_grass(target, own, (x, y, z), now, lights)
+                if self.ctx.shows("built"):
+                    self.homes.draw(target, (x, y, z), self.heading, self.pitch, now % 3600.0, 1.5 if self.lamp else 0.0, lights)
                 self._draw_bodies(target, own, (x, y, z), now, passed, owed, lights)
-                self.hud.draw(target, self._glass(now, passed, owed), () if self.menu.open else trance_lines(self.me.life) or quest_lines(current(self.me.life), self.me.life),
-                              *self._word(now), typed=self._typed(), hint=self._hint())
-                if self.menu.open:
+                paged = self.menu.open and not self.measure.going
+                if self.ctx.shows("writing"):
+                    self.hud.draw(target, self._glass(now, passed, owed), () if paged else trance_lines(self.me.life) or quest_lines(current(self.me.life), self.me.life),
+                                  *self._word(now), typed=self._typed(), hint=self._hint())
+                if paged:
                     self.menu.paint(self._pointed(), max(size[1] / 900, 0.3))
                     self.hud.board(target, self.menu.board)
                 self.ctx.end()
-            glfw.swap_buffers(self.window)
+            if self.measure.drawn(began):
+                glfw.swap_buffers(self.window)
             yield
 
             frames += 1
