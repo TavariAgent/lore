@@ -8,7 +8,7 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="lore">
 <meta property="og:description" content="Gather, build, fight and fly on a planet far larger than Earth, in the same world as everyone else. Free, and it runs in your browser.">
-<meta property="og:image" content="{{play}}pictures/wings.jpg">
+<meta property="og:image" content="{{play}}pictures/train-sea.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#3f4364">
 <link rel="icon" href="/icon.png">
@@ -35,16 +35,28 @@
   .play:hover { background: #ffb296; }
   .play:focus-visible { outline-color: #fff; }
 
-  .evening { position: relative; min-height: 100vh; min-height: 100svh; color: #fff; overflow: hidden; background: #4a4668; }
-  .evening img { position: absolute; inset: 0; height: 100%; object-fit: cover; object-position: 42% 100%; }
-  .evening div { position: relative; }
-  .sky { display: grid; grid-template-columns: auto minmax(0, 25em); justify-content: space-between; align-items: end; gap: 24px 64px; padding: clamp(16px, 3vh, 40px) var(--side) 0; }
-  .sky h1 { font-size: clamp(120px, min(21vw, 40vh), 400px); line-height: .8; font-weight: 400; margin-left: -.03em; padding-bottom: .1em; }
+  /* The train goes from land to land. Only the first is there without a script. */
+  .evening { position: relative; min-height: 100vh; min-height: 100svh; color: #fff; overflow: hidden; background: #4a4668; display: flex; flex-direction: column; justify-content: space-between; }
+  .lands { position: absolute; inset: 0; }
+  .lands img { position: absolute; inset: 0; height: 100%; object-fit: cover; object-position: 66% 100%; opacity: 0; transition: opacity 1.6s ease-in-out; }
+  .lands img.here { opacity: 1; }
+  .evening::before { content: ""; position: absolute; inset: 0; z-index: 1; background: linear-gradient(rgb(18 20 48 / .5), rgb(18 20 48 / .22) 36%, transparent 58%, transparent 82%, rgb(18 20 48 / .55)); }
+  .sky, .stops { position: relative; z-index: 2; }
+  .stops { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 24px calc(var(--side) - 12px) clamp(12px, 2.5vh, 28px); }
+  .stops button { font: inherit; font-size: 18px; color: #fff; background: none; border: 0; border-bottom: 3px solid transparent; padding: 10px 12px 7px; min-height: 44px; cursor: pointer; }
+  .stops button:hover { border-color: rgb(255 255 255 / .5); }
+  .stops button[aria-pressed="true"] { font-weight: 700; border-color: var(--horizon); }
+  .stops #halt { margin-left: auto; border-bottom: 0; }
+  .sky { display: grid; grid-template-columns: auto minmax(0, 25em); justify-content: space-between; align-items: start; gap: 24px 64px; padding: clamp(24px, 5vh, 56px) var(--side) 0; }
+  .sky h1 { font-size: clamp(120px, min(21vw, 40vh), 400px); line-height: .8; font-weight: 400; margin: -.16em 0 0 -.03em; padding-bottom: .1em; }
   .sky p { font-size: 24px; line-height: 1.4; text-wrap: pretty; }
   .sky .play { margin-top: 20px; }
-  .sky .now { font-size: 18px; margin-top: 12px; min-height: 1.5em; }
-
-  .sky .so-far { font-size: 15px; margin-top: 4px; }
+  .sky .count { display: flex; align-items: center; gap: 10px; margin-top: 16px; min-height: 1.4em; }
+  .count b { font-size: 30px; line-height: 1; font-family: "Segoe UI", system-ui, sans-serif; }
+  .count i { width: 12px; height: 12px; border-radius: 50%; background: #7fe08a; }
+  .count:not(.known) { visibility: hidden; }
+  .sky .now { font-size: 18px; margin-top: 4px; }
+  .sky .so-far { font-size: 15px; }
 
   .touch { display: none; }
   @media (pointer: coarse) { .sky .touch { display: block; font-size: 18px; margin-top: 12px; } .sky .now { display: none; } }
@@ -82,46 +94,57 @@
     .sky h1 { font-size: clamp(112px, 38vw, 220px); }
     .sky p, .opening p { font-size: 21px; }
     .evening { min-height: max(100svh, 760px); }
-    .evening img { object-position: 41% 100%; }
+    .lands img { object-position: 80% 100%; }
+    .stops { padding-inline: calc(var(--side) - 8px); }
+    .stops button { font-size: 16px; padding-inline: 8px; }
+    .stops #halt { margin-left: 0; }
     .opening, .two, .beside, .terms, .before dl > div { grid-template-columns: minmax(0, 1fr); }
     .part .two { gap: 40px; }
     .wide figcaption { display: block; }
   }
-  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .lands img { transition: none; } }
 </style>
 </head>
 <body>
 <header class="evening">
-  <img src="/pictures/sunset.jpg" width="2560" height="1440" alt="Somebody with wings of light flies low over a wide dark plain at dusk. The first stars are out, and a mountain range stands on the horizon." fetchpriority="high">
+  <div class="lands" id="lands">
+    <img class="here" src="/pictures/train-sea.jpg" data-land="The sea" width="2560" height="1421" alt="An engine with two carriages full of people glides over the open sea on rails of light, while the sun goes down." fetchpriority="high">
+    <img data-src="/pictures/train-mountains.jpg" data-land="Mountains" width="2560" height="1421" alt="The same train winds down a green hillside between fir trees, with a snowy mountain behind it.">
+    <img data-src="/pictures/train-magma.jpg" data-land="Volcano" width="2560" height="1421" alt="The train crosses a lake of magma inside a volcano at night. Glowing cracks run through the dark crust.">
+    <img data-src="/pictures/train-dunes.jpg" data-land="Desert" width="2560" height="1421" alt="The train runs through the dunes of a desert in the evening. Two mountains stand on the horizon.">
+    <img data-src="/pictures/train-ice.jpg" data-land="The ice" width="2560" height="1421" alt="The train crosses the ice of the north under stars and coloured clouds of gas.">
+  </div>
   <div class="sky">
     <h1>lore</h1>
     <div>
       <p>One planet, far larger than Earth, and everybody on it stands on the same ground. Gather, build, fight, and fly if you can.</p>
       <a class="play" href="{{play}}">Play in your browser</a>
       <p class="touch">To play you need a computer with a keyboard and a mouse.</p>
+      <p class="count" id="count"></p>
       <p class="now" id="now">Free, with nothing to install.</p>
       <p class="now so-far" id="so-far"></p>
     </div>
   </div>
+  <div class="stops" id="stops" role="group" aria-label="Where the train is" hidden></div>
 </header>
 
 <main>
   <section class="part day">
     <div class="opening">
       <h2>By day</h2>
-      <p>You begin at one of six places, with bare hands. Nobody tells you what to do. Pick up sticks and stones, find water, and make something before the sun goes down. A whole day lasts an hour.</p>
+      <p>You begin with a house, a warehouse and a square kilometre of land that nobody else can touch. Nobody tells you what to do. Pick up sticks and stones, find water, and make something before the sun goes down. A whole day lasts half an hour.</p>
     </div>
     <div class="two">
       <figure class="wide">
-        <img src="/pictures/engine.jpg" width="1280" height="720" loading="lazy" alt="An engine with two open wagons crosses a meadow on rails made of green light.">
+        <img src="/pictures/sunset.jpg" width="2560" height="1440" loading="lazy" alt="Somebody with wings of light flies low over a wide dark plain at dusk. The first stars are out, and a mountain range stands on the horizon.">
         <figcaption>
           <h3>Go somewhere</h3>
-          <p>An engine lays its own rails of light ahead of it, wherever you steer. Friends ride along, and so does your cargo.</p>
+          <p>An engine lays its own rails of light wherever you steer it, over land, water and magma. Friends ride along, and so does your cargo. Or put a rune of wings on, and glide.</p>
         </figcaption>
       </figure>
       <figure>
         <img src="/pictures/glass.jpg" width="1280" height="720" loading="lazy" alt="A wooden house beside the clear outline of a wall of glass.">
-        <figcaption><h3>Build together</h3><p>Set down the outline of a hall and let anyone bring the planks. Lock your door, because anyone can also try to rob it.</p></figcaption>
+        <figcaption><h3>Build together</h3><p>Set down the outline of a hall and let your friends bring the planks. On your own land it is safe. Out in the wilds, lock your door, because anyone can try to rob it.</p></figcaption>
       </figure>
       <figure>
         <img src="/pictures/runes.jpg" width="1280" height="720" loading="lazy" alt="Glowing runes hang in the air over an anvil in tall grass.">
@@ -140,7 +163,7 @@
     </figure>
     <div class="terms">
       <div><h3>You will die, and it costs you</h3><p>Your body stays where it fell, with everything you carried. Get back to it before somebody else does. Only mythic pieces stay with you.</p></div>
-      <div><h3>Players can hurt each other</h3><p>Everywhere except within 100 metres of a starting place. Nothing and nobody can touch you there.</p></div>
+      <div><h3>Players can hurt each other</h3><p>Everywhere except on somebody's own land, and within 100 metres of a starting place.</p></div>
       <div><h3>Fights are won by timing</h3><p>Every weapon has a counter, on one key. Every blow is announced ahead, so you always have the chance to answer it.</p></div>
       <div><h3>Leaving does not make you safe</h3><p>When you log off, your body lies asleep where you left it. Find a wall to sleep behind, or a guardian to stand watch.</p></div>
     </div>

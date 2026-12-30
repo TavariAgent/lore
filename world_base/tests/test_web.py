@@ -85,6 +85,11 @@ def test_what_the_first_page_asks_for_is_there():
     page = site.pages["/home/"].body.decode()
     wanted = set(re.findall(r'(?:src|href|url)[=(]"(/[^"]*)"', page))
     assert len(wanted) > 8 and wanted <= set(site.pages) and "{{" not in page
+    lands = re.findall(r'<img [^>]*data-land="([^"]+)"[^>]*alt="[^"]{20,}"', page)
+    assert len(lands) == len(set(lands)) == len([each for each in wanted if each.startswith("/pictures/train-")]) == 5  # the train, land by land
+    script = site.pages["/home/home.js"].body.decode()
+    names = set(re.findall(r'getElementById\("([^"]+)"\)', script))
+    assert "players online" in script and {"count", "now", "so-far", "stops"} <= names <= set(re.findall(r'id="([^"]+)"', page))
 
 
 def test_a_question_that_comes_while_we_look(host):

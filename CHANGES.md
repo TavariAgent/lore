@@ -48,6 +48,7 @@ The rules changed, so it does not play together with anything before it: a serve
 - **A blade held out is dangerous.** Whoever runs onto the end of a sword, a greatsword or daggers brings the wound along themselves, and so does whoever charges with one held out. The faster the two of you close and the heavier you are, the worse. Walking into somebody does nothing. Stop or turn in time, and you are not on it. What leaps at you from the wild lands on it too, once for each time you hold it back. Holding it costs a little stamina, and good skeletons know the trick as well.
 - **A raised shield** is held before the chest, where others can see it.
 - **A server that is told to stop stays stopped.** On Windows it could happen, very rarely, that it was started again.
+- **The first web page** takes you along on the train, through five lands, and says how many are playing right now.
 - **Toxic rain** is rarer, and over sooner.
 - **Ore is in the caves now.** In the open there were hundreds of pieces wherever rock showed. Now it is one in 200 places there and by lakes, and the walls of caves have several times as much as they had, narrow ones in ravines most of all. So find a cave, bring light, and set up beside it. The sea bed is as it was.
 - **Coming back to a server no longer makes you untouchable.** Whoever left and came back could not be struck by anything for as long as they had been there before.
