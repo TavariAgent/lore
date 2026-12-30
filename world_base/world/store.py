@@ -20,6 +20,7 @@ from hashlib import blake2b
 from secrets import randbelow, token_bytes
 from typing import Any, Final, NamedTuple, cast
 
+from . import nights
 from .body import Body
 from .cells import Removal
 from .creatures import KINDS as CREATURES
@@ -67,6 +68,7 @@ CREATE TABLE IF NOT EXISTS taken (across INTEGER NOT NULL, along INTEGER NOT NUL
 CREATE TABLE IF NOT EXISTS keys (name TEXT PRIMARY KEY COLLATE NOCASE, key BLOB NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS styles (name TEXT PRIMARY KEY COLLATE NOCASE, title TEXT NOT NULL, icon TEXT NOT NULL, colours TEXT NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS elites (number INTEGER PRIMARY KEY, what TEXT NOT NULL) STRICT;
+CREATE TABLE IF NOT EXISTS nights (across INTEGER NOT NULL, along INTEGER NOT NULL, what TEXT NOT NULL, PRIMARY KEY (across, along)) STRICT;
 CREATE TABLE IF NOT EXISTS tallies (name TEXT NOT NULL, what TEXT NOT NULL, much INTEGER NOT NULL, PRIMARY KEY (name, what)) STRICT;
 CREATE TABLE IF NOT EXISTS basins (number INTEGER PRIMARY KEY, x INTEGER NOT NULL, y INTEGER NOT NULL, z INTEGER NOT NULL, owner TEXT NOT NULL,
     still INTEGER NOT NULL, cells BLOB NOT NULL) STRICT;
@@ -195,6 +197,14 @@ class Store:
         with self._db:
             self._db.executemany("INSERT OR REPLACE INTO elites VALUES (?, ?)", [(n, json.dumps(asdict(all_[n]))) for n in numbers if n in all_])
             self._db.executemany("DELETE FROM elites WHERE number = ?", [(n,) for n in numbers if n not in all_])
+
+    def hosts(self) -> dict[nights.Square, nights.Host]:
+        """What is out at night, by the square."""
+        return {(i, j): nights.read((i, j), what) for i, j, what in self._db.execute("SELECT across, along, what FROM nights")}
+
+    def count(self, hosts: Iterable[nights.Host]) -> None:
+        with self._db:
+            self._db.executemany("INSERT OR REPLACE INTO nights VALUES (?, ?, ?)", [(*each.square, each.text()) for each in hosts])
 
     def find(self, name: str) -> tuple[Body, Life | None] | None:
         """Where this player last stood, and who they were."""

@@ -86,14 +86,19 @@ QUESTS: Final = (
         Step("Build an anvil, and put on armour you made with [bag]", lambda life: len(life.worn))),
         lambda life: life.building > 0, brings=((ARROW, 60), (RED, 2), (GREEN, 2), (BLUE, 2))),
     Quest("After Dark", (
-        Step("Lay five skeletons to rest. They come at night, away from any fire", lambda life: life.laid, 5),
-        Step("Outlast two ghouls. They drink what they draw, and burn well", lambda life: life.staked, 2),
-        Step("Bring down eight bats", lambda life: life.winged, 8)),
+        Step("Lay three skeletons to rest. A few come every night, away from any fire", lambda life: life.laid, 3),
+        Step("Outlast a ghoul. They drink what they draw, and burn well", lambda life: life.staked, 1),
+        Step("Bring down five bats", lambda life: life.winged, 5)),
         lambda life: life.laid + life.staked + life.winged >= 1),
     Quest("One With a Name", (
         Step("Best one of those that glow purple", lambda life: life.famed),),
         lambda life: life.laid + life.staked + life.winged >= 5),
 )
+
+
+def waiting(life: Life) -> list[Quest]:
+    """Those that are done, and whose gifts nobody has taken yet. In survival they bring nothing."""
+    return [] if life.survival else [quest for i, quest in enumerate(QUESTS) if quest.brings and not life.claimed >> i & 1 and quest.done(life)]
 
 
 def current(life: Life, most: int = 3) -> list[Quest]:

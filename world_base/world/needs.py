@@ -213,6 +213,8 @@ def live(who: Person, under: bool = False) -> None:
         if kind == LIFE:
             bars.fill(life, bars.HEALTH, arrives)
             life.toxin = max(life.toxin - arrives // 2, 0)
+            if arrives and who.tick % 64 == 0:
+                injuries.mend(life, injuries.MENDS)
         elif kind == TOXIC:
             life.toxin = min(life.toxin + arrives, FULL_OF)
         else:
@@ -308,8 +310,9 @@ def eat(who: Person, thing: int) -> bool:
 @confirm
 def tend(who: Person, thing: int) -> bool:
     """See to a wound, with what is made for it."""
-    life, what = who.life, injuries.CURES.get(thing)
-    if what is None or who.tick < who.ready or not getattr(life, what):
+    life = who.life
+    what = next((each for each in injuries.CURES.get(thing, ()) if getattr(life, each)), "")
+    if not what or who.tick < who.ready:
         return False
     left = with_more(life.bag, thing, -1)
     if left is None:

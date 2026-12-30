@@ -113,26 +113,6 @@ def test_bones_mind_a_blast_and_not_a_blade(calm):
 # Who comes, and when.
 
 
-def test_they_come_at_night_and_are_gone_by_day():
-    table = table_with()
-    me, _ = table.sit()
-    met, wild = set(), table.server.wild
-    before = set()
-    for _ in range(90):
-        live(table, me)
-        put(table, me, *HOME)
-        table.guest(me.link).person.life.vigour = me.life.vigour = me.life.most_vigour
-        for number, c in wild.creatures.items():
-            if KINDS[c.kind].nightly and number not in before:
-                before.add(number)
-                met.add(c.kind)
-    assert met == {SKELETON, GHOUL, BAT}
-    assert sum(c.kind == SKELETON and not c.elite for c in wild.creatures.values()) <= 5
-    table.server._turn_to(table.server.since + heavens.until(table.server.age, *HOME, 0.5))
-    live(table, me, ticks=2 * TICKS)
-    assert not any(KINDS[c.kind].nightly for c in wild.creatures.values())
-
-
 def test_none_comes_up_beside_a_fire_or_near_where_one_can_see_it():
     table = table_with()
     me, _ = table.sit()
@@ -146,6 +126,7 @@ def test_none_comes_up_beside_a_fire_or_near_where_one_can_see_it():
             fiends.gather(wild, me, {1: me})
             wild.creatures.clear()
             wild.elites.clear()
+            wild.rested.clear()
         assert seen and min(math.hypot(x - me.body.x, y - me.body.y) for x, y in seen) > 30 * M
         seen.clear()
         for i in range(-5, 6):

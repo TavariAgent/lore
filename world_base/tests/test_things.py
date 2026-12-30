@@ -84,7 +84,7 @@ def test_every_recipe_can_be_made_from_what_the_world_holds():
     assert not left, [things.called(recipe.makes) for recipe in left]
     assert set(things.GIVES) == {kind.name for kind in KINDS} - {"timber", "rail", "lantern"}
     assert all(real(recipe.makes) and recipe.at in ("", *(piece.station for piece in PIECES)) for recipe in RECIPES)
-    assert len({recipe.makes for recipe in RECIPES if recipe.makes >= things.GEAR}) == 6 * 18 - 6 - 4 + 4 + 1  # an orb, no fists, no wooden armour, and hammers only of metal
+    assert len({recipe.makes for recipe in RECIPES if recipe.makes >= things.GEAR}) == 6 * 19 - 6 - 4 + 4 + 1  # an orb, no fists, no wooden armour, and a smith's hammers only of metal
 
 
 def test_bags():

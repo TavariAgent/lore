@@ -111,7 +111,7 @@ def test_every_page_can_be_painted(tmp_path):
                            body_colours=lambda: [(0.5, 0.5, 0.5)] * 8, plan=lambda kind: None, leave=lambda: None,
                            sound=SimpleNamespace(play=lambda *_, **__: said.append(1), on=True, both=True, own=False, choose=lambda own: None), shut=lambda: None,
                            measure=SimpleNamespace(cells=lambda: [("Rain", "16.7", "8.0", "3.0", "+1.0", "2", "25,400")], text=lambda: "all of it", about=("A card", "In a window"), told=("Nothing.",), rows=()),
-                           gauge=lambda: said.append("gauged"), copy=lambda words: words == "all of it", riding=None)
+                           gauge=lambda: said.append("gauged"), still=False, keep_still=lambda on: said.append(on), copy=lambda words: words == "all of it", riding=None)
     menu = Menu(game)
     for page in ("Yourself", "Condition", "Bag", "Craft", "Build", "Quests", "Looks", "Settings", "Help", MEASURED):
         menu.show(page) if page != menu.open else None
@@ -154,3 +154,50 @@ def test_skins_have_relief_and_the_shader_has_room_for_them():
     assert len(colours) == len(reliefs) == len(SKINS) * FINE * FINE * 4 and len(suits) == 48 * 12 and f"suits[{48}]" in WOOD_FRAGMENT and len(SKINS) <= 48
     assert set(FORMS) <= set(SKINS) and {piece.skin for piece in PIECES} <= set(SKINS)
     assert all(shape.skin in SKINS for kind in KINDS for shape in shapes(kind.name))
+
+
+def test_what_a_quest_brings_waits_until_it_is_taken(tmp_path):
+    from world_base.view.hud import quest_lines
+    from world_base.view.pages import Menu
+    from world_base.world.crafts import claim
+    from world_base.world.quests import QUESTS, waiting
+    table = Table()
+    who, _ = table.sit()
+    life, which = who.life, next(i for i, quest in enumerate(QUESTS) if quest.name == "A Place to Be")
+    assert not claim(who, which) and not claim(who, 999)  # not done yet
+    life.building, before = 1, life.bag
+    said = []
+    menu = Menu(SimpleNamespace(me=who, kit=Kit(tmp_path / "none"), hud=SimpleNamespace(plain=lambda words: words), sound=SimpleNamespace(play=lambda *_: None), say=lambda *words: said.append(words)))
+    menu.tick()
+    assert life.bag == before and QUESTS[which] in waiting(life) and any("take what it brings" in line[0] for line in quest_lines([], life))
+    take = [entry for column in menu.columns["Quests"]() for entry in column.entries if entry.text == "Take it"]
+    assert len(take) == len(waiting(life)) and "267 kg" in [entry.right for entry in take]
+    life.bag = tuple(part for thing in range(1, 101) for part in (things.gear(things.SWORD, 0) + thing, 1))
+    full = life.bag
+    menu._claim(which)
+    assert life.bag == full and not life.claimed >> which & 1 and said  # no room: nothing is lost
+    life.bag = before
+    menu._claim(which)
+    assert all(things.count(life.bag, thing) == many for thing, many in QUESTS[which].brings)
+    assert not claim(who, which) and QUESTS[which] not in waiting(life)  # once
+    life.claimed, life.survival = 0, 1
+    assert not waiting(life) and not claim(who, which)
+
+
+def test_stock_gives_all_the_gear_and_no_tons():
+    from world_base.view.console import COMMANDS
+    from world_base.world import admin, wagons
+    who, _ = Table().sit()
+    orders = COMMANDS["stock"].means(["mithril"], None)
+    assert all(admin.order(who, *each) for each in orders)
+    assert things.count(who.life.bag, things.gear(things.WAR_HAMMER, 5)) == 1 and wagons.weight(who.life.bag) < 1500 * 2
+    assert {each[1] for each in COMMANDS["stock"].means(["materials"], None)} == {thing for thing in range(1, things.GEAR) if things.real(thing)}
+
+
+def test_bars_end_before_the_weapons():
+    pytest.importorskip("moderngl")
+    from world_base.view.hud import longest
+    for wide, tall in ((1597, 898), (1024, 768), (1920, 1080), (2560, 1440)):
+        scale = tall / 900
+        assert 120 < longest(wide, tall, 10) and (28 + longest(wide, tall, 10)) * scale < (wide - 10 * 54 * scale) / 2
+    assert longest(400, 900, 10) == 120  # a window too narrow for both

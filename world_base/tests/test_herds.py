@@ -6,7 +6,7 @@ import random
 from world_base.tests.test_confirm import LAND, Table
 from world_base.tests.test_poles import KM, round_about
 from world_base.tests.test_things import give, near_plant, put, quiet, settle
-from world_base.world import creatures, elites, fiends, gems, herds, mods, needs, sleepers, things
+from world_base.world import creatures, elites, fiends, gems, herds, mods, needs, nights, sleepers, things
 from world_base.world.body import TICKS, UNIT, Body
 from world_base.world.combat import Blow
 from world_base.world.confirm import Person, Server, enter
@@ -289,9 +289,12 @@ def test_nights_alone_are_a_risk_outside_and_none_behind_walls_by_a_fire_or_near
     wild, body, dice = table.server.wild, each.person.body, random.Random(1)
     wild.age = next(age for age in range(0, 60_000, 200) if (setattr(wild, "age", age), fiends.dark(wild, body.x, body.y))[1])
     asked = range(0, 16000 * sleepers.ASKS, sleepers.ASKS)
-    found = sum(bool(sleepers.visitor(wild, each, beat - number * 7, number, dice)) for beat in asked)
-    nights = len(asked) * sleepers.ASKS / sleepers.A_NIGHT
-    assert 0.45 < found / nights < 0.75
+    many, often = len(asked) * sleepers.ASKS / sleepers.A_NIGHT, []
+    host = fiends.host_at(wild, body.x, body.y)
+    for packs in (nights.FIRST, nights.CROWDED):
+        host.packs = dict.fromkeys(range(packs), 0)
+        often.append(sum(bool(sleepers.visitor(wild, each, beat - number * 7, number, dice)) for beat in asked) / many)
+    assert 0.12 < often[0] < 0.28 and 0.45 < often[1] < 0.75
     from world_base.world.works import PIECES
     _walled(wild.ground, body.x, body.y, body.z, next(piece.name for piece in PIECES if "wall" in piece.name))
     assert not any(sleepers.visitor(wild, each, beat - number * 7, number, dice) for beat in asked)

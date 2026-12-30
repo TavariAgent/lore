@@ -30,16 +30,16 @@ import glfw
 
 from engine_tools.type_sis.cleanup import cleanup
 
-from ..world.actions import (BALM_MANA, BLAST_MOST, DIG, FIRE_FOCUS, FIRE_MANA, balm, blast, counter, dig, flame_blast, hold_back, kindle, loom, meeting,
+from ..world.actions import (BALM_MANA, BLAST_MOST, DIG, FIRE_FOCUS, FIRE_MANA, balm, blast, counter, dig, flame_blast, hold_back, kindle, loom, lower, meeting,
                              sit, spirit_fire, still_water, strike, summon, swing, to_hand, touch, walk, wield)
 from ..world import admin, heavens, injuries, mods, needs, orbs, skills, spirits, totems, wagons
 from ..world.bars import BARS, FOCUS, HEALTH, MANA, SPIRIT, STAMINA
 from ..world.biomes import Biome, nearest
-from ..world.blade import LOOK, STAB, SWEEP, Arc, dot, length, throw
+from ..world.blade import LOOK, STAB, Arc, dot, length, throw
 from ..world.air import warmth
 from ..world.body import EYE, TICKS, UNIT, Body
 from ..world.beasts import spirit
-from ..world.combat import BEADS, BOW, CASTERS, IN_HAND, MELEE, MOSS_STAFF, WAND, Event, aim_of, gone, window
+from ..world.combat import BEADS, BOW, CASTERS, GREATSWORD, IN_HAND, MELEE, MOSS_STAFF, WAND, Event, aim_of, gone, window
 from ..world.caves import Caves, Find
 from ..world.crafts import ARMS, POUR_MANA, POURS, STAIR_MANA, MOST_PLANS, batter, bring, crowded, gather, mow, drag, ghost_stairs, outline, pour, raise_totem, rob, scoop, strip, unmoved, use
 from ..world.figures import BODIES, Colour
@@ -59,7 +59,7 @@ from ..world.planet import apart, face_of, latitude_longitude, north_from
 from ..world.rides import (ABOARD, IN_BLIMP, IN_BOAT, ON_ENGINE, OVER, alight, board, can_board, carried, join_ride, launch, ride_near,
                            ridden)
 from ..world.ring import FACE_STEPS, QUAD_BITS, STEPS_PER_M
-from ..world.quests import QUESTS, current
+from ..world.quests import QUESTS, current, waiting
 from ..world.runner import BROWSER, SisterRunner, aside
 from ..world.starts import starts
 from ..world.store import SAVES, Store, TooNew, put_aside
@@ -96,9 +96,9 @@ from ..world.charges import CHARGES, hurl
 from .skins import METALS
 from .sparks import Sparks
 from .rides import Rides
-from .hud import FAINT, GOLD, INK, Gauge, Glass, Hud, Line, Need, quest_lines, trance_lines
+from .hud import FAINT, GOLD, INK, Gauge, Glass, Hud, Line, Need, longest, quest_lines, trance_lines
 from .keys import KEYS
-from .pages import MEASURED, MEASURING, Menu
+from .pages import MEASURED, MEASURING, Menu, still
 from .scene import FOV, WATER, Scene, aim, view_rows
 from .sound import Sound, place
 from .sprites import Sprites
@@ -236,9 +236,11 @@ class Game:
         self.plan_at: tuple[Spot, bool] | None = None
         self.changes = 0  # of the world, as far as it is drawn
         self.free = False  # the cursor, to reach for spirits with
+        self.rim = 0.0  # how dark its edges are
         self.haze = 0.0  # how far out of focus the world is
         self.chain = 0  # spirits in a row, when we last looked
         self.round = 0  # and of which round
+        self.still = still()  # they would rather not have the view sway
         self.sway = 0.0, 0.0  # how far a dizzy head has turned the view
         self.laughing = -9.0  # when the spirits last found something funny
         self.giggles: list[tuple[float, float]] = []  # when each of its sounds is due, and how high
@@ -510,10 +512,13 @@ class Game:
         self.plans.stop()
 
     def _wield(self, which: int) -> None:
+        mine = to_hand(self.me.life)
+        if which == GREATSWORD and things.WAR_HAMMER in mine and (self.me.life.held == GREATSWORD or GREATSWORD not in mine):
+            which = things.WAR_HAMMER  # there are only ten keys, and the two are of a kind
         if wield(self.me, which):
             self.sound.play("wield", 0.6)
             self.grip.drop()
-        elif which not in to_hand(self.me.life) and which < len(IN_HAND):
+        elif which not in to_hand(self.me.life) and which in IN_HAND:
             if self.me.life.survival:
                 self.say(f"No {IN_HAND[which]}", "Make one first.", passing=True)
             elif which == WAND:
@@ -986,6 +991,8 @@ class Game:
             self.yaw, self.pitch = self.yaw + turn * ease, self.pitch * (1 - ease)
         dizzy = min(max(life.dizzy - me.tick, 0) / (2 * TICKS), 1.0)
         sway = 0.11 * dizzy * math.sin(now * 2.3), 0.07 * dizzy * math.sin(now * 3.1)
+        reels = 0.0 if self.still or not life.concussed else (0.02, 0.045, 0.075)[life.concussed - 1]  # slower and wider than that of the spirits
+        sway = sway[0] + reels * math.sin(now * 1.1), sway[1] + 0.6 * reels * math.sin(now * 1.7)
         self.yaw, self.pitch = self.yaw + sway[0] - self.sway[0], min(max(self.pitch + sway[1] - self.sway[1], -1.55), 1.55)
         self.sway = sway
         if playing and life.called and me.tick - life.called > spirits.prank_at(life) and self.pranked != life.called:
@@ -996,6 +1003,7 @@ class Game:
             self.sound.play("laugh", 0.55, pitch=self.giggles.pop(0)[1])
         gone_by = max(me.tick - life.called, 0) / spirits.window(life) if playing and life.called else 0.0
         wanted = max(0.12 + 0.88 * gone_by if playing else 0.0, 0.3 * dizzy)
+        self.rim += ((0.0, 0.4, 0.65, 0.9)[life.concussed] * self.still - self.rim) * min(1.0, passed * 4)
         self.haze += (wanted - self.haze) * min(1.0, passed * (12 if wanted < self.haze else 6))
         if life.chain > self.chain:
             self.sound.play("spirit", 0.8, pitch=SCALE[(life.chain - 1) % len(SCALE)] + 0.01)
@@ -1008,6 +1016,10 @@ class Game:
             self.sound.play("wield", 0.4)
             self.say(f"Round {life.round}", f"{spirits.speed(life) / 256:.1f} times as fast.", passing=True)
         self.chain, self.round = life.chain, life.round
+
+    def keep_still(self, on: bool) -> None:
+        self.still = on
+        still(on)
 
     def _laugh(self, now: float) -> None:
         """They all do, at once, unless they still are."""
@@ -1079,6 +1091,10 @@ class Game:
             self.sound.play("blocked" if work.piece.skin in METALS else "dig", 0.9, self._ears(middle(work)))
             self.sprites.show("smoke_poof", middle(work), 1.0, time.perf_counter(), lit=0.8)
         self.link.battered.clear()
+        for at, hard in (*self.people.swings, *self.cast.swings):
+            self.sound.play("swing", 0.3 + 0.5 * hard, self._ears(at))
+        self.people.swings.clear()
+        self.cast.swings.clear()
         for keen in self.link.keen:  # sharper than any blow should be
             at = keen.x, keen.y, keen.z
             fire.throw(at, 46, 0.1, 6.0, 0.05, 0.45, blue=6.0)
@@ -1116,7 +1132,7 @@ class Game:
             if random.random() < passed * (10 + 60 * spark.charge):
                 fire.throw(at, 1, spark.size * 0.5, 2.0, 0.03, 0.3, blue=0.0 if spark.kin in (3, 5) else 5.0)
         for famed in self.cast.famed:
-            if famed.tame:
+            if famed.tame or famed.rated and not famed.glows:
                 continue
             if not famed.glows:
                 fire.glow(famed.at, 0.8)
@@ -1155,7 +1171,7 @@ class Game:
         if life.held in (*CASTERS, BEADS) and self.moves.ward(now)[0] > 0:
             fire.glow((self.body.x, self.body.y, self.body.z + STEPS_PER_M), -1.2 * self.moves.ward(now)[0])
         if life.held in CASTERS and self.grip.held and life.mana >= cost(0):
-            part = min((me.tick - life.cocked) / GATHER, 1.0) if life.cocked >= 0 else 0.0
+            part = min(injuries.gathered(life, me.tick - life.cocked) / GATHER, 1.0) if life.cocked >= 0 else 0.0
             tip = self._tip()
             hue = HUES.get(life.held, 0.0)
             fire.glow(tip, (0.25 + 0.75 * part) * (-1 if hue else 1))
@@ -1350,6 +1366,9 @@ class Game:
         me, life = self.me, self.me.life
         for what, creature in me.felt:
             match what:
+                case Event.CUT if self.cast.fended(creature):  # on its shield
+                    self.sound.play("blocked", 0.6)
+                    self._spark("hex_shield_hit", creature, now)
                 case Event.CUT:
                     self.cast.struck(creature, now)
                     self._spark("hit_spark", creature, now)
@@ -1448,6 +1467,18 @@ class Game:
                     self.moves.wound = now
                     self.sound.play("hurt", 0.7)
                     self.say("You sprained an ankle", self._once("sprained", "No running for some minutes, or until you put on a splint: 2 sticks and a cord. See U."))
+                case Event.BROKE:
+                    self.moves.wound = now
+                    self.sound.play("hurt", 0.9, pitch=-5)
+                    self.say("A broken arm" if creature == 1 else "A broken leg", self._once("broke", "A splint sets it: 2 sticks and a cord. See U."))
+                case Event.DAZED:
+                    self.moves.wound = now
+                    self.sound.play("blocked", 0.9, pitch=-7)
+                    self.say(("Dazed", "Concussed", "Badly concussed")[min(max(creature, 1), 3) - 1], self._once(f"dazed {creature > 2}", "This one does not pass by itself: meditate, or drink something red. See U."
+                                                                                                                  if creature > 2 else "It passes, and faster if you sit down. Another one makes it worse."))
+                case Event.SHOVED:
+                    if creature > STEPS_PER_M:
+                        self.sound.play("blocked", min(creature / (6 * STEPS_PER_M), 0.8), pitch=-4)
                 case Event.HELD:
                     self.moves.wound = now
                     self.grip.drop()
@@ -1469,7 +1500,8 @@ class Game:
                 self.known_quests.add(quest.name)
                 self.sound.play("quest", 0.8)
                 fresh = any(each.opens(life) and not each.done(life) for each in QUESTS)
-                self.say(quest.name, "Done. There is something new to try." if fresh else "Done.")
+                self.say(quest.name, "Done. What it brings waits under Quests [menu], until you want it." if quest in waiting(life)
+                         else "Done. There is something new to try." if fresh else "Done.")
         for skill in skills.SKILLS:
             level = skills.learned(life, skill)
             if level > self.known_skills[skill.name]:
@@ -1503,6 +1535,7 @@ class Game:
         me, life = self.me, self.me.life
         gauges: list[Gauge] = []
         names: list[str] = []
+        room = longest(*glfw.get_framebuffer_size(self.window), sum(i != things.FISTS for i in to_hand(life)))
         for bar in (FOCUS, MANA, STAMINA, HEALTH, SPIRIT):
             most = bar.most(life)
             if not most:
@@ -1510,11 +1543,11 @@ class Game:
             full = getattr(life, bar.field) / most
             self.ghosts[bar.name] = max(full, self.ghosts[bar.name] - passed * 0.35)
             # It grows with you, as far as the screen allows.
-            long = min((0 if bar.open else 180) + 80 * most / (100 * POINT), 620)
+            long = min((0 if bar.open else 180) + 80 * most / (100 * POINT), 620, room)
             names.append(bar.name)
             gauges.append(Gauge(full, self.ghosts[bar.name], bar is STAMINA and bool(life.winded), long, bar.hue))
         if life.held in CASTERS and self.grip.held and life.cocked >= 0 and gauges:  # show what letting go would cost
-            power = power_for(me.tick - life.cocked, life.mana)
+            power = power_for(injuries.gathered(life, me.tick - life.cocked), life.mana)
             if power is not None:
                 at = names.index(MANA.name)
                 gauges[at] = gauges[at]._replace(full=(life.mana - cost(power)) / MANA.most(life), ghost=life.mana / MANA.most(life))
@@ -1548,7 +1581,8 @@ class Game:
     def _coming(self) -> Arc:
         """The swing that would come of letting go now."""
         look = self._way(self.grip.at if self.grip.held else (self.yaw, self.pitch))
-        arc = throw(self._way(self.grip.start), look, self.me.tick - self.me.life.cocked) if self.grip.held else None
+        heft, held = MELEE[self.me.life.held].heft if self.me.life.held in MELEE else 0, self.me.tick - self.me.life.cocked
+        arc = throw(self._way(self.grip.start), look, injuries.gathered(self.me.life, held) if heft else held, heft) if self.grip.held else None
         return arc or Arc(look, look, 0)
 
     def _stroke(self, now: float) -> tuple[tuple[float, float, float, float], float, float]:
@@ -1586,16 +1620,13 @@ class Game:
                 pitch -= (grip.at[1] - grip.start[1]) * part
             firm = min(1.0, (now - grip.pressed) / 0.1)
         elif self.flight:
-            start, end, _, when = self.flight
-            part = max(now - when, 0.0) / (SWEEP / TICKS)  # a root of less than nothing is no number to turn by
-            if part > 3:
+            flown = poses.flown(self.flight[0], self.flight[1], now - self.flight[3])
+            if flown is None:
                 return None
-            on = min(1.0, part) ** 0.7
-            yaw, pitch = seen((start[0] + (end[0] - start[0]) * on, start[1] + (end[1] - start[1]) * on))
-            firm = min(1.0, (3 - part) / 1.5)
+            yaw, pitch, firm = flown[0] - math.degrees(self.yaw), flown[1] - math.degrees(self.pitch), flown[2]
         else:
             return None
-        return min(max(yaw, -80.0), 80.0), min(max(pitch, -55.0), 65.0), firm
+        return poses.reached((yaw, pitch, firm))
 
     def _camera(self, x: int, y: int, z: int) -> tuple[int, int, int]:
         """The eye, or a place behind it and over the shoulder if we are looking at ourselves."""
@@ -1666,7 +1697,7 @@ class Game:
                             self.measure.weather.falls / 256 if self.measure.weather else 0.0)
         if self.ctx.shows("bodies"):
             self._draw_lights(target, eye, now)
-        self.blur.draw(target, self.haze)
+        self.blur.draw(target, self.haze, self.rim)
         self.ctx.enable(gl.DEPTH_TEST)
         self._spirit(eye, now)
 
@@ -1877,6 +1908,10 @@ class Game:
             return f"{work.piece.name.capitalize() if work.piece.rolls else 'A body'} behind you   [take] let go"
         if life.bleeding:
             return "You are bleeding   [condition] see to it"
+        if life.arm or life.leg:
+            return f"A broken {'leg' if life.leg else 'arm'}   [condition] see to it"
+        if life.concussed >= injuries.HEAVILY:
+            return "Badly concussed   [condition] see to it"
         if life.sprain:
             return f"A sprained ankle, {life.sprain // 60 + 1} minutes more   [condition] see to it"
         if (left := wagons.burden(life)) < 100:
@@ -1948,6 +1983,8 @@ class Game:
                 if self.grip.held and self.me.life.held in THROWN and self.grip.thrown < 0:
                     self.slide.append((self.yaw, self.pitch))
                 self._throw(now)
+                if self.me.life.cocked >= 0 and not self.grip.held:
+                    lower(self.me)  # a menu opened, or the hand found something else to do
                 self._toil()
                 self.menu.tick()
                 climbed = self.body.z - self.before[2]

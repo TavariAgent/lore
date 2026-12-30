@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from ..world.combat import COUNTERS, IN_HAND
-from ..world.quests import Quest
+from ..world.quests import Quest, waiting
 from ..world import skills
 from ..world.bars import BARS
 from ..world import spirits
@@ -45,6 +45,11 @@ class Gauge(NamedTuple):
     dim: bool  # worn out
     long: float  # in pixels, before scaling
     hue: tuple[float, float, float]
+
+
+def longest(wide: int, tall: int, weapons: int) -> float:
+    """How far a bar may go, before scaling, without running under the weapons in the middle."""
+    return max((wide / max(tall / 900, 0.3) - weapons * 54) / 2 - 28 - 16, 120.0)
 
 
 class Need(NamedTuple):
@@ -215,7 +220,7 @@ def trance_lines(life: Life) -> tuple[Line, ...]:
 
 
 def quest_lines(quests: list[Quest], life: Life) -> tuple[Line, ...]:
-    lines: list[Line] = []
+    lines: list[Line] = [(f"{quest.name}: take what it brings, under Quests [menu]", 15, DONE) for quest in waiting(life)]
     for quest in quests:
         lines.append((quest.name, 19, GOLD))
         for step in quest.steps:
@@ -256,11 +261,11 @@ def _slots(kit: Kit, weapons: tuple[int, ...], held: int, scale: float) -> Image
         pen.rounded_rectangle((left, 0, left + side - 1, side - 1), 6 * scale, fill=(12, 12, 16, 165), outline=edge,
                               width=max(round((2 if family == held else 1) * scale), 1))
         image.alpha_composite(painted(thing, side - gap), (left + gap // 2, gap // 2))
-        own = kit.icon(f"key {family + 1}", key)
+        own = kit.icon(f"key {min(family + 1, 9)}", key)
         if own is not None:
             image.alpha_composite(own, (left + side // 2 - key // 2, side - key // 2))
         else:
-            pen.text((left + side // 2, side + key // 5), str(family + 1), font=ImageFont.load_default(12 * scale), fill=INK, anchor="mm")
+            pen.text((left + side // 2, side + key // 5), str(min(family + 1, 9)), font=ImageFont.load_default(12 * scale), fill=INK, anchor="mm")
     return image
 
 

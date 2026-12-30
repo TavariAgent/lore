@@ -8,6 +8,7 @@ from typing import Final, NamedTuple
 import numpy as np
 
 from ..world.confirm import COUNTERS_NOW, DRIVES, FLOATS, GLIDES, GUARDS, HANGS, PULLS, SAILS, SITS, SLEEPS, WINGS, Intro, Link, Passer, Person
+from ..world.combat import BOW, CASTERS
 from ..world.figures import dressed
 from ..world.things import FISTS
 from ..world.planet import apart, home
@@ -63,6 +64,25 @@ class _Actor:
     checked: float = -9.0
     light: tuple[float, float] = (1.0, 1.0)
     sitting: float = 0.0
+    thrown: tuple[int, ...] = ()  # their last swing, and when we first saw it
+    when: float = -9.0
+    lifted: float = -9.0  # and when they held their weapon back, or below nothing
+
+    def wields(self, now: Passer, heading: float, time: float) -> poses.Blade | None:
+        """Where their weapon points, by what the server says of it: held back, on its way, or neither. Theirs is the very arc that hits."""
+        if now.stroke and now.stroke != self.thrown:
+            self.thrown, self.when = now.stroke, time
+        self.lifted = -9.0 if not now.held_at else time if self.lifted < 0 else self.lifted
+        if now.held_at:
+            yaw, pitch = (each / 65536 * math.tau for each in now.held_at)
+            firm = min(1.0, (time - self.lifted) / 0.15)
+            return (0.0, 4.0, firm) if now.held in (*CASTERS, BOW) else poses.reached((math.degrees(yaw - heading), math.degrees(pitch), firm))
+        if not self.thrown:
+            return None
+        _, *ways, _ = self.thrown
+        from_yaw, from_pitch, to_yaw, to_pitch = (each / 65536 * math.tau for each in ways)
+        flown = poses.flown((from_yaw, from_pitch), (to_yaw, to_pitch), time - self.when)
+        return flown and poses.reached((flown[0] - math.degrees(heading), flown[1], flown[2]))
 
 
 class _Spot(NamedTuple):
@@ -92,6 +112,7 @@ class People:
         self._actors: dict[int, _Actor] = {}
         self.wings: Wings | None = None  # to show theirs with
         self.tags: list[Tag] = []
+        self.swings: list[tuple[tuple[int, int, int], float]] = []  # what was swung since somebody last listened: where, and how hard
         self.signs: list[tuple[str, str, tuple[float, float, float]]] = []  # what else to write in the air
         self._now: dict[int, _Spot] = {}
         self.seats: Callable[[int, int], tuple[tuple[int, int, int], float] | None] = lambda _number, _seat: None  # where one sits in a ride
@@ -124,7 +145,7 @@ class People:
         for famed in self._cast.famed:
             right, up, ahead = rows @ np.array(famed.place)
             if 0.5 < ahead < READ:
-                beasts.append(Tag(famed.name, f"Level {famed.level}   {famed.traits}   " + "|" * math.ceil(famed.health * 12), "", size[0] / 2 + right / ahead * focal * size[1] / 2,
+                beasts.append(Tag(famed.name, f"{famed.rated or f'Level {famed.level}'}   {famed.traits}   " + "|" * math.ceil(famed.health * 12), "", size[0] / 2 + right / ahead * focal * size[1] / 2,
                                      size[1] / 2 + up / ahead * focal * size[1] / 2, min(1.0, 9 / ahead) * 0.55 + 0.45, famed.health, not famed.tame, famed.tame))
         self.tags += gathered(beasts)
         for name, title, at in self.signs:
@@ -162,7 +183,10 @@ class People:
         pulls = bool(now.doing & PULLS) and not now.doing & (COUNTERS_NOW | GUARDS)
         in_hand = (FISTS, 0, -1) if pulls else (now.held, now.tier, now.shield)
         figure = dressed(who.species if who else 0, *in_hand, now.worn, who.colours if who else ())
-        pose = poses.person(actor.pace.stride, 0.0 if now.host or now.doing & (FLOATS | SAILS | DRIVES | HANGS) else actor.pace.speed, time + now.number, float(bool(now.doing & GUARDS)), None, 1.0,
+        had, blade = actor.thrown, None if pulls or now.host else actor.wields(now, heading, time)
+        if actor.thrown != had:
+            self.swings.append(((x, y, round(z) + M), actor.thrown[-1] / 256))
+        pose = poses.person(actor.pace.stride, 0.0 if now.host or now.doing & (FLOATS | SAILS | DRIVES | HANGS) else actor.pace.speed, time + now.number, float(bool(now.doing & GUARDS)), blade, 1.0,
                             bool(now.doing & FLOATS), bool(now.doing & GLIDES), actor.sitting, now.held, (1.0, 1.0) if up else (0.0, 1.0), actor.pace.way(heading),
                             poses.HOLDS[1] if pulls else None)
         east, north, turn = self._cast.from_eye(x, y, eye)

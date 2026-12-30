@@ -179,7 +179,8 @@ IN_HANDS: Final = {  # by family: what is in the right hand, and in the left if 
     10: (_AXE, None), 11: (_PICK, None), 17: (_SHOVEL, None),
     8: (Part("sword", _HAND, (Box(5, -4, 12, 6, 3, 13, LEATHER), Box(3, 3, 12, 8, 4, 13, HORN), Box(5, 4, 12, 6, 25, 13, BLADE),
                               Box(5, 5, 10, 6, 22, 15, BLADE), Box(5, -5, 11, 6, -4, 14, HORN)), "arm_right"), _EMPTY_LEFT),
-    9: (Part("sword", _HAND, (Box(5, -1, 12, 6, 0, 13, SKIN),), "arm_right"), None)}
+    9: (Part("sword", _HAND, (Box(5, -1, 12, 6, 0, 13, SKIN),), "arm_right"), None),
+    21: (Part("sword", _HAND, (Box(5, -6, 12, 6, 15, 13, LEATHER), Box(4, 14, 8, 7, 18, 17, BLADE), Box(4, 13, 7, 7, 19, 9, BLADE), Box(5, -7, 11, 6, -6, 14, HORN)), "arm_right"), _EMPTY_LEFT)}
 SHIELD_PART: Final = Part("shield", (-5.5, 0, 13), (
     Box(-10, 2, 8, -1, 3, 19, LEATHER), Box(-9, 2, 7, -2, 3, 20, LEATHER), Box(-10, 2, 8, -9, 4, 19, PLATE),
     Box(-2, 2, 8, -1, 4, 19, PLATE), Box(-7, 3, 12, -4, 4, 15, PLATE)), "arm_left")
@@ -199,7 +200,11 @@ GEMS: Final[dict[int, Colour]] = {5: (1.0, 0.42, 0.12), 6: (0.25, 0.60, 1.0), 7:
 def dressed(species: int, held: int, tier: int, shield: int, worn: tuple[int, ...], colours: tuple[int, ...] = ()) -> Figure:
     """Somebody with what they hold and wear. `tier` is how good the weapon is, `shield` how good that is, or -1 for none.
     Colours are eight of 0xRRGGBB, or none for the species' own."""
-    body = BODIES[species % len(BODIES)]
+    return armed(BODIES[species % len(BODIES)], held, tier, shield, worn, colours)
+
+
+def armed(body: Figure, held: int, tier: int, shield: int, worn: tuple[int, ...], colours: tuple[int, ...] = ()) -> Figure:
+    """The same for any body with the joints of a person."""
     right, left = IN_HANDS.get(held, IN_HANDS[9])
     worn = tuple(plain(thing) for thing in worn)
     parts = [right, left or (SHIELD_PART if shield >= 0 else _EMPTY_LEFT)]

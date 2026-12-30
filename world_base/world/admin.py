@@ -15,6 +15,7 @@ from . import bars, guardians
 from .combat import Event, Felt, Rite
 from .confirm import Person, confirm
 from .creatures import KINDS as CREATURES
+from .duelists import RANKS, STYLES
 from .guardians import LEGEND, TOP, Oath
 from .kinds import KINDS, PULLS
 from .life import ATTRIBUTES, NAMES, POINT, SPECIES, Life, born, asks
@@ -112,6 +113,14 @@ def _elite(who: Person, kind: int, level: int, boss: int) -> bool:
     return True
 
 
+def _duel(who: Person, style: int, rating: int, _: int) -> bool:
+    """A skeleton to fence with, of a class and a rating, or below nothing whoever lies nearest."""
+    if not (-1 <= style < len(STYLES) and 1 <= rating <= len(RANKS)):
+        return False
+    who.rites.append(Rite("duel", rating, style))
+    return True
+
+
 def _pool(who: Person, wide: int, seconds: int, _: int) -> bool:
     if not (3 <= wide <= 7 and 0 < seconds <= 7 * 86400):
         return False
@@ -163,8 +172,8 @@ def _weather(who: Person, kind: int, seconds: int, _: int) -> bool:
 
 
 ORDERS: Final[tuple[Callable[[Person, int, int, int], bool], ...]] = (
-    _level, _unlock, _fill, _give, _guardian, _drawn, _go, _spawn, _pool, _clear, _safe, _anew, _thing, _hour, _weather, _elite)
-LEVEL, UNLOCK, FILL, GIVE, GUARDIAN, DRAWN, GO, SPAWN, POOL, CLEAR, SAFE, ANEW, THING, HOUR, WEATHER, ELITE = range(len(ORDERS))
+    _level, _unlock, _fill, _give, _guardian, _drawn, _go, _spawn, _pool, _clear, _safe, _anew, _thing, _hour, _weather, _elite, _duel)
+LEVEL, UNLOCK, FILL, GIVE, GUARDIAN, DRAWN, GO, SPAWN, POOL, CLEAR, SAFE, ANEW, THING, HOUR, WEATHER, ELITE, DUEL = range(len(ORDERS))
 
 
 @confirm

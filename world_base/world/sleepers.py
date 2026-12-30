@@ -23,8 +23,8 @@ from dataclasses import dataclass, field
 from random import Random
 from typing import TYPE_CHECKING, Final
 
-from . import elites, fiends, guardians, heavens, mods, orbs, rides, totems
-from .body import TICKS
+from . import elites, fiends, guardians, heavens, mods, nights, orbs, rides, totems
+from .body import TICKS, Body
 from .creatures import BEATS, KINDS, Wild
 from .planet import apart, home
 from .ring import STEPS_PER_M
@@ -150,6 +150,12 @@ def sheltered(ground: "Ground", x: int, y: int, z: int) -> bool:
     return True
 
 
+def abroad(wild: Wild, body: Body) -> float:
+    """How much is about at night where somebody sleeps, of 1 where it is crowded: see nights.py."""
+    host = wild.hosts.get(nights.square_of(body.x, body.y))
+    return min(len(host.packs) if host else nights.FIRST, nights.CROWDED) / nights.CROWDED
+
+
 def visitor(wild: Wild, each: Sleeper, beat: int, number: int, dice: Random) -> int:
     """Does something find them now? By its kind, or 0. It is asked every so often of everyone nobody is near."""
     if (beat + number * 7) % ASKS:
@@ -160,7 +166,7 @@ def visitor(wild: Wild, each: Sleeper, beat: int, number: int, dice: Random) -> 
     polar = ground.cold(body.x, body.y) >= FROZEN
     if not polar and not fiends.dark(wild, body.x, body.y):
         return 0
-    likely = 3.0 if polar else 0.6 + 0.1 * elites.danger(ground, body.x, body.y)  # of them in a night
+    likely = 3.0 if polar else (0.6 + 0.1 * elites.danger(ground, body.x, body.y)) * abroad(wild, body)  # of them in a night
     if life.camped or totems.near(ground, body, totems.WATCH):
         likely /= HIDDEN
     if dice.random() > likely * ASKS / A_NIGHT or fiends.lit_up(wild, body.x, body.y) or sheltered(ground, body.x, body.y, body.z):

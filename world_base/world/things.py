@@ -46,10 +46,10 @@ TIERS: Final = ("wooden", "stone", "bronze", "iron", "steel", "mithril")  # and 
 STUFF: Final = (PLANK, STONE, BRONZE, IRON, STEEL, MITHRIL)
 WORTH: Final = (60, 80, 100, 130, 165, 215)  # percent of what bronze does
 FAMILIES: Final = ("sword", "wand", "beads", "bow", "daggers", "ember staff", "tide staff", "moss staff", "greatsword", "fists",
-                   "axe", "pick", "shield", "helm", "coat", "leggings", "boots", "shovel", "blacksmith's hammer", "rune", "navigation orb")  # the last two make other gear better: see mods.py
+                   "axe", "pick", "shield", "helm", "coat", "leggings", "boots", "shovel", "blacksmith's hammer", "rune", "navigation orb", "war hammer")  # new ones go last: what is in a bag knows them by number
 (SWORD, WAND, BEADS, BOW, DAGGERS, EMBER_STAFF, TIDE_STAFF, MOSS_STAFF, GREATSWORD, FISTS, AXE, PICK, SHIELD, HELM, COAT, LEGGINGS,
- BOOTS, SHOVEL, HAMMER, RUNE, ORB) = range(len(FAMILIES))
-WEAPONS: Final = range(SWORD, FISTS)
+ BOOTS, SHOVEL, HAMMER, RUNE, ORB, WAR_HAMMER) = range(len(FAMILIES))
+WEAPONS: Final = (*range(SWORD, FISTS), WAR_HAMMER)
 ARMOUR: Final = range(HELM, BOOTS + 1)
 GUARD: Final = {HELM: 3, COAT: 6, LEGGINGS: 4, BOOTS: 2}  # what a piece of bronze takes off, see `softened`
 
@@ -311,6 +311,12 @@ def _gear() -> list[Recipe]:
     return rows
 
 
+def _mauls() -> list[Recipe]:
+    """War hammers came later, and a recipe is known by its place in the row."""
+    return [Recipe(gear(WAR_HAMMER, tier), 1, ((stuff, 7), (STICK, 2), (LEATHER, 1) if tier else (CORD, 1)), "anvil" if tier > 1 else "bench" if tier else "",
+                   "smithing" if tier > 1 else "crafting", (0, 0, 2, 8, 16, 28)[tier]) for tier, stuff in enumerate(STUFF)]
+
+
 RECIPES: Final = (
     Recipe(CORD, 1, ((FIBRE, 3),), "", "crafting"), Recipe(PLANK, 2, ((WOOD, 1),), "", "crafting"),
     Recipe(STICK, 4, ((WOOD, 1),), "", "crafting"), Recipe(FLINT, 1, ((STONE, 2),), "", "crafting"),
@@ -341,7 +347,7 @@ RECIPES: Final = (
     Recipe(HUNT_DRAUGHT, 2, ((BERRIES, 6), (GREENS, 3), (HERB, 3), (FULL_FLASK, 1)), "cauldron", "alchemy"),
     Recipe(MIND_DRAUGHT, 2, ((HERB, 6), (JELLY, 4), (FULL_FLASK, 1)), "cauldron", "alchemy", 1),
     Recipe(WORK_DRAUGHT, 2, ((BERRIES, 5), (MUSHROOM, 4), (FULL_FLASK, 1)), "cauldron", "alchemy"),
-    Recipe(FORGE_DRAUGHT, 2, ((CHARCOAL, 3), (SULFUR, 1), (HERB, 3), (FULL_FLASK, 1)), "cauldron", "alchemy", 1))
+    Recipe(FORGE_DRAUGHT, 2, ((CHARCOAL, 3), (SULFUR, 1), (HERB, 3), (FULL_FLASK, 1)), "cauldron", "alchemy", 1), *_mauls())
 
 
 def known(life: Life, recipe: Recipe) -> bool:

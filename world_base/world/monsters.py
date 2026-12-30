@@ -8,7 +8,7 @@ from functools import lru_cache
 from random import Random
 from typing import Final
 
-from .figures import CLOTH, CREATURES, EMPTY, EYE, HAIR, HORN, LEATHER, METAL, PALE, SKIN, Box, Figure, Part
+from .figures import CLOTH, CREATURES, EMPTY, EYE, HAIR, HORN, LEATHER, METAL, PALE, SKIN, Box, Figure, Part, armed
 from .mods import MODS
 
 
@@ -31,6 +31,16 @@ def _skeleton() -> Figure:
         Part("sword", (5.5, 0, 12), (Box(5, -2, 11, 6, 2, 12, LEATHER), Box(4, 2, 11, 7, 3, 12, HORN), Box(5, 3, 10, 6, 13, 12, METAL), Box(5, 13, 11, 6, 16, 12, METAL),
                                      Box(5, 7, 10, 6, 8, 11, EMPTY)), "arm_right"),
     ), ((0.80, 0.76, 0.64), (0.62, 0.57, 0.46), (0.5, 0.45, 0.4), (0.04, 0.03, 0.05), (0.24, 0.16, 0.15), (0.26, 0.18, 0.12), (0.50, 0.38, 0.30), (0.42, 0.33, 0.20)))
+
+
+@lru_cache(maxsize=256)
+def fencer(named: bool, kin: int, held: int, tier: int, shield: int, worn: tuple[int, ...]) -> Figure:
+    """A skeleton with what it holds and wears, and with knees: it moves as people do."""
+    bones = (NAMED if named else KINDRED[kin - 1] if 0 < kin < 3 else FIGURES)[2]
+    thigh = Part("leg_left", (-2, 0, 13), (Box(-3, -1, 6, -1, 0, 13, SKIN), Box(-3, -1, 6, -1, 1, 8, PALE)), "body")
+    shin = Part("shin_left", (-2, 0, 6), (Box(-3, -1, 0, -1, 0, 6, SKIN), Box(-3, -1, 0, -1, 3, 1, PALE)), "leg_left")
+    whole = replace(bones, cell=64).wearing(thigh, thigh.mirrored("leg_right"), shin, shin.mirrored("shin_right", "leg_right"))
+    return armed(whole, held, tier, shield, worn)
 
 
 def _ghoul() -> Figure:

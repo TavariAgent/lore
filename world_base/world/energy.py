@@ -40,22 +40,23 @@ def harm(kind: int, joules_: int) -> int:
     return joules_ * POINT // PRICE[kind]
 
 
-def guards(life: Life, kind: int) -> tuple[int, int]:
-    """What their armour does against one kind: the joules it turns aside, and how heavily it weighs on the rest, as `softened` counts it."""
+def guards(life: Life, kind: int, breaks: int = 0) -> tuple[int, int]:
+    """What their armour does against one kind: the joules it turns aside, and how heavily it weighs on the rest, as `softened` counts it. `breaks` is the percent of a
+    blow that goes for the bones: metal passes half of that on."""
     turned = heavy = 0
     for thing in life.worn:
         if family_of(thing) in ARMOUR and not broken(thing):
             tier = tier_of(thing)
             guard = GUARD[family_of(thing)] * WORTH[tier]
-            heavy += guard * (_LEATHER if tier < 2 else _METAL)[kind]
+            heavy += guard * _LEATHER[kind] if tier < 2 else guard * _METAL[kind] * (200 - breaks) // 200
             turned += guard * _TURNS[kind] if tier >= 2 else 0
     better = mods.total(life, "guard")
     return better.of(turned) // 100, better.of(heavy) // 10_000
 
 
-def lands(life: Life, kind: int, harm_: int, braced: bool = False) -> int:
+def lands(life: Life, kind: int, harm_: int, braced: bool = False, breaks: int = 0) -> int:
     """What is left of a blow behind armour, and behind a shield if one is up, in 64ths of a point."""
-    turned, heavy = guards(life, kind)
+    turned, heavy = guards(life, kind, breaks)
     left = max(joules(kind, harm_) - turned - (BRACED[kind] if braced else 0), 0)
     return harm(kind, left) * 40 // (40 + heavy)
 

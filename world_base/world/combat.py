@@ -17,13 +17,13 @@ from math import isqrt
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 from .body import TICKS
-from . import bars, guardians, injuries, mods, runes, skills, spirits, totems, wards
+from . import bars, blows, guardians, injuries, mods, runes, skills, spirits, totems, wards
 from .guardians import Oath
 from .life import POINT, Life
 from .runes import Sheet
 from .energy import COLD, FORCE, HEAT, lands
 from .gems import sum_of
-from .things import (BONE, FAMILIES, HIDE, JELLY, RAW_MEAT, SHIELD, VOLCANIC, best, chosen, exchange, like, make_of, receive, unworn, wear_down)
+from .things import (BONE, FAMILIES, HIDE, JELLY, RAW_MEAT, SHIELD, VOLCANIC, WAR_HAMMER, best, chosen, exchange, like, make_of, receive, unworn, wear_down)
 from .planet import apart, home
 from .ring import STEPS_PER_M
 from .spirits import Deal, Harmony
@@ -66,19 +66,21 @@ class Weapon:
     reach: int
     effort: int  # stamina for the lightest swing; the hardest costs three times that
     rest: int  # ticks before the next, after the lightest; twice that after the hardest
+    heft: int = 0  # ticks it has to be held back for all of its force, for what is too heavy to be quick: see blade.throw
 
 
 SWORD: Final = Weapon("sword", 8 * POINT, 3 * M, POINT, 14)
-IN_HAND: Final = FAMILIES[:10]  # by number
+IN_HAND: Final = {family: FAMILIES[family] for family in (*range(10), WAR_HAMMER)}  # by number
 SWORDS, WAND, BEADS, BOW, DAGGERS, EMBER_STAFF, TIDE_STAFF, MOSS_STAFF, GREATSWORD, FISTS = range(10)
 MELEE: Final = {  # what is swung
     SWORDS: SWORD, GREATSWORD: Weapon("greatsword", 17 * POINT, 39 * M // 10, 2 * POINT, 30),
-    DAGGERS: Weapon("daggers", 9 * POINT // 2, 23 * M // 10, POINT // 2, 7), FISTS: Weapon("fists", 3 * POINT, 2 * M, POINT // 2, 11)}
+    DAGGERS: Weapon("daggers", 9 * POINT // 2, 23 * M // 10, POINT // 2, 7), FISTS: Weapon("fists", 3 * POINT, 2 * M, POINT // 2, 11),
+    WAR_HAMMER: Weapon("war hammer", 24 * POINT, 32 * M // 10, 3 * POINT, 44, 48)}
 CASTERS: Final = (WAND, EMBER_STAFF, TIDE_STAFF, MOSS_STAFF)  # what gathers mana, and lets it go
 ONE_HANDED: Final = (SWORDS, WAND, BEADS, FISTS)  # what leaves a hand free for a shield
 SPOILS: Final = {"felled": ((HIDE, 2), (BONE, 3), (RAW_MEAT, 2)), "burst": ((JELLY, 2),), "laid": ((BONE, 4),), "staked": ((HIDE, 1), (BONE, 2)), "winged": ((HIDE, 1), (RAW_MEAT, 1)), "netted": ((RAW_MEAT, 8), (BONE, 6), (HIDE, 4)), "doused": ((VOLCANIC, 3),), "hunted": ((RAW_MEAT, 4), (BONE, 2)), "culled": ((HIDE, 1), (BONE, 2)),
                   "cleansed": ((JELLY, 20), (BONE, 10))}  # what is left of what falls
-COUNTERS: Final = (  # by the same numbers
+COUNTERS: Final = dict(zip(IN_HAND, (  # by the same numbers
     Counter("The blade meets it, and throws all of it back.", 16, 3 * POINT, 36, 256),
     Counter("A bubble. It stays up longer and gives back less.", 28, 3 * POINT, 52, 160),
     Counter("A ring of beads. It gives back half, and the rest becomes spirit.", 16, 3 * POINT, 36, 128, 128),
@@ -89,7 +91,8 @@ COUNTERS: Final = (  # by the same numbers
     Counter("Bark. It stands longest and gives back least, and some of it becomes spirit.", 30, 3 * POINT, 56, 96, 64),
     Counter("The flat of the blade. Slow, narrow, and nothing hits back harder.", 11, 5 * POINT, 52, 448),
     Counter("A catch, out of the air.", 14, POINT, 24, 160),
-)
+    Counter("The haft held across. As slow to lift as the rest of it, and it hits back nearly as hard as a greatsword.", 12, 5 * POINT, 56, 384),
+), strict=True))
 WARDS: Final = ("ward force", "ward fire", "ward cold", "ward blast", "ward shock")  # modifiers, by kind of energy
 KEEPS: Final = {HEAT: "keep fire", COLD: "keep cold"}  # gems that help against one kind of energy
 CLINGS: Final = 600  # seconds until a coat can do that again
@@ -129,6 +132,9 @@ class Event(Enum):
     WRONG = auto()  # the row of spirits a lock did not know
     BLED = auto()  # a heavy blow left them bleeding
     SPRAINED = auto()  # and a long fall lame
+    BROKE = auto()  # a bone: the number is 1 for an arm, 2 for a leg
+    DAZED = auto()  # a blow to the head: the number is how badly, see injuries.py
+    SHOVED = auto()  # something pushed them along: the number is how fast, in steps a second
 
 
 class Felt(NamedTuple):
@@ -158,6 +164,9 @@ class Blow(NamedTuple):
     fire: int = 0  # how much of the damage is fire, which sets alight
     cold: int = 0  # and cold, which chills
     shock: int = 0  # and lightning, which holds it for a moment
+    push: int = 0  # joules that shove it, and percent that gouge and that break: see blows.py
+    gouges: int = 0
+    breaks: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,6 +200,11 @@ class Threat:
     keen: bool = False  # it is a critical one. That is in the damage already, and can be seen coming
     stuns: int = 0  # a bolt that is thrown from afar, and for how many ticks whoever it goes through can do nothing
     share: int = 0  # percent of the way they will run on while it is in the air that it is aimed ahead: see elites.leads
+    arm: int = 0  # how far from where it stands a weapon reaches, if it swings one and does not leap: see duelists.py
+    push: int = 0  # joules that shove whoever it hits, and percent that gouge and that break: see blows.py
+    gouges: int = 0
+    breaks: int = 0
+    weighs: int = 0  # kilograms of whatever throws itself at them, or 0 if it only strikes: see points.py
 
 
 @dataclass(frozen=True, slots=True)
@@ -361,7 +375,7 @@ def _take_aim(who: Person, threat: Threat) -> None:
 def _clear(who: Person, threat: Threat, x: int, y: int, z: int) -> bool:
     """Can it get there from where it is?"""
     dx, dy = apart(threat.x, threat.y, x, y)
-    far, high = (32 * M, 14 * M) if threat.stuns else (9 * M, 4 * M)
+    far, high = (32 * M, 14 * M) if threat.stuns else (threat.arm + M, 5 * M // 2) if threat.arm else (9 * M, 4 * M)
     return max(abs(dx), abs(dy)) < far and abs(z - threat.z) < high and not any(
         who.ground.solid(threat.x + dx * part // 8, threat.y + dy * part // 8, threat.z + M // 2 + (z + M // 2 - threat.z) * part // 8) for part in range(1, 8))
 
@@ -407,25 +421,32 @@ def _land(who: Person, threat: Threat) -> None:
     on, x, y, z = aim_of(life, threat.at)
     dx, dy = apart(x, y, body.x, body.y)
     met = on and dx * dx + dy * dy < _reach(life, threat) ** 2 and abs(body.z - z) < threat.wide
+    if threat.arm:
+        dx, dy = apart(threat.x, threat.y, body.x, body.y)
+        met = met and dx * dx + dy * dy <= threat.arm ** 2  # a step back is as good as a step aside
     if life.led == threat.at:
         life.led_on = 0
     else:
         life.aimed = 0
     early = who.tick - life.raised
+    if met and early > window(who):
+        _spit(who, threat)
     if not met:
         who.felt.append(Felt(Event.DODGED))
     elif early <= window(who):
         blow = spirits.lend(life, turned_back(who, threat, early))
-        who.blows.append(Blow(threat.creature, blow))
+        mine = blows.marks(life.held, blow, FORCE, life)
+        dx, dy = apart(body.x, body.y, threat.x, threat.y)
+        who.blows.append(Blow(threat.creature, blow, 0, dx, dy, push=mine.push, gouges=mine.gouges, breaks=mine.breaks))
         who.felt.append(Felt(Event.CUT if threat.soft or threat.fiend or threat.creature < 0 else Event.FELLED, threat.creature))
         if threat.soft:
             cut(life, threat.creature)
         life.countered += 1
         life.learn("defending", blow // 2)
-        mine = COUNTERS[life.held]
-        if mine.stirs:
-            spirits.stir(life, threat.damage * mine.stirs >> 8)
-        life.stamina = min(life.stamina + mine.effort * 2, life.most_stamina)
+        move = COUNTERS[life.held]
+        if move.stirs:
+            spirits.stir(life, threat.damage * move.stirs >> 8)
+        life.stamina = min(life.stamina + move.effort * 2, life.most_stamina)
         who.ready = who.tick  # a counter that lands leaves the hands free
         if life.kind.glides and not body.grounded:
             life.gliding = who.tick + 3 * 64
@@ -437,6 +458,7 @@ def _land(who: Person, threat: Threat) -> None:
         life.learn("defending", threat.damage // 4)
         if not life.kind.free_block:
             life.spend(threat.damage // 6)
+        shove(who, threat)  # a shield stops the harm, not the weight behind it
         _wound(who, threat.damage, threat.energy, braced=True)
         mirrored = threat.damage * mods.unique(life, "mirror") // 100
         if mirrored:
@@ -444,11 +466,47 @@ def _land(who: Person, threat: Threat) -> None:
         set_on(who, threat.creature)
         who.felt.append(Felt(Event.BLOCKED))
     else:
-        _wound(who, threat.damage * 50 // (50 + life.able("defending")), threat.energy)
+        shove(who, threat)
+        _wound(who, threat.damage * 50 // (50 + life.able("defending")), threat.energy, gouges=threat.gouges, breaks=threat.breaks, by=threat.creature)
         if threat.stuns and who.tick >= life.steeled and not (life.safe or life.down):
             stun(who, threat.stuns)
         set_on(who, threat.creature)
         who.felt.append(Felt(Event.HURT))
+
+
+def _spit(who: Person, threat: Threat) -> None:
+    """It threw itself at them, and there was a blade in the way. It lands all the same."""
+    from . import points
+    life, body = who.life, who.body
+    dx, dy = apart(body.x, body.y, threat.x, threat.y)
+    if not threat.weighs or threat.leap <= 0 or life.met_point == life.cocked or not points.out(life, who.tick) or not points.faces(
+            (life.cock_x, life.cock_y, 0), (dx, dy, 0)):  # it comes down from above, whichever way it came
+        return
+    hurt = points.sharpened(life, points.runs_through((threat.weighs, isqrt(dx * dx + dy * dy) * TICKS // threat.leap)))
+    if not hurt:
+        return
+    life.met_point = life.cocked
+    brings = points.brings(life, hurt)
+    who.blows.append(Blow(threat.creature, hurt, 1, dx, dy, push=brings.push, gouges=brings.gouges, breaks=brings.breaks))
+    who.felt.append(Felt(Event.CUT, threat.creature))
+    use_up(who, chosen(life, life.held))
+    life.learn("attacking", hurt)
+
+
+def shove(who: Person, threat: Threat) -> None:
+    """Push somebody away from where it came. What they carry holds them down."""
+    from . import wagons  # whose rules need `confirm`, and that needs this
+    life, body = who.life, who.body
+    east, north = apart(body.x, body.y, threat.x, threat.y)
+    long = isqrt(east * east + north * north)
+    fast = blows.speed(threat.push, blows.WEIGHT + wagons.weight(life.bag) // 10) if long and threat.push else 0
+    if not fast or life.safe or life.down or life.riding or who.asleep:
+        return
+    x, y = life.shoved_x - blows.scaled(east, long, fast), life.shoved_y - blows.scaled(north, long, fast)
+    whole = max(isqrt(x * x + y * y), 1)
+    most = min(whole, blows.FASTEST)
+    life.shoved_x, life.shoved_y = blows.scaled(x, whole, most), blows.scaled(y, whole, most)
+    who.felt.append(Felt(Event.SHOVED, fast))
 
 
 def stun(who: Person, ticks: int) -> None:
@@ -470,13 +528,13 @@ def set_on(who: Person, creature: int) -> None:
 INFINITE: Final = ("deflection", "emission", "emission", "suppression", "emission")  # by kind of energy
 
 
-def _wound(who: Person, damage: int, kind: int = FORCE, braced: bool = False) -> None:
+def _wound(who: Person, damage: int, kind: int = FORCE, braced: bool = False, gouges: int = 0, breaks: int = 0, by: int = 0) -> None:
     """Something got through to a body, or to the shield before it: what armour turns aside and takes goes by its joules."""
     life = who.life
     if life.safe:
         return
     keeps = sum_of(life, "hardy") + mods.unique(life, WARDS[kind]) + (sum_of(life, KEEPS[kind]) if kind in KEEPS else 0)
-    damage = lands(life, kind, damage, braced) * (100 - min(keeps, mods.MOST_KEPT)) // (500 if braced else 100)
+    damage = lands(life, kind, damage, braced, breaks) * (100 - min(keeps, mods.MOST_KEPT)) // (500 if braced else 100)
     damage = damage * (100 - min(mods.unique(life, "less"), mods.MOST_KEPT)) // 100
     damage = mods.capped(life, INFINITE[kind], damage)
     if totems.near(who.ground, who.body, totems.WARD):
@@ -486,9 +544,14 @@ def _wound(who: Person, damage: int, kind: int = FORCE, braced: bool = False) ->
     damage, lost = guardians.stand_between(life, spirits.shelter(life, damage), whole=who.asleep)
     who.felt += [Felt(Event.MOURNED, 1 + each.kind * 4 + each.rank) for each in lost]
     life.hurt, life.sitting = who.tick, 0
-    if injuries.heavy(life, damage, kind) and not braced:
-        life.bleeding = injuries.BLEEDS
-        who.felt.append(Felt(Event.BLED))
+    if not braced:
+        began = injuries.gouge(life, damage, gouges)
+        if injuries.heavy(life, damage, kind) and breaks < 50:  # what crushes does not cut open
+            began, life.bleeding = True, injuries.BLEEDS
+        if began:
+            who.felt.append(Felt(Event.BLED))
+        if hit := injuries.broken(life, damage, breaks, who.tick, by):
+            who.felt.append(Felt(Event.DAZED, life.concussed) if hit == "head" else Felt(Event.BROKE, 1 if hit == "arm" else 2))
     harm(who, damage)
 
 
@@ -521,6 +584,7 @@ def fall(who: Person) -> None:
     life, body = who.life, who.body
     life.falls += 1
     life.riding = life.host = life.sitting = life.dragging = 0
+    life.shoved_x = life.shoved_y = 0
     if life.sheet:
         runes.let_go(life)
     ward = wards.watching(life)

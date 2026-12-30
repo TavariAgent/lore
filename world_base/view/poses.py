@@ -4,6 +4,8 @@ import math
 from dataclasses import replace
 from typing import Final
 
+from ..world.blade import SWEEP
+from ..world.body import TICKS
 from .bodies import Pose, Turn
 
 
@@ -92,6 +94,22 @@ def between(a: Turn, b: Turn, much: float) -> Turn:
     return Turn(mix[0], mix[1], mix[2], (mix[3], mix[4], mix[5]))
 
 
+def flown(start: tuple[float, float], end: tuple[float, float], since: float) -> Blade | None:
+    """Where a blade is that was thrown from one look to another so many seconds ago: along its arc, and then home. In degrees, by the same angles as those are."""
+    part = max(since, 0.0) / (SWEEP / TICKS)  # a root of less than nothing is no number to turn by
+    if part > 3:
+        return None
+    on = min(1.0, part) ** 0.7
+    round_ = math.remainder(end[0] - start[0], math.tau)
+    return math.degrees(start[0] + round_ * on), math.degrees(start[1] + (end[1] - start[1]) * on), min(1.0, (3 - part) / 1.5)
+
+
+def reached(blade: Blade) -> Blade:
+    """As far as an arm goes."""
+    yaw, pitch, firm = blade
+    return min(max(math.remainder(yaw, 360.0), -80.0), 80.0), min(max(pitch, -55.0), 65.0), firm
+
+
 def arm_with(blade: Blade, arm: Turn, sword: Turn) -> tuple[Turn, Turn]:
     """The arm and sword that point a blade somewhere, blended with how they were."""
     yaw, pitch, held = blade
@@ -106,7 +124,7 @@ def ward_with(held: int, up: float, thrown: float, arm: Turn, sword: Turn) -> tu
     out = math.sin(min(thrown, 1.0) * math.pi) if thrown < 1 else 0.0
     if held == 0:  # the blade laid across, then thrown wide
         block, across = Turn(pitch=-92 + 2 * out, yaw=-6 + 36 * out), Turn(pitch=2, yaw=-66 + 46 * out)
-    elif held in (4, 8, 9):  # blades crossed, a broad one flat, or bare hands
+    elif held in (4, 8, 9, 21):  # blades crossed, a broad one flat, a haft, or bare hands
         block, across = Turn(pitch=-88 - 14 * out, yaw=-22 + 50 * out), Turn(pitch=2, yaw=-78 + 60 * out)
     elif held == 3:  # a bow, straight at it
         block, across = Turn(pitch=-88, yaw=-2 + 8 * out), Turn(pitch=2)
@@ -204,10 +222,10 @@ def person(stride: float, speed: float, time: float, guard: float = 0.0, blade: 
         body = Turn(pitch=body.pitch, yaw=-14 * ward[0])
     if held == 4:  # a blade in each hand
         left = Turn(pitch=right.pitch, yaw=-right.yaw) if blade is not None or ward != (0.0, 1.0) else left
-    elif held in (3, 5, 6, 7, 8) and (blade is not None or ward != (0.0, 1.0)):
+    elif held in (3, 5, 6, 7, 8, 21) and (blade is not None or ward != (0.0, 1.0)):
         left = Turn(pitch=right.pitch, yaw=right.yaw + 30)
     if guard > 0:
-        left = Turn(pitch=-70 * guard + left.pitch * (1 - guard), yaw=28 * guard)
+        left = Turn(pitch=-70 * guard + left.pitch * (1 - guard), yaw=9 * guard)  # before the chest, for all to see
     wings = 78 if gliding else 8 + breath * 3
     if aloft:
         legs = {"leg_left": Turn(pitch=20), "shin_left": Turn(pitch=34), "leg_right": Turn(pitch=-30), "shin_right": Turn(pitch=48)}
@@ -245,6 +263,21 @@ def skeleton(mood: str, time: float, stride: float, part: float = 0.0) -> Pose:
                 "body": Turn(push=(0, 0, -5 * fall)), "leg_left": Turn(pitch=50 * fall), "leg_right": Turn(pitch=-40 * fall)}
     return {"body": body, "head": Turn(pitch=-body.pitch + rattle, yaw=10 * math.sin(time * 0.8)), "arm_left": Turn(pitch=step * 0.7 - 10, roll=-6), "arm_right": arm,
             "sword": Turn(pitch=20 if mood in ("run", "graze") else 40), "leg_left": Turn(pitch=-step), "leg_right": Turn(pitch=step)}
+
+
+STROKES: Final = (((-72.0, 12.0), (58.0, -16.0)), ((72.0, 12.0), (-58.0, -16.0)), ((-20.0, 62.0), (8.0, -38.0)), ((-60.0, -30.0), (50.0, 34.0)), ((66.0, 34.0), (-50.0, -26.0)))
+
+
+def fences(which: int, left: float, windup: int) -> Blade | None:
+    """Where the weapon of one that fences is, so many ticks before its blow lands: held back, for all to see, and then through. Which of the ways it goes follows from the
+    blow's own number, so everybody sees the same."""
+    start, end = STROKES[which * 7 % len(STROKES)]
+    if left > SWEEP:
+        up = min(max((windup - left) / 8, 0.0), 1.0)
+        return (*start, up) if up else None
+    a, b = ((math.radians(yaw), math.radians(pitch)) for yaw, pitch in (start, end))
+    blade = flown(a, b, (SWEEP - left) / TICKS)
+    return blade and reached(blade)
 
 
 def ghoul(mood: str, time: float, stride: float, part: float = 0.0) -> Pose:

@@ -7,9 +7,10 @@ from typing import Final
 
 import numpy as np
 
+from .arms import DRAW, shot, swung
 from .blade import LOOK, Arc, Way, dot, is_look, length, meets, throw
-from .body import EYE, TICKS, UNIT, Intent, advance
-from . import grass, guardians, injuries, leaps, mods, needs, rides, runes, skills, spirits, wagons
+from .body import EYE, TICKS, UNIT, Intent, advance, push
+from . import blows, grass, guardians, injuries, leaps, mods, needs, points, rides, runes, skills, spirits, wagons
 from .cells import Removal
 from .combat import (BEADS, BOW, CASTERS, COUNTERS, DAGGERS, EMBER_STAFF, FISTS, FLOW, GREATSWORD, IN_HAND, MELEE, MOSS_STAFF, MOST_FLOW,
                      ONE_HANDED, SWORDS, TIDE_STAFF, WAND, Blow, Event, Felt, Rite, breathe, cut, rise, set_on, suffer, use_up)
@@ -19,14 +20,14 @@ from .creatures import Glimpse, Mood, glimpsed
 from .creatures import worth as stops
 from .impact import crater
 from .life import POINT, Life
-from .magic import BENDS, ENERGY, LEAST_HURT, MOST_HURT, RANGE, SHARPEST, SPEED, Cast, cost, power_for
+from .magic import BENDS, RANGE, SHARPEST, SPEED, Cast, cost, power_for
 from .planet import apart, home
 from .ring import STEPS_PER_M
-from .energy import FORCE, HEAT
+from .energy import FORCE
 from .gems import does, sum_of
 from .noise import lattice
 from .things import (AMBER, ARROW, COAL, COPPER_ORE, DIAMOND, EARTH, EMERALD, IRON_ORE, LAMP, PICK, QUARTZ, RUBY, SAPPHIRE, SHIELD, SHOVEL, SPIRIT_LAMP, STONE, TIN_ORE, best, chosen, count,
-                     receive, tier_of, with_more, worth)
+                     receive, tier_of, with_more, worth, WAR_HAMMER, WEAPONS)
 
 DIG: Final = 1_500_000  # joules: about a cubic metre of soil and then some
 FIRE_MANA, FIRE_FOCUS, STILL_FOCUS = 20 * POINT, 5 * POINT, 15 * POINT
@@ -43,8 +44,6 @@ BLAST_REST: Final = TICKS // 4
 FASTEST: Final = 160  # percent of the usual pace that all modifiers together can make
 HARD: Final = 110  # of 256: a swing this hard throws fire, if the blade does that
 THROWN_MANA: Final = 4 * POINT
-DRAW: Final = 48  # ticks to bend a bow all the way
-SHARE: Final = {WAND: 100, BOW: 90, EMBER_STAFF: 125, TIDE_STAFF: 80, MOSS_STAFF: 70}  # percent of what a wand would do
 _LUMP: Final = 11  # 2 m: a hole in the middle of a cell this large always shows
 _MARCH: Final = STEPS_PER_M // 5  # how finely a line of sight is followed
 
@@ -79,7 +78,7 @@ def walk(who: Person, east: int, north: int, up: int, jump: bool, fast: bool, fl
         life.wings = life.leapt = 0
     else:
         leaps.leap(who, bool(jump), up < 0)
-    running = bool(fast) and not fly and not life.wings and not guarding and not life.winded and not life.sprain and wagons.light(who) and (east != 0 or north != 0) and (
+    running = bool(fast) and not fly and not life.wings and not guarding and not life.winded and not (life.sprain or life.leg) and wagons.light(who) and (east != 0 or north != 0) and (
         life.riding in (rides.ON_FOOT, rides.IN_BOAT))  # an engine does not tire anybody
     if guarding:  # half speed behind a shield
         east, north = east - east // 2, north - north // 2
@@ -100,13 +99,23 @@ def walk(who: Person, east: int, north: int, up: int, jump: bool, fast: bool, fl
         advance(who.body, Intent(east, north, up, bool(jump), running or bool(fast and fly), bool(fly), bool(life.wings) or who.tick < life.gliding,
                                  min(mods.total(life, "speed").of(100), FASTEST) * (leaps.pace(mods.unique(life, "glide")) if life.wings else 100) // 100, bool(mods.unique(life, "treads water"))), who.ground)
         if not (fly or life.safe) and injuries.lands_hard(who.body, who.ground, fell):
-            life.sprain = injuries.SPRAINED
-            who.felt.append(Felt(Event.SPRAINED))
+            if fell <= -injuries.SHATTERS:
+                life.leg = injuries.BROKEN
+                who.felt.append(Felt(Event.BROKE, 2))
+            else:
+                life.sprain = injuries.SPRAINED
+                who.felt.append(Felt(Event.SPRAINED))
+    if life.shoved_x or life.shoved_y:
+        if fly or life.riding or life.down or not push(who.body, *blows.on(life, who.body.grounded), who.ground):
+            life.shoved_x = life.shoved_y = 0
     if who.body.grounded:
         life.gliding = life.wings = 0
     if who.body.turn != turn:  # over an edge of the planet the old ways mean something else
         life.cocked, life.flow = -1, 0
+        life.shoved_x = life.shoved_y = 0
     who.tick += 1
+    if points.out(life, who.tick):
+        life.spend(points.HOLDS * (who.tick + 1) // TICKS - points.HOLDS * who.tick // TICKS)
     life.guarding = int(guarding)
     breathe(who, running, guarding)
     suffer(who)
@@ -151,13 +160,22 @@ def hold_back(who: Person, east: int, north: int, up: int) -> bool:
 
 
 @confirm
+def lower(who: Person) -> bool:
+    """Take a held weapon down again without throwing it."""
+    if who.life.cocked < 0:
+        return False
+    who.life.cocked = -1
+    return True
+
+
+@confirm
 def swing(who: Person, beat: int, east: int, north: int, up: int) -> bool:
     """Throw a held weapon through where the player looks now, at whatever they saw there at `beat`."""
     life, look = who.life, (east, north, up)
     if who.tick < who.ready or life.winded or life.cocked < 0 or life.held not in MELEE or not is_look(look):
         return False
     weapon = MELEE[life.held]
-    arc = throw((life.cock_x, life.cock_y, life.cock_z), look, who.tick - life.cocked)
+    arc = throw((life.cock_x, life.cock_y, life.cock_z), look, injuries.gathered(life, who.tick - life.cocked) if weapon.heft else who.tick - life.cocked, weapon.heft)
     if arc is None:
         return False
     # A blade already on that side carries on into a swing the other way. One that has to be
@@ -166,17 +184,17 @@ def swing(who: Person, beat: int, east: int, north: int, up: int) -> bool:
     carried = who.tick - life.swung <= FLOW and dot(last, arc.travel) * 2 < length(last) * length(arc.travel)
     flow = life.flow if carried else 0
     mine = chosen(life, life.held)
-    parts = mods.honed(life, weapon.damage * worth(life, life.held) // 100, FORCE)
+    parts, blow = swung(life, arc.force, arc.stab, flow)
     whole = max(sum(parts), 1)
-    blow = whole * (192 if arc.stab else 128 + arc.force * 5 // 4) // 256
-    blow = (blow * (20 + life.able("attacking")) * (20 + skills.level(life, skills.PREDATION)) * (20 + 3 * flow)
-            * life.kind.strength // 800_000)
     met = meeting(who, beat, arc, weapon.reach)
     left = blow = spirits.lend(life, blow) if met else blow
     for each in met:
         if left < POINT:
             break
-        who.blows.append(Blow(each.creature, left, 1, arc.travel[0], arc.travel[1], left * parts[1] // whole, left * parts[2] // whole, left * parts[3] // whole))
+        steel = left * parts[0] // whole
+        brings = blows.marks(life.held, steel, FORCE, life)
+        who.blows.append(Blow(each.creature, left, 1, arc.travel[0], arc.travel[1], left * parts[1] // whole, left * parts[2] // whole, left * parts[3] // whole,
+                              brings.push, brings.gouges * parts[0] // whole, brings.breaks * parts[0] // whole))
         who.felt.append(Felt(Event.CUT, each.creature))
         if glimpsed(each).hunts:
             life.cuts += 1
@@ -194,7 +212,7 @@ def swing(who: Person, beat: int, east: int, north: int, up: int) -> bool:
     life.flow = min(flow + 1, MOST_FLOW) if met else 0
     _throw_fire(who, look, whole, arc.force)
     life.spend(mods.saved(life, weapon.effort * (128 + arc.force) // 128))
-    who.ready = who.tick + mods.quicker(life, weapon.rest * (256 + arc.force) // 256)
+    who.ready = who.tick + mods.quicker(life, weapon.rest * (256 + arc.force) // 256) * injuries.hands(life) // 100
     life.cocked, life.swung, life.force = -1, who.tick, arc.force
     life.from_x, life.from_y, life.from_z = arc.start
     life.to_x, life.to_y, life.to_z = arc.end
@@ -334,7 +352,7 @@ def _rite(who: Person, what: str, mana: int, focus: int, amount: int) -> bool:
 def wield(who: Person, which: int) -> bool:
     """Take up a weapon, or whatever else there is to hold."""
     life = who.life
-    if not 0 <= which < len(IN_HAND) or which == life.held or which not in to_hand(life):
+    if which not in IN_HAND or which == life.held or which not in to_hand(life):
         return False
     life.held, life.cocked, life.flow = which, -1, 0
     life.raised = -1000  # a counter goes down with the weapon that raised it
@@ -346,10 +364,10 @@ def to_hand(life: Life) -> tuple[int, ...]:
     """What there is to take up. A wand is only a stick without Wisdom, and beads are only beads to
     someone who has never followed five spirits in a row."""
     if life.survival:  # only what they made with their own hands, and the hands
-        return (*(family for family in range(FISTS) if best(life, family) >= 0), FISTS)
+        return (*(family for family in WEAPONS if best(life, family) >= 0), FISTS)
     wise = skills.awake(life, skills.WISDOM)
     return tuple(sorted((SWORDS, *((WAND,) if wise else ()), *((BEADS,) if wise and life.best >= 5 else ()),
-                         *((BOW, DAGGERS, GREATSWORD) if life.countered else ()),
+                         *((BOW, DAGGERS, GREATSWORD, WAR_HAMMER) if life.countered else ()),
                          *((EMBER_STAFF, TIDE_STAFF, MOSS_STAFF) if wise and life.casts >= 3 else ()))))
 
 
@@ -393,14 +411,13 @@ def kindle(who: Person, look: Way, far: int, trail: tuple[int, ...] = ()) -> Cas
     if kind == BOW:
         if life.winded or life.survival and not count(life.bag, ARROW):
             return None
-        power, skill = min((who.tick - life.cocked) * 256 // DRAW, 256), "ranging"
+        power = min(injuries.gathered(life, who.tick - life.cocked) * 256 // DRAW, 256)
     else:
-        lit = power_for(who.tick - life.cocked, life.mana)
+        lit = power_for(injuries.gathered(life, who.tick - life.cocked), life.mana)
         if lit is None:
             return None
-        power, skill = lit, "magics"
-    hurt = (LEAST_HURT + (MOST_HURT - LEAST_HURT) * power // 256) * SHARE[kind] // 100 * (20 + life.able(skill)) // 20
-    hurt = sum(mods.honed(life, hurt * worth(life, kind) // 100, ENERGY.get(kind, HEAT)))
+        power = lit
+    hurt = shot(life, power)
     broad = 100 if kind == BOW else mods.total(life, "wide").of(100)
     return Cast(body.x, body.y, body.z + EYE - STEPS_PER_M // 5, look, power, hurt, far,
                 tuple(zip(trail[::2], trail[1::2], strict=True)) if kind != BOW else (), kind, broad)

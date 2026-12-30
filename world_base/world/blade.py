@@ -10,6 +10,7 @@ few whole-number products, the same on every machine. A server needs nothing els
 a swing, and two swings are all it will need to judge a parry.
 """
 
+import math
 from dataclasses import dataclass
 from math import isqrt
 from typing import Final
@@ -55,20 +56,28 @@ def length(a: Way) -> int:
     return isqrt(dot(a, a))
 
 
+def angles(way: Way) -> tuple[int, int]:
+    """The way as two angles, clockwise from north and up, a full turn being 65536. Only for others to see: no rule may ask."""
+    east, north, up = way
+    return round(math.atan2(east, north) / math.tau * 65536) % 65536, round(math.atan2(up, math.hypot(east, north)) / math.tau * 65536)
+
+
 def is_look(way: Way) -> bool:
     return abs(length(way) - LOOK) <= 2
 
 
-def throw(start: Way, look: Way, ticks: int) -> Arc | None:
-    """The swing two looks make, or nothing if they are too far apart to join by one arc."""
+def throw(start: Way, look: Way, ticks: int, heft: int = 0) -> Arc | None:
+    """The swing two looks make, or nothing if they are too far apart to join by one arc. Something with `heft` is not quick:
+    it gathers its force while it is held back, for so many ticks, and how fast the swipe is does not matter."""
     swipe = length(less(look, start))
     if dot(start, look) < -LOOK * LOOK * 9 // 10:
         return None
+    ready = min(max(ticks, 0) * 256 // heft, 256) if heft else 256
     if swipe < STAB:
-        return Arc(look, look, 128)
+        return Arc(look, look, ready // 2)
     far = min(swipe, FULL_SWIPE) * 256 // FULL_SWIPE
     pace = min(swipe // max(ticks, 1), FULL_PACE) * 256 // FULL_PACE
-    force = far * pace >> 8
+    force = far * (ready if heft else pace) >> 8
     on = tuple(b * 4 * 256 + (b - a) * force for a, b in zip(start, look, strict=True))
     long = isqrt(sum(part * part for part in on))
     east, north, up = (part * LOOK // long for part in on)

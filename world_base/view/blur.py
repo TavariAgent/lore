@@ -13,9 +13,9 @@ class Blur:
         self._size = (0, 0)
         self._texture: gl.Texture | None = None
 
-    def draw(self, target: gl.Framebuffer, strength: float) -> None:
-        """Soften what has been drawn so far. 0 leaves it alone, 1 leaves only light."""
-        if strength < 0.01:
+    def draw(self, target: gl.Framebuffer, strength: float, dark: float = 0.0) -> None:
+        """Soften what has been drawn so far. 0 leaves it alone, 1 leaves only light. `dark` takes the edges away, and leaves the rest sharp."""
+        if max(strength, dark) < 0.01:
             return
         size = target.viewport[2], target.viewport[3]
         if size != self._size or self._texture is None:
@@ -29,5 +29,5 @@ class Blur:
         self._ctx.disable(gl.DEPTH_TEST | gl.CULL_FACE | gl.BLEND)
         self._texture.use(0)
         self.program["screen"], self.program["box"] = size, (0, 0, *size)
-        self.program["strength"] = min(strength, 1.0)
+        self.program["strength"], self.program["dark"] = min(strength, 1.0), min(dark, 1.0)
         self._vao.render(gl.TRIANGLE_STRIP, vertices=4)

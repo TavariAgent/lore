@@ -7,18 +7,21 @@ the exception: it is drawn on the player's own clock, the one it will be judged 
 import math
 from collections.abc import Mapping
 from functools import lru_cache
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Final, NamedTuple
 
-from ..world.things import ARMOUR, FISTS, family_of, in_arms, pairs
-from ..world.combat import DAGGERS, ONE_HANDED, BEADS, SWORDS, Threat, aim_of, gone
+from ..world.things import ARMOUR, FISTS, WAR_HAMMER, family_of, in_arms, pairs
+from ..world import duelists
+from ..world.blade import SWEEP
+from ..world.body import TICKS
+from ..world.combat import BOW, CASTERS, DAGGERS, ONE_HANDED, BEADS, IN_HAND, SWORDS, Threat, aim_of, gone
 from ..world.confirm import Link, Person
 from ..world.creatures import BEATS, KIN_NAMES, KINDS, LARGEST, Glimpse, Kind, Mood, glimpsed
 from ..world.beasts import BEASTS, DEER as DEERS, WOLF
 from ..world.herds import CALLED, DEER
 from ..world.elites import name_of, traits
 from ..world.figures import CREATURES, SLIMES, dressed, Figure
-from ..world.monsters import BONES, FIGURES, KINDRED, NAMED, RIBS
+from ..world.monsters import BONES, FIGURES, KINDRED, NAMED, RIBS, fencer
 from ..world.wards import PILE, stage
 from ..world.works import Work
 from ..world.ground import Ground
@@ -32,6 +35,7 @@ from .sparks import LASTS, Bolt, Spark
 M: Final = STEPS_PER_M
 BODIES_M: Final = 90  # how far off a body can be seen
 READ: Final = 45.0  # metres at which the name of an elite can be read
+WARDENS: Final = (0xB98A68, 0xD9B493, 0x3A2A1E, 0x141418, 0x2F5D3A, 0x3E2C1C, 0x8A8F96, 0xC9A84A)  # what they wear, all alike: green, and a brass clasp
 LATE: Final = 1.6  # beats behind the newest glimpse
 _WAYS_UP: Final = ((0, 0, 2), (1, 0, 2), (-1, 0, 2), (0, 1, 2), (0, -1, 2), (2, 1, 1), (-1, 2, 1), (-2, -1, 1), (1, -2, 1))
 
@@ -68,6 +72,11 @@ class Actor:
     floored: float = -1.0  # when we saw our own counter fell it, ahead of the server's word
     struck: float = -9.0
     landed: float = -9.0
+    pace: poses.Pace = field(default_factory=poses.Pace)  # and of one that fences: how it walks
+    guard: float = 0.0  # how far its shield is up
+    drawn: float = 0.0  # and its bow bent
+    began: float = -9.0  # when it went for something that is not us
+    went: bool = False
 
 
 class Famed(NamedTuple):
@@ -82,6 +91,7 @@ class Famed(NamedTuple):
     traits: str
     glows: bool = True
     tame: bool = False  # it means nobody any harm
+    rated: str = ""  # what it says instead of its level, if it fences
 
 
 class Cast:
@@ -97,10 +107,19 @@ class Cast:
         self.famed: list[Famed] = []  # those with a name, this frame
         self.sparks: list[Spark] = []  # sprites, which are drawn last: see sparks.py
         self.bolts: list[Bolt] = []
+        self.swings: list[tuple[tuple[int, int, int], float]] = []  # by those that fence, since somebody last listened: where, and how hard
 
     def fell(self, creature: int, time: float) -> None:
         """Show a creature going down at once. If the server disagrees it gets up again."""
         self._actors.setdefault(creature, Actor()).floored = time
+
+    def fended(self, creature: int) -> bool:
+        """Would a blow of ours meet its shield, by what we see?"""
+        body = self._me.body
+        for g in self._me.sights.get(self._link.beat, ()):
+            if g.creature == creature and g.kit and g.kit[4] == duelists.UP:
+                return abs(math.remainder(math.atan2(*apart(g.x, g.y, body.x, body.y)) - g.heading / 65536 * math.tau, math.tau)) <= duelists.FRONT
+        return False
 
     def struck(self, creature: int, time: float) -> None:
         self._actors.setdefault(creature, Actor()).struck = time
@@ -117,7 +136,10 @@ class Cast:
         self._beat += passed * BEATS
         self._beat = wanted if abs(wanted - self._beat) > 6 else self._beat + (wanted - self._beat) * min(1.0, passed * 3)
         old, new, part = self._between()
-        lunges = {t.creature: t for t in self._me.threats.values() if not gone(self._me, t)}
+        tick, lunges = self._me.tick, dict[int, Threat]()
+        for t in sorted(self._me.threats.values(), key=lambda t: -t.at):  # of several blows by one that fences, the last it has begun
+            if not gone(self._me, t) and not (t.arm and t.creature in lunges and lunges[t.creature].at - tick <= lunges[t.creature].windup):
+                lunges[t.creature] = t
         # Slimes last and far to near, since one shows through another.
         body = self._me.body
         order = sorted(new.items(), key=lambda each: (glimpsed(each[1]).hunts, -math.hypot(
@@ -137,7 +159,10 @@ class Cast:
                   owed: float, lunge: Threat | None) -> None:
         me, body = self._me, self._me.body
         actor = self._actors.setdefault(g.creature, Actor(x=x, y=y))
-        moved = math.hypot(*apart(actor.x, actor.y, x, y)) / M
+        dx, dy = apart(actor.x, actor.y, x, y)
+        moved = math.hypot(dx, dy) / M
+        if g.kit:
+            actor.pace.go(dx / M, dy / M, passed)
         actor.x, actor.y = x, y
         slime = glimpsed(g).hunts
         still = moved > 3 or (slime and moved < passed * 0.4)
@@ -147,6 +172,23 @@ class Cast:
             mood = "run"
 
         heading = g.heading / 65536 * math.tau
+        blade: poses.Blade | None = None
+        if g.kit:  # it stands where it stands, and only its weapon comes
+            if lunge is not None and lunge.arm:
+                left = lunge.at - me.tick - owed
+                blade = poses.fences(lunge.at + g.creature, left, lunge.windup)
+                if blade and left <= SWEEP and actor.landed < time - 0.3:
+                    actor.landed = time
+                    self.swings.append(((x, y, round(z) + M), 0.6))
+            goes = g.mood == Mood.LUNGE and lunge is None
+            if goes and not actor.went:
+                actor.began = time
+            actor.went, since = goes, (time - actor.began) * TICKS
+            if goes and not glimpsed(g).friend:  # at another player, again and again, or at whatever bit it
+                blade = poses.fences(g.creature + int(since // 52), 40 - since % 52, 30)
+            elif glimpsed(g).friend and since < 40:
+                blade = poses.fences(g.creature + int(actor.began), 20 - since, 24)
+            lunge = None
         if lunge is not None:
             left = lunge.at - me.tick - owed
             on, aim_x, aim_y, aim_z = aim_of(me.life, lunge.at)
@@ -188,10 +230,13 @@ class Cast:
         if time - actor.checked > 0.25:
             actor.checked, actor.light = time, light_at(me.ground, x, y, round(z))
         east, north, turn = self._from_eye(x, y, eye)
-        if glimpsed(g).manner == "roams":
+        if glimpsed(g).manner == "roams" and not g.kit:
             self._animal(g, mood, part, fallen, time, moved / max(passed, 1e-3) if moved < 3 else 0.0, actor, (east, north, (z - eye[2]) / M), heading + turn, size)
             return
         if glimpsed(g).manner:
+            if g.kit:
+                self._fencer(g, mood, part, time, passed, actor, blade, (east, north, (z - eye[2]) / M), heading, turn, size)
+                return
             self._fiend(g, glimpsed(g), mood, part, fallen, time, moved > passed * 0.25, actor, (east, north, (z - eye[2]) / M), heading + turn, size)
             return
         if slime:
@@ -271,6 +316,33 @@ class Cast:
             self.famed.append(Famed(name_of(kind.name, g.named), g.level, g.health / 256, (east, north, up + g.size / M * (0.8 if kind.manner == "swims" else 1.05) + 0.2),
                                     (g.x, g.y, g.z + g.size // 2), g.size, "" if kind.manner == "guards" else ", ".join(each.name for each in traits(g.named, g.level))))
 
+    def _fencer(self, g: Glimpse, mood: str, part: float, time: float, passed: float, actor: Actor, blade: poses.Blade | None, place: Place, heading: float, turn: float,
+                size: float) -> None:
+        """A skeleton with a weapon. It moves as a person does, by what it is said to be doing."""
+        held, tier, shield, rating, doing, *worn = g.kit
+        moment, struck = time + g.creature % 97, max(0.0, 1 - (time - actor.struck) * 5)
+        actor.guard, actor.drawn = poses.toward(actor.guard, float(doing == duelists.UP), passed * 12), poses.toward(actor.drawn, float(doing == duelists.DRAWN), passed * 6)
+        friend = glimpsed(g).friend
+        figure = dressed(g.creature, held, tier, shield, tuple(worn), WARDENS) if friend else fencer(g.level > 0, g.kin, held, tier, shield, tuple(worn))
+        if mood == "down":
+            pose = poses.skeleton("down", moment, 0.0, part)
+        else:
+            blade = (0.0, 4.0, actor.drawn) if actor.drawn else blade
+            braced = shield >= 0
+            pose = dict(poses.person(actor.pace.stride, actor.pace.speed, moment, actor.guard if braced else 0.0, blade, held=held, ward=(0.0 if braced else actor.guard, 1.0),
+                                     way=actor.pace.way(heading)))
+            rattle = 0.0 if friend else math.sin(moment * 23) * 1.2
+            pose["head"] = Turn(pitch=pose["head"].pitch + rattle + 30 * (doing == duelists.SPENT), roll=rattle)
+            if doing == duelists.SPENT:  # bent over, with its arms hanging
+                pose["arm_left"] = pose["arm_right"] = Turn(pitch=8 + 3 * math.sin(moment * 7))
+        large = g.size / glimpsed(g).size
+        self.bodies.draw(figure, pose, standing(figure, *place, heading + turn, size=large * size), actor.light, struck, aura=(0.75 + 0.25 * math.sin(time * 2.2)) if g.level else 0.0)
+        if mood != "down":
+            rank, style = duelists.RANKS[rating - 1].name, next((each.name for each in duelists.STYLES if each.held == held), IN_HAND[held])
+            what = "goes about by night" if friend else f"{f'Level {g.level}, ' if g.level else ''}{style}, rated {rating}"
+            self.famed.append(Famed(name_of(glimpsed(g).name, g.named) if g.level else glimpsed(g).name if friend else rank, g.level, g.health / 256, (*place[:2], place[2] + g.size / M * 1.05 + 0.2),
+                                    (g.x, g.y, g.z + g.size // 2), g.size, ", ".join(each.name for each in traits(g.named, g.level)), g.level > 0, False, what))
+
     def draw_bodies(self, eye: tuple[int, int, int], passed: float) -> None:
         """Those who fell, in whatever state they are by now."""
         body, near = self._me.body, dict[int, tuple[int, int, float]]()
@@ -347,7 +419,10 @@ class Cast:
         if time - own.checked > 0.25:
             own.checked, own.light = time, light_at(me.ground, body.x, body.y, body.z)
         walking = speed if body.grounded and not life.riding else 0.0
-        pose = poses.person(stride, walking, time, moves.guard, moves.blade, moves.asking(time),
+        blade = moves.blade
+        if blade is not None and not within and life.held not in (*CASTERS, BOW):  # from outside a body stands upright, wherever it looks
+            blade = poses.reached((blade[0], blade[1] + math.degrees(pitch), blade[2]))
+        pose = poses.person(stride, walking, time, moves.guard, blade, moves.asking(time),
                             not body.grounded, me.tick < me.life.gliding, moves.sitting, me.life.held, moves.ward(time), self._pace.way(heading), pulls)
         if not within:
             self.bodies.draw(figure, pose, standing(figure, *feet, heading), own.light, moves.flash(time))
@@ -366,6 +441,8 @@ class Cast:
         held["sword"] = Turn(pitch=2, yaw=10)
         if life.held == SWORDS:  # low, or it stands in the middle of what one looks at
             held["arm_right"], held["sword"] = Turn(pitch=-53 + sway, yaw=6), Turn(pitch=6, yaw=10)
+        elif life.held == WAR_HAMMER:  # its head is as large as one's own, so it hangs out to the side
+            held["arm_right"], held["sword"] = Turn(pitch=-44 + sway, yaw=16), Turn(pitch=20, yaw=22)
         if moves.blade is not None:
             held["arm_right"], held["sword"] = poses.arm_with(moves.blade, held["arm_right"], held["sword"])
         if me.life.held == BEADS:  # they float over the hand, and rise when something is asked of them

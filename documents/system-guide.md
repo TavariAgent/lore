@@ -83,19 +83,22 @@ Up brings back the last line. The first letters of a name are enough.
 | `level all 20`, `level wisdom 5` | skip to a level. A skill wakes if it was asleep |
 | `unlock` | every quest done and every skill awake |
 | `fill`, `give spirit 500` | all bars full, or so much of one |
-| `stock iron` | 200 of every material, and all gear of one tier |
+| `stock iron` | all gear of one tier |
+| `stock materials` | 200 of every material. That is twenty tons, so it slows you to a quarter |
 | `thing steel sword`, `thing plank 50` | anything there is. `thing magical steel sword` has three empty slots |
 | `safe on`, `safe off` | nothing hurts and nothing runs out |
 | `guardian wolf`, `guardian dragon` | any beast by name, legends too |
 | `drawn ember 40000`, `clicks ember 999999` | how much of a kind is drawn to you, or was ever touched |
-| `spawn slime 5 3`, `spawn skeleton` | rabbit, slime, volcanic (the slimes of the volcano), sprite, skeleton, ghoul, bat, shark, wolf or deer: so many, and how many metres wide. `spawn frost`, `infernal` and `spectral` are the deer of the poles. Those of the night stay for 20 minutes, by day too |
+| `spawn slime 5 3`, `spawn skeleton` | rabbit, slime, volcanic (the slimes of the volcano), sprite, skeleton, ghoul, bat, shark, wolf, warden or deer: so many, and how many metres wide. `spawn frost`, `infernal` and `spectral` are the deer of the poles. Those of the night stay for 20 minutes, by day too |
 | `thing rare iron coat` | one as the world would make it: rare, unique, legendary or mythic |
 | `rune wings`, `rune infinite deflection 127` | a rune by the name of its modifier, and how strong, up to 127. 64 is usual |
 | `elite ghoul 14`, `elite bat 20 boss` | one with a name and a level, and with `boss` a very large one |
+| `duel swordsman 4`, `duel archer 9` | a skeleton to fence with: swordsman, greatsword, rogue, archer, frost adept, brawler or hammer, rated 1 to 10. It stays by day. Near a start on a server it only fights once you have struck it |
+| `duel fallen` | whoever lies nearest gets up as a skeleton, with a copy of the weapon and armour on them. The body stays as it is |
 | `pool 5 60` | a pool in front of you, 5 m wide, that overflows in 60 seconds |
 | `clear` | no creatures and no pools near you |
 | `go giant`, `go cavern`, `go mine`, `go jungle mountains` | a place, or the nearest land of a kind |
-| `time dawn`, `time midnight` | go on to the next time it is that late: midnight, dawn, morning, noon, evening, dusk, night |
+| `time dawn`, `time midnight` | go on to the next time it is that late: midnight, dawn, morning, noon, evening, dusk, night. `time dusk` again and again is a night more each time, for whoever wants to see what is out there grow |
 | `weather storm 300`, `weather own` | clear, cloudy, rain, storm or toxic, for so many seconds. Own lets the sky go its own way |
 | `go lake`, `go great lake`, `go ravine pool`, `go start 3` | water, and the other starts |
 | `go 0 500 80` | so many metres east, north and up |
@@ -154,9 +157,28 @@ A day is half an hour of real time. **What you do sets the pace:** every bit of 
 | **Cold** | air of about 2 degrees or less, without warm clothes | nothing for 5 minutes, then you walk a tenth slower, and after 15 minutes two fifths | clothes, a fire, somewhere warm. It goes ten times as fast as it came |
 | **Heat** | hot air, a desert at noon | at rest you need up to twice the water, and for work the more the hotter it is | shade, night, water |
 | **Bleeding** | a blow that takes a quarter of all your health, from a blade, claws, teeth or a blast. Not one your shield met | up to a quarter of a point of health a second, for a minute and a half | a **bandage**, from 4 plant fibre |
+| **Deep wounds** | daggers, arrows, horns and teeth, even light hits. Each adds some seconds of bleeding, up to a minute and a half | the same as bleeding | a bandage |
+| **A broken arm** | a crushing blow that takes a quarter of all your health: guardians, large slimes, blasts, a very hard greatsword | swings and draws take half as long again, and swings are a quarter weaker, for ten minutes | a splint |
+| **A broken leg** | the same, or a fall of some sixteen metres | you can't run, and walk at half your pace, for ten minutes | a splint |
+| **Dazed** | the same, on the head | your view sways, for a minute | sitting down: it goes four times as fast |
+| **Concussed** | another one while you are dazed | it sways more, and your hands take a third longer, for four minutes | the same, healing air, or a **red draught**, which takes one level away |
+| **Badly concussed** | and one more | your feet are slower too. It doesn't pass by itself | meditate for two minutes, healing air, or a red draught |
 | **A sprain** | a fall of some seven metres or more. Water breaks it | you can't run, and walk at 70 percent for five minutes | a **splint**, from 2 sticks and a cord |
 
-You make both by hand (K), and use them on page U or from the bag. **However much comes together,** wounds, cold, a full bag and a wagon, a quarter of your pace is always left. In the tutorial nobody bleeds to the end.
+**How a weapon spends its force,** of a hundred. The page of a weapon in your bag says it too:
+
+| | Cuts | Gouges | Breaks | Shoves |
+|---|---|---|---|---|
+| Sword | 75 | 10 | 5 | 10 |
+| Greatsword | 60 | 5 | 15 | 20 |
+| Daggers | 30 | 65 | | 5 |
+| Bow | 15 | 75 | | 10 |
+| Fists | 40 | | 30 | 30 |
+
+Magic gives a small push that is always the same. Metal stops cuts best, and only half as much of what goes for the bones. A shield stops the harm and not the shove. After a broken bone or a blow to the head, four seconds pass in which there is no other. If a swaying view makes
+you ill, choose *Darkens the edges instead* in the settings.
+
+You make bandages and splints by hand (K), and use them on page U or from the bag. **However much comes together,** wounds, cold, a full bag and a wagon, a quarter of your pace is always left. In the tutorial nobody bleeds to the end.
 
 ### What is in the air
 
@@ -493,7 +515,7 @@ The first quest. It is there when you start.
 
 ## After that
 
-Quests turn up when they fit.
+Quests turn up when they fit. What one brings waits under **Quests** (Tab) until you take it, and says there what it weighs.
 
 | Quest | Do | Brings |
 |---|---|---|
@@ -510,7 +532,7 @@ Quests turn up when they fit.
 | Behind the Shield | hold right click through a lunge | |
 | No Way Out | corner ten | |
 | Read the Horn | counter ten | **Fleeting** |
-| After Dark | turns up with the first thing you beat at night: five skeletons, two ghouls, eight bats | |
+| After Dark | turns up with the first thing you beat at night: three skeletons, a ghoul, five bats | |
 | One With a Name | best one of those that glow purple | |
 | Cut Down to Size | turns up when you first cut a slime. Cut them with your sword 20 times, and leave nothing of ten | **Predation** |
 
@@ -531,13 +553,40 @@ you at one.
 
 ## At night
 
-By day the land is quiet. Once the sun is down, others come up, 35 m off or farther. Whatever burns or glows keeps them 24 m away: a campfire, a torch, a lamp. At first light they are gone.
+By day the land is quiet. Once the sun is down, a few others come up, 35 m off or farther. Whatever burns or glows keeps them 24 m away: a campfire, a torch, a lamp. At first light they are gone.
 
 | | It | Mind |
 |---|---|---|
-| **Skeleton** | walks, slowly, and hits hard | a blade slips between bones. Blasts do not |
+| **Skeleton** | fences, with weapons and armour of its own, rated 1 to 10: see below | a blade slips between bones. Blasts and hammers do not |
 | **Ghoul** | runs, leaps from 5 m, and drinks: more than half of the harm it does heals it | fire. Counter or block it, or it does not end |
 | **Bat** | comes in flocks, half a metre to a metre and a half wide. It circles, swoops, and is off again | the ring tells you when |
+
+**A couple of packs on the first night, and more the longer they are left alone.** The world is counted in squares of 8 km. The first night somebody spends out in one, two packs are there: a skeleton, or two or three bats. Each night brings one more, or two in hard country. Those that nobody fells come again every night, and their packs grow. The longer one is left alone, the likelier somebody with a name leads it.
+
+- **Fell them and they are gone.** Whoever deals with what comes has quiet nights for good.
+- **Six packs are too many.** You are told, and word gets round: wolves come four times as often, and **wardens** walk there by night, in twos and threes, in green. They hunt what hunts people, and nothing you do hurts them. Some evenings you hear that they have been, and only two packs are left.
+- There are never more than ten, or a few more in hard country, and nights that nobody spends there don't count.
+
+**Skeletons fence.** Seven classes, and ten ratings:
+
+| Rated | | A fair match at about level | Weapon | You see a sword coming for | One blow every | In a row |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Loose Bones | 0 | wooden | 0.9 s | 1.0 s | up to 3 |
+| 2 | Conscript | 2 | wooden | 0.8 s | 0.9 s | up to 3 |
+| 3 | Footman | 5 | stone | 0.7 s | 0.9 s | up to 4 |
+| 4 | Soldier | 9 | bronze | 0.7 s | 0.8 s | up to 4 |
+| 5 | Sergeant | 14 | bronze | 0.6 s | 0.8 s | up to 4 |
+| 6 | Fencer | 20 | magical iron | 0.6 s | 0.8 s | up to 4 |
+| 7 | Veteran | 27 | rare iron | 0.5 s | 0.7 s | up to 5 |
+| 8 | Captain | 34 | rare steel | 0.5 s | 0.7 s | up to 5 |
+| 9 | Champion | 42 | unique steel | 0.4 s | 0.7 s | up to 5 |
+| 10 | Blademaster | 50 | legendary mithril | 0.4 s | 0.6 s | up to 6 |
+
+- They reach exactly as far as their weapon does. A step back is as good as a step aside, but they step after you, and the next blow is on its way. So keep moving, and strike when the row is over.
+- They cannot strike and hold their shield up at once. What is up lets less than a fifth of a blow through, from the front only, and each costs them stamina. Without any they stand there bent over for some seconds.
+- Hold a weapon back and don't strike, and a good one lowers its shield again after two seconds.
+- From Soldier on they may hold their blade out when you run at them. Don't run on.
+- Heavy weapons are slower than that and light ones faster. Archers and frost adepts let fly about as often, and back away from you. What they let fly can be dodged, and hits whatever is in its way.
 
 **Red ones are of the embers, pale blue ones of the frost.** They hurt with heat or cold, hardly mind their own kind and mind the other all the more. Most live in deserts, and in the cold and the mountains.
 
@@ -904,7 +953,7 @@ A **cauldron** is built like a furnace: 8 iron, 4 stone and 4 charcoal. In it, w
 Being knocked out ends all of it. If the server stops while you rest, that counts as leaving at rest.
 
 - **Nobody touches you** within 100 m of a start, or on a server that is `--peaceful`. Nor does any monster, near a start.
-- **Monsters come in the night,** to whoever lies in the open: about every other night in a meadow, more often in hard country, and at the poles all the time. **Walls all round keep them out,** and so does a fire or a torch within 24 m. The first visit rarely is the end of you, but nothing heals while you sleep.
+- **Monsters come in the night,** to whoever lies in the open: about every fifth night in a meadow where little is about, every other one where the nights are crowded, more often in hard country, and at the poles all the time. **Walls all round keep them out,** and so does a fire or a torch within 24 m. The first visit rarely is the end of you, but nothing heals while you sleep.
 - **Your guardians stay awake.** They stand round your bed, take every blow for you as long as they live, go for whatever comes near, a player who strikes you too, and are whole again after ten minutes. One of the third rank ends what comes to a meadow by itself.
 - **You hear about it.** When you are back, the chat tells you what happened.
 - **You need nothing** meanwhile: no hunger, no thirst, no cold.

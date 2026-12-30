@@ -3,7 +3,7 @@
 These hunt people and nothing else. Each `Kind` with a `manner` lives here: it walks, flies, swims, or guards. They all strike the same way, with a
 `Threat` told a second ahead (combat.py), so every counter and shield works on them.
 
-- **Skeletons** walk, slowly, and hit hard enough. A blade slips between bones. Whatever bursts does not.
+- **Skeletons** fence, with weapons and armour of their own, and are as good at it as the place is hard: see duelists.py. A blade slips between bones. Whatever bursts does not.
 - **Ghouls** are fast and drink what they draw: part of the harm they do heals them. Fire is what they fear.
 - **Bats** come in flocks and in all sizes. They circle, swoop, and are off again.
 - The **shark** is met where the water is deep, by whoever swims there.
@@ -14,8 +14,8 @@ The **poles** are another matter (terrain.py). Nothing common lives there. Every
 the ice begins and 1,000 at the pole itself. Who that is follows from the hash of the place, so it is the same for everyone, and nothing is written down but
 who was beaten. After three days another has moved in.
 
-By day the first three are nowhere. They come up out of sight of whoever they are for, never near a light, and more of them, and stronger ones,
-where the land is hard (elites.danger).
+By day the first three are nowhere. They come up out of sight of whoever they are for, never near a light, and stronger ones where the land is hard (elites.danger).
+How many there are is counted in nights.py: a couple at first, and more every night that nobody fells them.
 """
 
 from __future__ import annotations
@@ -26,9 +26,9 @@ from typing import TYPE_CHECKING, Final
 
 import numpy as np
 
-from . import elites, heavens, wards
+from . import blows, duelists, elites, heavens, nights, wards
 from .combat import WARNING, Threat
-from .creatures import BEATS, KINDS, SEEN, TURNS, Creature, Kind, Mauled, Mood, Prize, Wild, far_from, way_to
+from .creatures import BEATS, KINDS, SEEN, TURNS, Creature, Kind, Mauled, Mood, Prize, Wild, far_from, way_to, heft
 from .elites import BOSS, ELITE, Elite
 from .energy import COLD, FORCE, HEAT
 from .noise import lattice
@@ -45,8 +45,8 @@ if TYPE_CHECKING:
 M: Final = STEPS_PER_M
 SHARK, GUARD, BAT, GHOUL, SKELETON, SPRITE = (next(i for i, kind in enumerate(KINDS) if kind.name == name) for name in ("Shark", "Guardian", "Bat", "Ghoul", "Skeleton", "Sprite"))
 DARK: Final = -0.04  # how high the sun is at most, for them to be about
-OFTEN: Final = 0.10  # that one more comes in a second, while there is room for one
-ONE_ELITE, ONE_BOSS = 0.045, 0.014  # of those that come
+LED, LEADS = 0.05, 0.03  # how likely one with a name comes in place of a pack, and by how much more for each night that pack was left alone
+ONE_BOSS: Final = 0.3  # of those
 ONE_SHARK: Final = 1 / 200  # that one comes in a second, to a swimmer
 APART: Final = 1500 * M  # there is no second elite of a kind this near
 MOST_ELITES: Final = 400
@@ -77,6 +77,8 @@ def make(wild: Wild, kind: int, x: int, y: int, z: int, size: int = 0, pack: int
     c.most = c.health = own.health * c.size // own.size * (100 + 12 * hard) // 100
     c.kin = _kin(wild, x, y, kind)
     c.harm = 100 * (own.size + c.size) // (2 * own.size) * (100 + 5 * hard) // 100
+    if kind == SKELETON:
+        duelists.common(wild, c, hard)
     return c
 
 
@@ -110,6 +112,9 @@ def wake(wild: Wild, one: Elite) -> Creature:
 
 def _grow(c: Creature, one: Elite) -> None:
     health, harm = elites.stronger(one.level, one.rank)
+    if one.kind == SKELETON:  # what it does goes by its skills and its weapon
+        duelists.arm(c, duelists.named(one.named, one.level))
+        harm = 100
     for each in elites.traits(one.named, one.level):
         health, harm = health * each.health // 100, harm * each.harm // 100
     c.level, c.most, c.harm = one.level, KINDS[one.kind].health * health // 100, harm
@@ -133,9 +138,28 @@ def order_elite(wild: Wild, body: Body, kind: int, level: int, boss: bool) -> No
         wake(wild, name(wild, kind, x, y, z, BOSS if boss else ELITE, level)).until = wild.beat + STAYS
 
 
+def order_duel(wild: Wild, body: Body, style: int, rating: int) -> str:
+    """And one to practise on: of a class and as good as asked, or for `style` below nothing, whoever lies nearest, with what is on them. Says what is wrong, if something is."""
+    if style < 0:
+        near = [work for work in wild.ground.works.near(body.x, body.y, 12 * M) if work.look]
+        found = [build for work in sorted(near, key=lambda work: _flat(body, work.x, work.y)) for build in (duelists.fallen(work),) if build]
+        if not found:
+            return "Nobody lies near with a weapon or armour on them."
+        build = found[0]
+    else:
+        build = duelists.built(style, rating, wild.dice.getrandbits(16))
+    x, y, _ = home(body.x, body.y + 8 * M)
+    c = wild.add(SKELETON, x, y, wild.under(x, y, body.z + M))
+    duelists.ready(c, build)
+    c.until = wild.beat + STAYS
+    return ""
+
+
 def beaten(wild: Wild, c: Creature) -> None:
     if c.body:
         wild.freed.append(c.body)
+    if c.comes and not any(each.comes == c.comes and each.mood != Mood.DOWN for each in wild.creatures.values()):
+        nights_over(wild, c.comes)
     if c.kin > 2:
         wild.fumes.append((c.x, c.y, c.z + c.size // 2, c.kin))
     one = wild.elites.pop(c.elite, None)
@@ -192,25 +216,53 @@ def gather(wild: Wild, person: Person, people: Mapping[int, Person]) -> None:
         return
     if abs(body.z - level) > 40 * M or body.z < level - 3 * M or not dark(wild, body.x, body.y):
         return
-    for kind, each in enumerate(KINDS):
-        if not each.nightly or dice.random() > OFTEN:
-            continue
-        room = each.nightly + elites.danger(ground, body.x, body.y) // 3
-        if sum(c.kind == kind and not c.elite and far_from(body, c) < SEEN for c in wild.creatures.values()) >= room:
+    _come_out(wild, person)
+
+
+def _come_out(wild: Wild, person: Person) -> None:
+    """Of the packs that are out there tonight, does one find them now?"""
+    body, ground, dice = person.body, wild.ground, wild.dice
+    hard, host = elites.danger(ground, body.x, body.y), host_at(wild, body.x, body.y)
+    night, part = heavens.nights(wild.age, body.x, body.y)
+    if host.night != night:
+        heard = host.dusk(ground, night, hard)
+        wild.counted.add(host.square)
+        wild.words += [(person.number, heard)] * bool(heard)
+    near = {c.comes for c in wild.creatures.values() if c.comes and far_from(body, c) < SEEN}
+    if len(near) >= nights.AT_ONCE + hard // 6:
+        return
+    out = {c.comes for c in wild.creatures.values() if c.comes}
+    for number, since in host.packs.items():
+        which, pack = (*host.square, number), host.pack(ground, number, hard)
+        if which in out or part < pack.at or wild.rested.get(which, 0) > wild.beat:
             continue
         x, y = _around(wild, body, 34, 75)
-        floor = ground.height(x, y)
+        floor, flies = ground.height(x, y), KINDS[pack.kind].manner == "flies"
         if floor <= ground.water(x, y) + M // 4 or abs(floor - body.z) > 40 * M or ground.broken(x, y) or lit_up(wild, x, y) or wild.spares(x, y):
-            continue
-        luck = dice.random()
-        if luck < ONE_ELITE and _alone(wild, kind, x, y):
-            rank = BOSS if luck < ONE_BOSS and kind in SIZES else ELITE
-            wake(wild, name(wild, kind, x, y, floor + 3 * M * (each.manner == "flies"), rank))
-            continue
-        pack = wild.born + 1
-        for _ in range(dice.randint(1, each.flock)):
-            size = round(M * dice.choice((0.45, 0.6, 0.6, 0.8, 1.1, 1.5))) if kind == BAT else each.size * dice.randint(92, 108) // 100
-            make(wild, kind, x + dice.randint(-2 * M, 2 * M), y + dice.randint(-2 * M, 2 * M), floor + 4 * M * (each.manner == "flies"), size, pack)
+            return
+        wild.rested[which] = wild.beat + nights.AGAIN
+        if dice.random() < LED + LEADS * (night - since) and _alone(wild, pack.kind, x, y):
+            rank = BOSS if dice.random() < ONE_BOSS and pack.kind in SIZES else ELITE
+            wake(wild, name(wild, pack.kind, x, y, floor + 3 * M * flies, rank))
+            nights_over(wild, which)
+            return
+        together = wild.born + 1
+        for _ in range(pack.many):
+            size = round(M * dice.choice((0.45, 0.6, 0.6, 0.8, 1.1, 1.5))) if pack.kind == BAT else KINDS[pack.kind].size * dice.randint(92, 108) // 100
+            make(wild, pack.kind, x + dice.randint(-2 * M, 2 * M), y + dice.randint(-2 * M, 2 * M), floor + 4 * M * flies, size, together).comes = which
+        return
+
+
+def host_at(wild: Wild, x: int, y: int) -> nights.Host:
+    square = nights.square_of(x, y)
+    return wild.hosts.setdefault(square, nights.Host(square))
+
+
+def nights_over(wild: Wild, which: tuple[int, int, int]) -> None:
+    """That pack is no more."""
+    host = wild.hosts.get(which[:2])
+    if host is not None and host.packs.pop(which[2], None) is not None:
+        wild.counted.add(host.square)
 
 
 def level_at(x: int, y: int) -> int:
@@ -277,13 +329,17 @@ def live(wild: Wild, c: Creature, people: Mapping[int, Person]) -> tuple[int, Th
         return None
     if kind.manner in ("walks", "guards"):
         wild.settle(c)
+    if c.mood == Mood.LUNGE and c.fights and c.after:
+        return duelists.follow(wild, c, people)
+    if c.fights and c.fights.due:
+        duelists.settle(wild, c, people)
     if c.mood == Mood.LUNGE and not c.after:
         if c.beats > kind.windup // 4:
             _tear(wild, c, kind)
         return None
     if c.mood == Mood.LUNGE:
         if wild.land(c, people):
-            _bite(wild, c, people.get(c.after))
+            bite(wild, c, people.get(c.after))
         return None
     if kind.manner == "guards" and not _still_needed(wild, c, people):
         wild.call_off(c)
@@ -305,6 +361,8 @@ def live(wild: Wild, c: Creature, people: Mapping[int, Person]) -> tuple[int, Th
         _idle(wild, c, kind)
         return None
     c.feel(Mood.HUNT)
+    if c.fights:
+        return duelists.live(wild, c, number, person)
     body = person.body
     flat = _flat(body, c.x, c.y)
     flies = kind.manner == "flies"
@@ -317,9 +375,12 @@ def live(wild: Wild, c: Creature, people: Mapping[int, Person]) -> tuple[int, Th
         wild.busy[number] = c.lands
         one = wild.elites.get(c.elite) or wild.dwellers.get(c.elite)
         worse = elites.savage(wild.dice, elites.danger(wild.ground, c.x, c.y), c.named, c.level if c.elite else 0)
-        return number, Threat(c.number, c.lands, c.x, c.y, c.z, kind.damage * c.harm // 100 * worse // 100, kind.defence + c.level, kind.leap, kind.windup,
-                              kind.wide + max(c.size - kind.size, 0) // 3, fiend=True, energy=ENERGIES[(c.named - 1) // 4] if c.kind == GUARD else HEAT if c.kin in (1, 5) else COLD if c.kin == 2 else kind.energy,
-                              keen=worse > 100, stuns=kind.stuns, share=elites.leads(wild.dice, one.rank if one else 0))
+        hurts = kind.damage * c.harm // 100 * worse // 100
+        energy = energy_of(c)
+        return number, Threat(c.number, c.lands, c.x, c.y, c.z, hurts, kind.defence + c.level, kind.leap, kind.windup,
+                              kind.wide + max(c.size - kind.size, 0) // 3, fiend=True, energy=energy, **blows.marks(kind.hit, hurts, energy)._asdict(),
+                              keen=worse > 100, stuns=kind.stuns, share=elites.leads(wild.dice, one.rank if one else 0),
+                              weighs=0 if kind.stuns else heft(c))
     if flies and turn and not kind.stuns:  # down to them first, into a ravine too
         _fly(wild, c, body.x, body.y, body.z + 3 * M // 2, kind.speed)
     elif flies:  # round and round over them, until it is its turn
@@ -332,6 +393,11 @@ def live(wild: Wild, c: Creature, people: Mapping[int, Person]) -> tuple[int, Th
     else:
         c.heading = way_to(c, body)
     return None
+
+
+def energy_of(c: Creature) -> int:
+    """What its blows hurt with."""
+    return ENERGIES[(c.named - 1) // 4] if c.kind == GUARD else HEAT if c.kin in (1, 5) else COLD if c.kin == 2 else KINDS[c.kind].energy
 
 
 def _other(wild: Wild, c: Creature, kind: Kind, far: float) -> tuple[int, Body | Creature] | None:
@@ -370,7 +436,7 @@ def _tear(wild: Wild, c: Creature, kind: Kind) -> None:
     body = wild.abed[-c.prey].body if -c.prey in wild.abed else prey
     if body is None or far_from(body, c) > 7 * M:
         return
-    damage, energy = kind.damage * c.harm // 100, HEAT if c.kin in (1, 5) else COLD if c.kin == 2 else kind.energy
+    damage, energy = duelists.harms(c) if c.fights else kind.damage * c.harm // 100, energy_of(c)
     c.health = min(c.health + damage * kind.drinks // 100, c.most)
     if kind.stuns:
         wild.sparks.append((body.x, body.y, body.z + M))
@@ -402,7 +468,7 @@ def _may(wild: Wild, c: Creature, kind: Kind, person: Person) -> bool:
     return abs(body.z - c.z) < 12 * M
 
 
-def _bite(wild: Wild, c: Creature, person: Person | None) -> None:
+def bite(wild: Wild, c: Creature, person: Person | None) -> None:
     """Its blow has landed, one way or another."""
     if person is None or person.life.hurt != c.lands:
         return
@@ -446,7 +512,7 @@ def _walk(wild: Wild, c: Creature, toward: float, speed: int) -> None:
 def _step(c: Creature, x: int, y: int, speed: int) -> tuple[int, int, float]:
     """Where a beat of going there takes it, and which way that is."""
     way = way_to(c, (x, y, 0))
-    far = min(speed // (BEATS * (2 if c.chilled else 1)), round(math.hypot(*apart(c.x, c.y, x, y))))
+    far = min(speed // (BEATS * (2 if c.slow else 1)), round(math.hypot(*apart(c.x, c.y, x, y))))
     return c.x + round(math.sin(way) * far), c.y + round(math.cos(way) * far), way
 
 

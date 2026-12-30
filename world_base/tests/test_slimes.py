@@ -172,6 +172,7 @@ def test_fleeting_makes_running_cheaper_and_predation_cuts_deeper():
         me, link = table.sit()
         rabbit = table.wild.add(0, me.body.x + 2 * M, me.body.y)
         table.wild._live = lambda c, people: None
+        table.wild.shake = lambda *_: None  # only the cut itself, not what bleeds after it
         for who in (me, table.guest(link).person):
             who.life.cuts, who.life.burst, who.life.predation = 20, 10, predation
         table.pass_time(me, ticks=16)

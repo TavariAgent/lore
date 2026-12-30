@@ -1,11 +1,13 @@
-"""Animals that mean nobody any harm: deer, and the wolves that keep the night away.
+"""Whatever means nobody any harm: deer, the wolves that keep the night away, and wardens, who do so for a living.
 
 - **Earthborn deer** live wherever there is land. They run from people and from slimes, and are meat, bone and hide.
 - **Frost deer** and **spectral deer** walk the ice of the poles, and **infernal deer** the slopes of the volcano, and seldom the ice. Their hides have something in
   them: worked into a piece as it is made, they make it far likelier to come out magical, and what is in it then is of their kind (gems.py). Thrown at one, they draw the same (mods.py).
 - **Wolves** go about in packs. They let people be, and come to have a look at them. Whatever hunts people, they hunt. Whoever strikes one has its whole pack to deal with, for a while.
+- **Wardens** are people. They come by night in twos and threes to where too many things are about (nights.py), go from one to the next, and stay near whoever is there in between.
+  They have weapons and armour like the skeletons that fence, and are drawn as people are. Nothing a player does hurts them.
 
-All of them have a level, fair for the place they are met in (elites.fair), and are the tougher for it. None is written down: they come and go.
+All the animals have a level, fair for the place they are met in (elites.fair), and are the tougher for it. None is written down: they come and go.
 
 What is to come: any of them may be tamed, and then belongs to somebody. That will want a number and an owner of its own in the save, as a wagon has.
 """
@@ -16,9 +18,9 @@ import math
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Final
 
-from . import elites
+from . import blows, duelists, elites, fiends
 from .combat import WARNING, Threat
-from .creatures import BEATS, KINDS, SEEN, TURNS, Creature, Mood, Wild, far_from, way_to
+from .creatures import BEATS, KINDS, SEEN, TURNS, Creature, Mood, Wild, far_from, way_to, heft
 from .energy import FORCE
 from .planet import apart, home
 from .ring import STEPS_PER_M
@@ -29,7 +31,7 @@ if TYPE_CHECKING:
     from .confirm import Person
 
 M: Final = STEPS_PER_M
-DEER, WOLF = (next(i for i, kind in enumerate(KINDS) if kind.name == name) for name in ("Deer", "Wolf"))
+DEER, WOLF, WARDEN = (next(i for i, kind in enumerate(KINDS) if kind.name == name) for name in ("Deer", "Wolf", "Warden"))
 EARTHBORN, INFERNAL, FROST, SPECTRAL = 0, 1, 2, 6  # kins of deer: the first three are those of everything else, see creatures.KIN
 CALLED: Final = {EARTHBORN: "Earthborn Deer", INFERNAL: "Infernal Deer", FROST: "Frost Deer", SPECTRAL: "Spectral Deer"}
 ROOM: Final = 4  # deer near one player, before no more come
@@ -41,7 +43,7 @@ SORE: Final = 20 * BEATS  # and so long it minds being struck
 VISITS: Final = 26 * M  # it comes to see who that is
 SITS: Final = 7 * M
 PACK: Final = (3, 15)  # wolves in one. Smaller ones are more common
-SPREAD: Final = {DEER: 4 * M, WOLF: 14 * M}  # how far apart they come, each way
+SPREAD: Final = {DEER: 4 * M, WOLF: 14 * M, WARDEN: 3 * M}  # how far apart they come, each way
 
 
 def named(kind: int, kin: int) -> str:
@@ -54,10 +56,21 @@ def hostile(c: Creature) -> bool:
     return c.mood != Mood.DOWN and (kind.hunts or kind.manner in ("walks", "flies", "swims"))
 
 
+CALL: Final = 4  # as often again do wolves come where the nights are crowded
+WALK: Final = 0.012  # that wardens do, in a second of such a night
+HEARS: Final = 80 * M  # a warden, what hunts people
+ARMS: Final = (0, 1, 6)  # what they carry, by the classes in duelists.py: a sword and a shield, a greatsword or a hammer
+
+
 # How they come.
 
 
 def make(wild: Wild, kind: int, x: int, y: int, z: int, pack: int = 0, kin: int = 0) -> Creature:
+    if kind == WARDEN:
+        c = wild.add(kind, x, y, z, KINDS[kind].size * wild.dice.randint(96, 104) // 100, pack)
+        rating = min(max(duelists.fits(2 * elites.danger(wild.ground, x, y)) + 3, 5), len(duelists.RANKS) - 1)
+        duelists.ready(c, duelists.built(wild.dice.choice(ARMS), rating, wild.dice.getrandbits(16)))
+        return c
     c, own = wild.add(kind, x, y, z, KINDS[kind].size * wild.dice.randint(88, 112) // 100, pack), KINDS[kind]
     c.level, c.kin = wild.dice.randint(*elites.fair(wild.ground, x, y)), kin
     c.most = c.health = own.health * (100 + 3 * c.level) // 100
@@ -80,10 +93,14 @@ def gather(wild: Wild, body: Body) -> None:
     ground, dice = wild.ground, wild.dice
     if abs(body.z - ground.height(body.x, body.y)) > 40 * M:
         return
-    near = [c.kind for c in wild.creatures.values() if c.kind in (DEER, WOLF) and far_from(body, c) < SEEN]
+    near = [c.kind for c in wild.creatures.values() if c.kind in (DEER, WOLF, WARDEN) and far_from(body, c) < SEEN]
+    busy = fiends.dark(wild, body.x, body.y) and fiends.host_at(wild, body.x, body.y).crowded
+    if busy and WARDEN not in near and dice.random() < WALK:
+        _come(wild, body, WARDEN, dice.randint(2, 3))
     if near.count(DEER) < ROOM - 1 and dice.random() < OFTEN:
         _come(wild, body, DEER, dice.randint(1, 3))
-    if WOLF not in near and not wild.spares(body.x, body.y) and dice.random() < max((often for word, often in PACKS.items() if word in ground.biome(body.x, body.y)), default=ELSEWHERE):
+    if WOLF not in near and not wild.spares(body.x, body.y) and dice.random() < (CALL if busy else 1) * max(
+            (often for word, often in PACKS.items() if word in ground.biome(body.x, body.y)), default=ELSEWHERE):
         _come(wild, body, WOLF, min(dice.randint(*PACK), dice.randint(*PACK)))
 
 
@@ -106,7 +123,7 @@ def _come(wild: Wild, body: Body, kind: int, many: int) -> None:
 def live(wild: Wild, c: Creature, people: Mapping[int, Person]) -> tuple[int, Threat] | None:
     wild.settle(c)
     c.sore = max(c.sore - 1, 0)
-    if c.kind == WOLF:
+    if c.kind in (WOLF, WARDEN):
         return _wolf(wild, c, people)
     _deer(wild, c, people)
     return None
@@ -136,14 +153,15 @@ def _deer(wild: Wild, c: Creature, people: Mapping[int, Person]) -> None:
 
 
 def _wolf(wild: Wild, c: Creature, people: Mapping[int, Person]) -> tuple[int, Threat] | None:
-    kind = KINDS[c.kind]
+    """A wolf, or a warden: they go about it in the same way."""
+    kind, smells = KINDS[c.kind], HEARS if c.fights else SMELLS
     if c.mood == Mood.LUNGE:
         if c.after:
             wild.land(c, people)
         elif c.beats >= 5:
             prey = wild.creatures.get(c.prey)
             if prey is not None and far_from(prey, c) < kind.close + (c.size + prey.size) // 2 + M:
-                wild.hurt(prey.number, kind.damage * c.harm // 100, biter=c.number)
+                wild.hurt(prey.number, 2 * duelists.harms(c) if c.fights else kind.damage * c.harm // 100, biter=c.number)
             c.feel(Mood.SPENT)
         return None
     if c.mood == Mood.SPENT and c.beats < kind.rests:
@@ -151,7 +169,7 @@ def _wolf(wild: Wild, c: Creature, people: Mapping[int, Person]) -> tuple[int, T
     who = people.get(c.grudge) if c.sore else None
     if who is not None and not who.life.down and who.tick >= who.life.unseen and not who.life.safe and far_from(who.body, c) < 2 * SMELLS:
         return _bite(wild, c, c.grudge, who)
-    prey = min((each for each in wild.creatures.values() if hostile(each) and abs(each.z - c.z) < 5 * M and KINDS[each.kind].manner != "swims" and far_from(each, c) < SMELLS),
+    prey = min((each for each in wild.creatures.values() if hostile(each) and abs(each.z - c.z) < (12 if c.fights else 5) * M and KINDS[each.kind].manner != "swims" and far_from(each, c) < smells),
                key=lambda each: far_from(each, c), default=None)
     if prey is not None:
         c.feel(Mood.HUNT)
@@ -186,7 +204,9 @@ def _bite(wild: Wild, c: Creature, number: int, person: Person) -> tuple[int, Th
             c.feel(Mood.LUNGE)
             c.after, c.lands, c.falls = number, person.tick + WARNING, person.life.falls
             wild.busy[number] = c.lands
-            return number, Threat(c.number, c.lands, c.x, c.y, c.z, kind.damage * c.harm // 100, kind.defence + c.level, kind.leap, kind.windup, kind.wide, fiend=True, energy=FORCE)
+            hurts = kind.damage * c.harm // 100
+            return number, Threat(c.number, c.lands, c.x, c.y, c.z, hurts, kind.defence + c.level, kind.leap, kind.windup, kind.wide, fiend=True, energy=FORCE, weighs=heft(c),
+                                      **blows.marks(kind.hit, hurts)._asdict())
         return None
     stroll(wild, c, c.heading, kind.speed)
     return None

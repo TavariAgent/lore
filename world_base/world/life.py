@@ -209,6 +209,10 @@ class Life:
     numb: int = 0  # seconds the cold has been in their legs
     tonic: int = 0  # the last draught that raises skills, see tonics.py
     tonic_to: int = 0  # and the second of `lived` it wears off
+    arm: int = 0  # seconds until a broken one has healed, and a leg: see injuries.py for these four
+    leg: int = 0
+    concussed: int = 0  # how badly, from 0 to 3
+    reels: int = 0  # and seconds until that is one less
     camped: int = 0  # how they left the game: 1 in meditation, 2 by a bed. See sleepers.py for these two
     shield: int = 0  # and what is left of what that put round them
     totem: int = 0  # the one they have set up, by its number: see totems.py
@@ -287,6 +291,11 @@ class Life:
     task_z: int = 0
     worked: int = 0
     pounced: int = -1000  # the tick guardians last struck
+
+    shoved_x: int = 0  # how fast a blow still pushes them along, in steps a second: see blows.py
+    shoved_y: int = 0
+    met_point: int = -1  # the last blade held back that something leapt onto, by the tick it was: see points.py
+    steadied: int = 0  # the tick until which no other bone breaks, and no blow to the head adds to the last
 
     unseen: int = 0  # the tick until which nothing that hunts takes notice of them, unless they raise a hand first
     dragging: int = 0  # the body they pull along, by the number of the work it is: see wards.py

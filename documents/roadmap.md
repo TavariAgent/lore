@@ -35,11 +35,11 @@ how strong it should be and its range of levels, and it is put where it belongs.
 says how much of its toolkit a creature knows, how large it is and how it thinks. Everything it does is still announced ahead and stats are normalized, so
 the hardest pattern can be read by someone quick enough and skill rewards dedicated players.
 
-**Built.** Skeletons, ghouls and bats come at night, as strong as the map says the land is, and without a level to be seen. Some have a name, a level and a purple glow, are hashed in the world state, and always leave something. A great bat, a great ghoul and a great shark turn up at random and will remain until they're slain.
+**Built.** Skeletons, ghouls and bats come at night, a couple of packs at first and one more every night they are left alone, until wolves and wardens thin them out. They are as strong as the map says the land is, and show no level. Some have a name, a level and a purple glow, are hashed in the world state, and always leave something. A great bat, a great ghoul and a great shark turn up at random and will remain until they're slain.
 
 **Built.** The poles: ice over the seas with an elite on every patch, from level 250 up, behind an ocean. Any kind that walks or flies in the dark lives there. Sprites live there too, and at the north a volcano with slimes that have levels. Rabbits join once they have some, and frost giants would suit it well.
 
-**Next.** Toolkits: skeletons with bows or shields, ghouls that wait, bats that scream. Knock-back. Monsters for each land and each hour, and bosses with more than one way to fight. More that lives in the water.
+**Next.** Toolkits: ghouls that wait, bats that scream. Knock-back. Monsters for each land and each hour, and bosses with more than one way to fight. More that lives in the water.
 
 **Decided.** Faces are 67,000 km across, near three months of running without a rest, and **there are no portals**. Friends who carelessly begin apart from each other have
 to traverse the distance: see *Getting about*.

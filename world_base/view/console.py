@@ -17,6 +17,7 @@ from typing import Final
 from ..world import admin, gems, mods, things, weather
 from ..world.bars import BARS
 from ..world.creatures import KINDS as CREATURES
+from ..world.duelists import RANKS, STYLES
 from ..world.guardians import TOP
 from ..world.herds import CALLED, DEER
 from ..world.kinds import KINDS
@@ -77,7 +78,7 @@ def _give(words: list[str], _: Finder) -> list[Order]:
     return [(admin.GIVE, _pick(_first(words), tuple(bar.name for bar in BARS)), _number(words, 1, 100, 0, 10**9), 0)]
 
 
-GOODS: Final = tuple(thing for thing in range(1, 300) if things.real(thing))
+GOODS: Final = tuple(thing for thing in range(1, things.GEAR + 10 * len(things.FAMILIES)) if things.real(thing))
 BEASTS: Final = tuple(beast for kind in KINDS for beast in kind.beasts)
 
 
@@ -123,6 +124,15 @@ def _elite(words: list[str], _: Finder) -> list[Order]:
     return [(admin.ELITE, kind, _number(words, 1, 10, 1, 100), int(boss))]
 
 
+def _duel(words: list[str], _: Finder) -> list[Order]:
+    if _first(words) == "fallen":
+        return [(admin.DUEL, -1, 1, 0)]
+    if not _first(words) or _first(words).isdigit():
+        words = [Random().choice(STYLES).name.split()[0], *words]
+    many = [word for word in words if not word.isdigit()]
+    return [(admin.DUEL, _pick(" ".join(many), tuple(each.name for each in STYLES)), _number([word for word in words if word.isdigit()], 0, 3, 1, len(RANKS)), 0)]
+
+
 def _pool(words: list[str], _: Finder) -> list[Order]:
     return [(admin.POOL, _number(words, 0, 5, 3, 7), _number(words, 1, 1800, 1, 7 * 86400), 0)]
 
@@ -162,10 +172,11 @@ def _rune(words: list[str], _: Finder) -> list[Order]:
 
 
 def _stock(words: list[str], _: Finder) -> list[Order]:
-    """All materials, and gear of one stuff."""
-    tier = _pick(_first(words) or "iron", things.TIERS)
-    return [*((admin.THING, thing, 200, 0) for thing in range(1, things.GEAR) if things.real(thing)),
-            *((admin.THING, thing, 1, 0) for thing in GOODS if thing >= things.GEAR and things.tier_of(thing) == tier)]
+    """All gear of one stuff, or all materials. Not both: those weigh twenty tons, and leave no room for the gear."""
+    tier = _pick(_first(words) or "iron", (*things.TIERS, "materials"))
+    if tier == len(things.TIERS):
+        return [(admin.THING, thing, 200, 0) for thing in range(1, things.GEAR) if things.real(thing)]
+    return [(admin.THING, thing, 1, 0) for thing in GOODS if thing >= things.GEAR and things.tier_of(thing) == tier]
 
 
 HOURS: Final = {"midnight": 0, "dawn": 62, "morning": 85, "noon": 128, "evening": 180, "dusk": 192, "night": 215}
@@ -192,13 +203,15 @@ COMMANDS: Final[dict[str, Command]] = {
     "give": Command("give <bar> <100>", "So much of one bar. Spirit has no end.", _give),
     "thing": Command("thing <iron sword> <1>", "Anything there is, in your bag. With magical before it, gear with three empty slots. With rare, unique, legendary or mythic, one of that kind as the world would make it.", _thing),
     "rune": Command("rune <wings> <64>", "A rune by its name: ghost slab, wings, power, infinite deflection, suppression or emission, or any modifier. Then how strong, up to 127.", _rune),
-    "stock": Command("stock <iron>", "200 of every material, and all gear of one stuff.", _stock),
+    "stock": Command("stock <iron>", "All gear of one stuff. With materials instead, 200 of every material: twenty tons.", _stock),
     "safe": Command("safe <on or off>", "Nothing hurts and nothing runs out.", _safe),
     "guardian": Command("guardian <beast>", "Any of them by name: wolf, phoenix, dragon.", _guardian),
     "drawn": Command("drawn <ember> <1000>", "How much of a kind is drawn to you.", _drawn(0)),
     "clicks": Command("clicks <ember> <1000>", "How many of a kind you ever touched.", _drawn(1)),
     "spawn": Command("spawn <rabbit, slime, volcanic, sprite, skeleton, ghoul, bat, shark, wolf, deer, frost, infernal or spectral> <1> <metres wide>", "Creatures around you. By day too, for some minutes.", _spawn),
     "elite": Command("elite <skeleton, ghoul, bat, sprite or shark> <12> <boss>", "One with a name and a level, and with boss at the end a very large one.", _elite),
+    "duel": Command("duel <swordsman, greatsword, rogue, archer, frost adept, brawler or hammer> <1 to 10>, duel fallen",
+                    "A skeleton to fence with, from 1, who can hardly stand, to 10, who hardly misses. Fallen: whoever lies nearest gets up with what is on them.", _duel),
     "pool": Command("pool <5 m> <seconds>", "A pool in front of you, and how long it takes to overflow.", _pool),
     "clear": Command("clear", "No creatures and no pools near.", _plain(admin.CLEAR)),
     "go": Command("go <place or land>, go <east north up>", "Home, start 3, cave, cavern, mine, giant, lake, great lake, jungle, desert, or so many metres.", _go),

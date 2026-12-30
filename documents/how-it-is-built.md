@@ -522,6 +522,8 @@ creatures as they really are, players too. The player's own machine flies a copy
 Fire boils a slime smaller instead of cutting it apart, and goes on burning it for two seconds,
 half as much again. Walls shelter. It teaches no Predation. It hurts other players, but not whoever threw it.
 
+**What others see of it.** `Server._wields` puts into each `Passer` which way a weapon is held back (`held_at`), and for a moment the last swing (`stroke`): its tick, both ends of the arc and how hard it was. `people._Actor.wields` plays each once, by the same curve as one's own (`poses.flown`). So nobody sees another arc than the one that is judged. `lower` takes a weapon down that was held back and not thrown.
+
 Bow and staves use the same rule with a `kind`: an arrow flies twice as fast, falls (`FALLS`, and up to `LIMP` times that from a bow that is hardly bent), bursts small and costs an arrow instead of mana, an ember
 hits harder than the wand, tide and moss less, and those two set nothing alight.
 
@@ -593,8 +595,8 @@ It runs on the world's clock, whether anyone is near or even playing. Nothing ti
 was missed is worked out when someone comes back. No more than 40 are out of one pool at a time, or
 24 when you return to one, which is also what keeps it from burying anybody.
 
-`quests.py` reads the tutorial straight off a life, so there is nothing to send and nothing to
-claim. Quests turn up at the side of the screen when they fit.
+`quests.py` reads the tutorial straight off a life, so there is nothing to send. What a
+quest brings waits (`waiting`) until somebody takes it with `claim`, all of it or nothing. Quests turn up at the side of the screen when they fit.
 
 **People walk** by `poses.gait`: one leg straight on the ground, the other forward with its knee bent, and the body as low as that takes. `poses.Pace` measures how fast and which way from where somebody is
 drawn, never from the body itself, which moves 64 times a second and seems to stand still in most frames of a fast screen. In first person `cast._below` is the same body without head and arms, a little behind the eye.
@@ -693,8 +695,13 @@ In `world_base/world`, which never needs a GPU (`world_base/view` does):
 | `grass.py` | where grass grows, and how thick |
 | `damp.py` | gas in old mines, and how it burns |
 | `energy.py` | joules: kinds of energy, what armour turns aside and what it takes |
-| `herds.py` | deer and wolves |
-| `injuries.py` | bleeding, sprains, cold in the legs, and the one floor under all that slows |
+| `herds.py` | deer, wolves and wardens |
+| `nights.py` | how many come at night: the packs of a square, and what becomes of them |
+| `blows.py` | what a blow does beside the harm: the table of cuts, gouges, breaks and pushes, and how far a shove goes |
+| `arms.py` | what a swing or a shot is worth, for players and for whatever fights as they do |
+| `duelists.py` | skeletons that fence: classes, ratings, and what they do with them |
+| `points.py` | the end of a blade that is held out, and whoever runs onto it |
+| `injuries.py` | bleeding, sprains, broken bones, concussions, cold in the legs, and the one floor under all that slows |
 | `fiends.py` | what hunts at night, sharks, and guardians of the dead |
 | `elites.py` | those with a name: levels, strength, what they leave |
 | `wards.py` | bodies, how they rot, and the spirits in mythic pieces |
@@ -878,9 +885,14 @@ goes on from cell to cell, shared by however many the front has, and one part in
 
 `fiends.py`. A `Kind` with a `manner` walks, flies, swims or guards, and is lived a beat at a time by `live`. All strike alike: a `Threat` a second ahead, with how long the leap takes and how wide it hits, so counters, shields and lag needed nothing new. Between one that strikes and the next there is the same wait as with slimes.
 
-- **`gather`** runs once a second for each player. By night it lets one more come if there is room, 34 to 75 m off, on dry ground, away from light and from the starts. By day they are taken away, without a lesson for anyone.
+- **`gather`** runs once a second for each player. By night it lets one of the packs come whose hour it is, 34 to 75 m off, on dry ground, away from light and from the starts, and no more than two at once. By day they are taken away, without a lesson for anyone.
+- **How many there are** is counted in nights.py. A `Host` is a square of 8 km: the last night somebody was there for, and the numbers of its packs with the night each came. That is all the save holds (`nights`). What a pack is, how many and at what hour follow from the seed, the square and the number, so it is the same pack every night. `dusk` adds to them once a night, and now and then takes all but two away. `Creature.comes` says which pack one belongs to, and with the last of it the number goes (`fiends.beaten`), whoever felled it. One that was left behind may come again after four minutes.
+- **A warden** is a `Kind` that is a `friend`: players can't hurt it. It has a `Fighter` like a skeleton that fences, goes about like a wolf (herds.py), and is drawn as a person.
 - **Strength** follows from `elites.fair`, the same levels the map shows. A plain one is stronger by that and shows no level.
 - **An elite** is a row in the save (`elites`), and only sometimes a creature. `wake` puts it where it was last seen, `asleep` writes that down again. Its name comes out of a number, on both sides.
+- **A skeleton that fences** is a `Build` (duelists.py): a rating, the level of its skills, and the numbers of its things. `alive` makes a real `Life` of it, so `arms.swung`, `energy.lands` and every modifier work on it as on a player. `built` makes one up from a class, a rating and a seed, `named` from the name and level of an elite, so nothing more is saved, and `fallen` reads one off a body. Its blows are `Threat`s with an `arm`: they come from where it will stand by then, reach that far, and nothing leaps. In a row each is told `Rank.every` ticks after the last, before that one has landed, from a place nearer to whoever gave way. Others see it by `Glimpse.kit`. Which way a swing goes is only for the eye, and follows from its tick (`poses.fences`). What it shoots is launched with its number below nothing, and `_shot` in confirm.py tells whoever is hit.
+- **A blade held out** (points.py): each of the two brings `m v v / 2` for how fast they come nearer to the other, and a quarter of that goes into the wound. Speeds come from `Life.trod`. What leaps says what it `weighs` on its `Threat`, so there the rule is part of the landing, the same on both sides. Between two who run only the server knows both: `_run_points` looks every beat and tells it ahead, as a `Threat` aimed all of the way ahead, so whoever stops or turns is out of it.
+- **Something heavy** has `heft` in `combat.MELEE`: its force comes from how long it was held back (`blade.throw`), not from how fast the swipe was. The war hammer's family is number 21, the last, since bags know pieces by number. So what can be in a hand is a dictionary, `IN_HAND`, and no longer the first ten.
 - **Theirs** are rolled as the blow is announced (`elites.savage`) and stand on the `Threat` as `keen`, so everyone sees it coming. `traits` gives an elite what it is good at, out of its name and level.
 - **A guardian** looks along its heading, sees some 70 degrees to either side and nothing behind a wall, and asks `Wild.noises` where something burst.
 
@@ -950,6 +962,10 @@ on a hosted server.
 
 **What stays with somebody** is `injuries.py`: `bleeding`, `sprain` and `numb` in the `Life`, all in seconds. `needs.live` counts them once a second, a blow or a fall sets the first two, and `needs.tend` undoes them with what `CURES` says. `numb` grows while the air pulls `chill`
 below `FREEZES`; `SLOWS_AFTER` and `SLOWEST_AFTER` are the minutes until that slows. **All that slows goes through `injuries.pace`**, with one floor (`LEAST`) under it. A new thing that slows belongs there, too. Heat has no field: `dries` says how much more one sweats, by `chill`.
+
+**What a blow does beside the harm** is `blows.py`: one row in `HITS` for each thing that hits, in percent of its joules. `marks` makes three numbers of it (`push` in joules, `gouges` and `breaks` in percent of the harm), and those travel in the `Threat` or the `Blow`, so neither side has to
+know what the other one held. `combat._land` calls `shove` and `_wound` with them on the tick it lands, on both sides. A shove is a speed in the `Life` (`shoved_x`, `shoved_y`) that `actions.walk` uses up through `body.push`. Creatures take theirs in `Wild.shake`. Which bone breaks follows
+from the tick and who struck, so nothing has to be rolled or sent. **Only `injuries.hands` may slow hands**, and `injuries.daze` is there for any skill that hits heads.
 
 What comes at a body from outside is an **emission**, and has two numbers:
 

@@ -11,7 +11,7 @@ from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
-from ..world import charges, creatures, energy, gems, heavens, injuries, mods, needs, runes, skills, sleepers, things, tonics, totems, wagons, wards
+from ..world import blows, charges, creatures, energy, gems, heavens, injuries, mods, needs, runes, skills, sleepers, things, tonics, totems, wagons, wards
 from ..world.actions import to_hand, wield
 from ..world.air import DEGREE
 from ..world.bars import BARS
@@ -21,7 +21,7 @@ from ..world.crafts import (able_at, takes_a_lining, can_make, claim, craft, dis
                             why_not_forge, why_not_infuse)
 from ..world.kinds import KINDS as SPIRITS
 from ..world.life import ATTRIBUTES, POINT, SPECIES, asks
-from ..world.quests import QUESTS, current
+from ..world.quests import QUESTS, current, waiting
 from ..world import orbs, rides as rides_
 from ..world.planet import home
 from ..world.ring import STEPS_PER_M
@@ -112,10 +112,6 @@ class Menu:
             work = self.game.ground.works.all.get(number)
             if work is None or not count(work.bag, thing) or self.open != "Chest" or not self.game.undo(number, thing):
                 self.undoing = 0, 0
-        for i, quest in enumerate(QUESTS):
-            if quest.brings and not me.life.survival and not me.life.claimed >> i & 1 and quest.done(me.life):
-                if claim(me, i):
-                    self.game.say(quest.name, "Done. Look in your bag: " + ", ".join(f"{many} {called(thing).lower()}" for thing, many in quest.brings))
 
     # ---- yourself
 
@@ -126,8 +122,8 @@ class Menu:
         who += [Entry(bar.name, f"{getattr(life, bar.field) // POINT} / {bar.most(life) // POINT}", part=getattr(life, bar.field) / bar.most(life))
                 for bar in BARS if bar.most(life)]
         who += [Entry(""), Entry("A blow of 100 becomes", f"{mods.capped(life, INFINITE[energy.FORCE], energy.lands(life, energy.FORCE, 100 * POINT)) / POINT:.0f}"), Entry("Survival" if life.survival else "Tutorial", ink=FAINT)]
-        hands = [Entry(name.capitalize(), KEYS_OF[i], do=partial(self._hold, i), on=i == life.held, thing=things.gear(i, max(things.best(life, i), 2 if not life.survival else 0))
-                       if i != things.FISTS else 0) for i, name in enumerate(IN_HAND) if i in to_hand(life)]
+        hands = [Entry(name.capitalize(), KEYS_OF.get(i, ""), do=partial(self._hold, i), on=i == life.held, thing=things.gear(i, max(things.best(life, i), 2 if not life.survival else 0))
+                       if i != things.FISTS else 0) for i, name in IN_HAND.items() if i in to_hand(life)]
         mine = COUNTERS[life.held]
         hands += [Entry(""), Entry(f"{KEYS.spell('counter')}: its counter", ink=GOLD), Entry(mine.about, ink=FAINT, size=14),
                   Entry("Stays up", f"{mine.window * 1000 // 64} ms"), Entry("Gives back", f"{mine.gives * 100 // 256} %"), Entry("Stamina", f"{mine.effort // POINT}")]
@@ -245,7 +241,17 @@ class Menu:
         life = self.game.me.life
         out: list[Entry] = []
         if life.bleeding:
-            out += [Entry("Bleeding", f"{life.bleeding} s more", ink=BAD, size=16), Entry("From a heavy blow. A bandage stops it at once, made of 4 fibre.", ink=FAINT, size=13), *self._cure(things.BANDAGE)]
+            out += [Entry("Bleeding", f"{life.bleeding} s more", ink=BAD, size=16), Entry("From a heavy blow, or a deep one. A bandage stops it at once, made of 4 fibre.", ink=FAINT, size=13), *self._cure(things.BANDAGE)]
+        if life.arm:
+            out += [Entry("Broken arm", f"{life.arm // 60 + 1} minutes", ink=BAD, size=16), Entry("From a crushing blow. Swings and draws take half as long again, and swings are weaker. A splint sets it.", ink=FAINT, size=13)]
+        if life.leg:
+            out += [Entry("Broken leg", f"{100 - injuries.HOBBLES} % slower", ink=BAD, size=16), Entry(f"You cannot run. A splint sets it, and else it takes {life.leg // 60 + 1} minutes.", ink=FAINT, size=13)]
+        if life.arm or life.leg:
+            out += self._cure(things.SPLINT)
+        if life.concussed:
+            out += [Entry(("Dazed", "Concussed", "Badly concussed")[life.concussed - 1], f"{life.reels} s" if life.concussed < injuries.HEAVILY else "Rest", ink=BAD, size=16),
+                    Entry(("Your head swims. It passes.", "Your hands are slower, and your head swims. It passes, and faster if you sit down.",
+                           "Hands and feet are slower. This passes only while you meditate, in healing air, or with a red draught.")[life.concussed - 1], ink=FAINT, size=13)]
         if life.sprain:
             out += [Entry("Sprain", f"{100 - injuries.LIMPS} % slower", ink=BAD, size=16),
                     Entry(f"From a long fall. You cannot run on it. A splint sets it, made of 2 sticks and a cord, and else it takes {life.sprain // 60 + 1} minutes.", ink=FAINT, size=13), *self._cure(things.SPLINT)]
@@ -306,8 +312,8 @@ class Menu:
             does = [f"{word} {much:+d}" for word, much in (("food", food.fed), ("water", food.watered), ("poison", food.toxin), ("warmth", food.chill)) if much]
             out += [Entry(", ".join(does).capitalize(), ink=FAINT, size=14), Entry("Drink" if not food.fed else "Eat", do=partial(self._eat, thing))]
         if thing in injuries.CURES:
-            out.append(Entry("Stops a wound from bleeding." if thing == things.BANDAGE else "Sets a sprained ankle, so that you can run again.", ink=FAINT, size=14))
-            if getattr(life, injuries.CURES[thing]):
+            out.append(Entry("Stops a wound from bleeding." if thing == things.BANDAGE else "Sets a broken bone, or a sprained ankle. The worst first, one for each.", ink=FAINT, size=14))
+            if any(getattr(life, each) for each in injuries.CURES[thing]):
                 out.append(Entry("Use it", do=partial(self._tend, thing)))
         if thing in mods.REAGENTS:
             out.append(Entry("Draws " + ", ".join(DRAWS[tag] for tag in mods.REAGENTS[thing][0]) + ".", ink=GOLD, size=14))
@@ -372,6 +378,8 @@ class Menu:
             station, stuff = mends_at(thing)
             out.append(Entry(f"Mend it with 1 {called(stuff).lower()}, at {'an' if station == 'anvil' else 'a'} {station}", do=partial(self._mend, thing), size=14,
                              ink=INK if station_near(self.game.me, station) and count(life.bag, stuff) else FAINT))
+        if family_of(thing) in MELEE or family_of(thing) == things.BOW:
+            out.append(Entry(blows.told(family_of(thing)), ink=FAINT, size=13))
         if says := wards.says(thing):
             out.append(Entry(says, ink=GOLD, size=14))
         for place, words in mods.does(thing):
@@ -641,6 +649,10 @@ class Menu:
     def _quests(self) -> tuple[Column, ...]:
         life = self.game.me.life
         now: list[Entry] = []
+        for quest in waiting(life):
+            weighs = wagons.weight(tuple(part for each in quest.brings for part in each)) / 10
+            now += [Entry(quest.name, "done", ink=GOLD, size=17), *(Entry(called(thing), str(many), thing=thing, size=14) for thing, many in quest.brings),
+                    Entry("Take it", f"{weighs:,.0f} kg", do=partial(self._claim, QUESTS.index(quest))), Entry("", size=6)]
         for quest in current(life, 99):
             now.append(Entry(quest.name, ink=GOLD, size=17))
             now += [Entry(self.game.hud.plain(step.text), f"{min(step.have(life), step.need)} / {step.need}", ink=GOOD if step.done(life) else INK, size=14,
@@ -651,6 +663,12 @@ class Menu:
         done = [Entry(quest.name, "done", ink=GOOD) for quest in QUESTS if quest.done(life)]
         return (Column("Now", 1.6, tuple(now) or (Entry("Nobody will tell you what to do here." if life.survival else "All done.", ink=FAINT),)),
                 Column("Behind you", 1.0, tuple(done) or (Entry("Nothing yet", ink=FAINT),)))
+
+    def _claim(self, which: int) -> None:
+        if claim(self.game.me, which):
+            self.game.sound.play("offer", 0.6)
+        else:
+            self.game.say("No room in your bag", "It waits here until there is.")
 
     # ---- looks
 
@@ -713,6 +731,9 @@ class Menu:
         sounds = [Entry("On" if sound.on else "Off", KEYS.spell("sound"), do=self._hush, on=sound.on)]
         if sound.both:
             sounds += [Entry("The HoaKit sounds", do=partial(sound.choose, False), on=not sound.own), Entry("Our own, simple ones", do=partial(sound.choose, True), on=sound.own)]
+        still = self.game.still
+        sounds += [Entry(""), Entry("A blow to the head", ink=GOLD, size=17), Entry("Sways the view", do=partial(self.game.keep_still, False), on=not still),
+                   Entry("Darkens the edges instead", do=partial(self.game.keep_still, True), on=still)]
         riding = self.game.me.life.riding
         measures = [Entry("Get off first, then measure this computer" if riding else "Measure this computer", do=None if riding else self.game.gauge),
                     Entry("What slows the picture down here? It leaves out one thing after another, for about a minute, while you stand still. Find a safe spot. Nothing is sent anywhere.", ink=FAINT, size=13)]
@@ -843,12 +864,25 @@ def keep_looks(style: Style) -> None:
     (SAVES / "looks.json").write_text(json.dumps({"title": style.title, "icon": style.icon, "colours": style.colours}), encoding="utf-8")
 
 
+def still(on: bool | None = None) -> bool:
+    """Would they rather not have the view sway? Said once, it is kept."""
+    kept = SAVES / "still.json"
+    if on is not None:
+        SAVES.mkdir(parents=True, exist_ok=True)
+        kept.write_text(json.dumps(on), encoding="utf-8")
+        return on
+    try:
+        return json.loads(kept.read_text(encoding="utf-8")) is True
+    except (OSError, ValueError):
+        return False
+
+
 BOMBS: Final = {things.BLASTING: "Force, and a great deal of it. It digs, and breaks what people build.", things.FROST_BOMB: "Cold, all at once. Water is ice, and magma is rock.",
                 things.THERMITE: "It burns where it lies, through metal above all.", things.STORM_JAR: "Lightning. It hurts less, and stuns."}
 REACHES: Final = (8_000, 60_000, 600_000, 6_000_000)  # metres from the middle of the map to its edge
 MAGIC: Final = (190, 160, 255, 255)
 QUALITY: Final[tuple[Ink, ...]] = (INK, (160, 182, 255, 255), (250, 232, 120, 255), (250, 164, 84, 255), (120, 232, 156, 255), (255, 112, 104, 255))  # how names are written
-KEYS_OF: Final = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+KEYS_OF: Final = {**{which: str((which + 1) % 10) for which in range(10)}, things.WAR_HAMMER: "9 9"}
 
 
 def _dye(kind: int) -> int:

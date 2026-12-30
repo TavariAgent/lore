@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Final, NamedTuple
 from .things import (AMBER, ARMOUR, AXE, BEADS, BLOOD_CRYSTAL, BONE, BONE_CRYSTAL, BOOTS, BOW, COAT, DAGGERS, DEEP_CRYSTAL, DIAMOND, EMBER_CRYSTAL, EMBER_GLASS, EMBER_STAFF, EMERALD, FISTS,
                      FROST_CRYSTAL, GEAR, GREATSWORD, HAMMER, HELM, HERB, HIDE, HORN_CRYSTAL, ICE, JELLY, LEGENDARY, LEGGINGS, MAGICAL, MOSS_GLASS, MOSS_STAFF, MYTHIC, PICK, QUALITIES, QUARTZ, RARE, RUBY, RUNE,
                      SAPPHIRE, SHIELD, SHOVEL, SLIME_CRYSTAL, SPECTRAL_HIDE, FROST_HIDE, INFERNAL_HIDE, STORM_FLUID, SULFUR, SWORD, TIDE_GLASS, TIDE_STAFF, UNIQUE, VOLCANIC, WAND, WING_CRYSTAL, Make, Mod, broken, chosen, family_of, make_of,
-                     tier_of, unworn)
+                     tier_of, unworn, WAR_HAMMER)
 
 if TYPE_CHECKING:
     from .life import Life
@@ -47,7 +47,8 @@ LEAST: Final = (0, 1, 2, 2, 4, 3)  # prefixes and suffixes together that one has
 USUAL: Final = 64  # the best roll there is without a rune
 BEST: Final = 127
 
-BLADES, BOWS, SPELLS, FAITH = (SWORD, GREATSWORD, DAGGERS), (BOW,), (WAND, EMBER_STAFF, TIDE_STAFF, MOSS_STAFF), (BEADS,)
+EDGED: Final = (SWORD, GREATSWORD, DAGGERS)
+BLADES, BOWS, SPELLS, FAITH = (*EDGED, WAR_HAMMER), (BOW,), (WAND, EMBER_STAFF, TIDE_STAFF, MOSS_STAFF), (BEADS,)
 STAVES: Final = (EMBER_STAFF, TIDE_STAFF, MOSS_STAFF)
 WEAPONS: Final = (*BLADES, *BOWS, *SPELLS)
 WORN, ARM, TOOLS = tuple(ARMOUR), (SHIELD,), (AXE, PICK, SHOVEL, HAMMER)
@@ -159,6 +160,10 @@ MODS: Final[tuple[Kind, ...]] = (
     Kind("of the forge", "smithing level", FLAT, 8, "+{} to Smithing", (HAMMER,), ("craft", "fire"), SUFFIX),
     Kind("of the bench", "crafting level", FLAT, 8, "+{} to Crafting", (HAMMER,), ("craft",), SUFFIX),
     Kind("", "every level", FLAT, 2, "+{} to every skill", (*WORN, SHIELD, *FAITH), (), MYTHICAL),
+    # What a blow does beside the harm: see blows.py.
+    Kind("Jagged", "gouges", INCREASED, 60, "What it hits bleeds {}% longer", (*EDGED, *BOWS), ("force", "blood"), PREFIX),
+    Kind("Crushing", "breaks", INCREASED, 60, "{}% more of a blow goes into the bones", BLADES, ("force",), PREFIX),
+    Kind("of the ram", "pushes", INCREASED, 80, "Shoves {}% harder", (*BLADES, *BOWS), ("force", "speed"), SUFFIX),
 )
 NUMBER: Final = {(kind.word, kind.how, kind.place): i + 1 for i, kind in enumerate(MODS)}
 

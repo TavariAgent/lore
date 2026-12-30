@@ -118,6 +118,23 @@ def _footing(ground: Ground, x: int, y: int, z: int, treads: bool = False) -> in
     return max(floor, water + (0 if ground.frozen(x, y) or treads and z >= water - STEP_UP else AFLOAT)) if ground.height(x, y) < water else floor
 
 
+def push(body: Body, dx: int, dy: int, ground: Ground) -> bool:
+    """Move somebody who does not mean to go. Not through walls, and not up anything they could not step up. False if there was no way."""
+    under = body.z < ground.water(body.x, body.y) + AFLOAT  # there only the bed is in the way, not the surface over them
+
+    def floor_at(x: int, y: int) -> int:
+        return ground.footing(x, y, body.z) if under else _footing(ground, x, y, body.z)
+    for x, y in _slides(body, dx, dy):
+        if ground.barred(x, y, body.z) is None and floor_at(x, y) - body.z <= STEP_UP and ground.fits(x, y, body.z):
+            body.x, body.y, turn = home(x, y)
+            body.turn = (body.turn + turn) % 4
+            floor = floor_at(body.x, body.y)
+            if floor > body.z or body.grounded and body.z - floor <= STEP_UP:
+                body.z = floor
+            return True
+    return False
+
+
 def _swims(body: Body, intent: Intent, ground: Ground) -> bool:
     """Off the surface, or on the way down from it?"""
     if intent.glide or ground.height(body.x, body.y) >= (water := ground.water(body.x, body.y)):

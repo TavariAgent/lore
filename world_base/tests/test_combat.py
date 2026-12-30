@@ -103,7 +103,7 @@ def armed(table, held, east=0):
 
 def test_everything_in_hand_has_a_counter():
     assert len(COUNTERS) == len(IN_HAND)
-    assert all(each.window + 16 < WARNING and each.gives > 0 and each.about for each in COUNTERS)
+    assert all(each.window + 16 < WARNING and each.gives > 0 and each.about for each in COUNTERS.values())
 
 
 @pytest.mark.parametrize("lag", [0.0, 0.15])
@@ -285,7 +285,7 @@ def test_a_swing_lands_where_the_player_saw_it():
     rabbit.x += 30 * M
     assert stab(me, link.beat, look_at(me, seen)) and not stab(me, link.beat, look_at(me, seen))
     table.pass_time(me, ticks=40)
-    assert rabbit.health == RABBIT.health - 6 * POINT and link.refused == 0
+    assert RABBIT.health - 13 * POINT // 2 < rabbit.health <= RABBIT.health - 6 * POINT and link.refused == 0  # and the cut bleeds a little
 
 
 # Living rabbits.

@@ -37,9 +37,10 @@ from secrets import randbelow, randbits
 from typing import Any, Concatenate, Final, Protocol
 
 from .body import TICKS, Body
+from .blade import angles
 from .cells import Removal
-from .combat import WARNING, Blow, Calm, Coming, Felt, Gift, Keen, Key, Lesson, Reading, Rite, Threat, Turned, struck
-from .creatures import BEAT, KEEP, KINDS, Glimpse, Wild, Mark as Seen
+from .combat import MELEE, WARNING, Blow, Calm, Coming, Felt, Gift, Keen, Key, Lesson, Reading, Rite, Threat, Turned, struck
+from .creatures import BEAT, BEATS, KEEP, KINDS, Glimpse, Mood, Wild, heft, Mark as Seen
 from .elites import ELITE, name_of, prize as prize_of
 from .energy import BLAST, COLD, FORCE, HEAT, SHOCK, harm
 from .ground import HAVEN, Ground
@@ -48,13 +49,13 @@ from .guardians import LEGEND, TOP, Oath, answer, legend, low, settle
 from .guardians import guardians as guardians_of
 from .life import KEPT, Life, POINT, born
 from .magic import Burst, Cast
-from .planet import apart
+from .planet import apart, home
 from .plants import GROWN
 from .pools import PoolSeen
 from .ring import STEPS_PER_M
 from .spirits import NEAR, Deal, Harmony, next_rate
 from .store import Store
-from . import fiends, gems, guardians, herds, mods, runes, tallies, things, totems, wards
+from . import blows, duelists, fiends, gems, guardians, herds, mods, points, runes, tallies, things, totems, wards
 from .runes import Sheet
 from .text import words
 from .things import in_arms
@@ -287,6 +288,8 @@ class Passer:
     seat: int = 0
     way: int = 0  # which way their ride points, as `heading`
     beasts: tuple[int, ...] = ()  # the guardians that watch over them while they sleep, 1 + kind * 4 + rank
+    held_at: tuple[int, ...] = ()  # which way a weapon is held back, as `blade.angles`, while one is
+    stroke: tuple[int, ...] = ()  # and their last swing, for a moment: its tick, from where, to where, and how hard
 
 
 @dataclass(frozen=True, slots=True)
@@ -340,6 +343,7 @@ class Style:
 
 
 GUARDS, SITS, GLIDES, FLOATS, COUNTERS_NOW, SAILS, DRIVES, HANGS, WINGS, SLEEPS, PULLS = (1 << i for i in range(11))
+SHOWN: Final = 32  # ticks for which a swing is told: a few beats, so that it is in at least one
 SEEN_FAR: Final = 400 * STEPS_PER_M  # how far off other players are seen
 MAGMA_BURNS: Final = 12 * POINT  # a second
 PVP_WINDUP, PVP_LEAP = 26, 10  # ticks between a swing and its landing, and how many of those are too late to step aside
@@ -549,6 +553,7 @@ class Guest:
     facing: Facing = Facing(0, 0)
     style: Style = Style("", "")
     spoke: float = -9.0
+    met_point: int = -1  # the last blade they held back that somebody ran onto, by the tick it was
     flags: list[str] = field(default_factory=list[str])  # things no honest player can send
 
     def hear(self, what: Removal | Coming | Burst | Keen | Deed) -> None:
@@ -594,6 +599,7 @@ class Server:
         ground.taken |= set(self._taken)
         self.tallies = tallies.Tallies(store.tallies() if store else None)
         self._minute = clock()
+        self._stood: dict[int, tuple[int, int]] = {}  # where those who fence were a beat ago
         self._basins: dict[int, int] = {}  # which version of each is written down
         for number, corner, owner, still, cells in store.basins() if store else ():
             self.fluids.restore(number, corner, owner, still, cells)
@@ -608,6 +614,7 @@ class Server:
         if wild and store:
             wild.pools = {pool.cell: pool for pool in store.pools()}
             wild.elites = {one.number: one for one in store.elites()}
+            wild.hosts = store.hosts()
             turn, *quiet = store.fact("quiet", "0").split()
             wild.quiet, self._quiet_since = set(map(int, quiet)), int(turn)
         if store:
@@ -795,7 +802,7 @@ class Server:
                      | WINGS * life.wings | PULLS * bool(life.dragging))
             seen.append(Passer(other, body.x, body.y, body.z, guest.facing.heading, guest.facing.pitch, life.held, doing,
                                max(life.vigour, 0) * 256 // max(life.most_vigour, 1), *in_arms(life), life.worn, life.host if life.riding == 4 else 0,
-                               life.seat, round(math.atan2(life.way_x, life.way_y) / math.tau * 65536) % 65536))
+                               life.seat, round(math.atan2(life.way_x, life.way_y) / math.tau * 65536) % 65536, (), *self._wields(person)))
         for other in self.guests[number].dozing:
             each = self.asleep.all.get(other)
             if each is None or max(map(abs, apart(mine.x, mine.y, each.person.body.x, each.person.body.y))) > SEEN_FAR:
@@ -806,6 +813,15 @@ class Server:
                                life.host if life.riding == 4 else 0, life.seat, round(math.atan2(life.way_x, life.way_y) / math.tau * 65536) % 65536,
                                tuple(1 + beast.kind * 4 + beast.rank for beast in guardians_of(life))))
         return tuple(seen)
+
+    @staticmethod
+    def _wields(person: Person) -> tuple[tuple[int, ...], tuple[int, ...]]:
+        """What others see of somebody's weapon: where it is held, and the swing they have just thrown."""
+        life = person.life
+        held = angles((life.cock_x, life.cock_y, life.cock_z)) if life.cocked >= 0 else ()
+        if not 0 <= person.tick - life.swung < SHOWN or life.held not in MELEE:
+            return held, ()
+        return held, (life.swung, *angles((life.from_x, life.from_y, life.from_z)), *angles((life.to_x, life.to_y, life.to_z)), life.force)
 
     def _strike_back(self, number: int, each: sleepers.Sleeper, by: int) -> None:
         """Guardians go for a player who strikes the one they watch over, if they are near enough. It is told ahead, like any blow."""
@@ -974,13 +990,14 @@ class Server:
                 worse = self._ruin(person)
                 damage, fire, cold, shock = (part * worse // 100 for part in (blow.damage, blow.fire, blow.cold, blow.shock))
                 if blow.creature < 0:
-                    self._fight(packet.who, -blow.creature, damage, (person.body.x, person.body.y, person.body.z))
+                    self._fight(packet.who, -blow.creature, damage, (person.body.x, person.body.y, person.body.z), brings=blows.Marks(blow.push, blow.gouges, blow.breaks))
                 elif self.wild:
                     hunter = self.wild.creatures.get(blow.creature)
                     if hunter and -hunter.prey in self.asleep.all:
                         self.tallies.deed(guest.name, "defended", self.asleep.all[-hunter.prey].person.mark)
-                    self.wild.hurt(blow.creature, damage, packet.who, bool(blow.sword), (blow.east, blow.north), parts=(fire, cold, shock), keen=worse > 100)
+                    self.wild.hurt(blow.creature, damage, packet.who, bool(blow.sword), (blow.east, blow.north), parts=(fire, cold, shock), keen=worse > 100, breaks=blow.breaks)
                     self.wild.mark(blow.creature, damage, fire > 0, cold > 0, shock > 0)
+                    self.wild.shake(blow.creature, damage, (blow.east, blow.north), blow.push, blow.gouges, blow.breaks)
             if self.wild:
                 for cast in person.casts:
                     worse = self._ruin(person)
@@ -1085,6 +1102,10 @@ class Server:
         if rite.what == "elite":
             if self.wild:
                 fiends.order_elite(self.wild, body, rite.kind, rite.amount, bool(rite.size))
+            return
+        if rite.what == "duel":
+            if self.wild and (wrong := fiends.order_duel(self.wild, body, rite.kind, rite.amount)):
+                mine.post.append(Said(0, "", wrong))
             return
         if rite.what in ("spawn", "pool", "clear"):
             if self.wild:
@@ -1278,8 +1299,12 @@ class Server:
             hurt = felt(body.x, body.y, body.z, 2)
             if hurt >= POINT and self.beat - guest.blown > 24:
                 guest.blown = self.beat
-                blow = Threat(-(by or number), guest.person.tick + PVP_WINDUP, body.x, body.y, body.z, hurt, 0, PVP_LEAP, PVP_WINDUP, 8 * STEPS_PER_M, energy=kind,
-                              stuns=80 if kind == SHOCK else 0)
+                # Away from where more of it is. That is from next to them, or a wall behind them would stand in between.
+                away = [felt(body.x + dx, body.y + dy, body.z, 2) - felt(body.x - dx, body.y - dy, body.z, 2) for dx, dy in ((STEPS_PER_M, 0), (0, STEPS_PER_M))]
+                x, y = (at + (part > 0) * STEPS_PER_M // 8 - (part < 0) * STEPS_PER_M // 8 for at, part in zip((body.x, body.y), away, strict=True))
+                brings = blows.marks(blows.BLOWN, hurt, kind)
+                blow = Threat(-(by or number), guest.person.tick + PVP_WINDUP, x, y, body.z, hurt, 0, PVP_LEAP, PVP_WINDUP, 8 * STEPS_PER_M, energy=kind,
+                              stuns=80 if kind == SHOCK else 0, **brings._asdict())
                 guest.person.warn(len(guest.told) + 1, blow)
                 guest.hear(blow)
         for number in dict.fromkeys(n for guest in self.guests.values() for n in guest.dozing) if self.pvp else ():
@@ -1319,7 +1344,7 @@ class Server:
                 guest.person.warn(len(guest.told) + 1, now)
                 guest.hear(now)
 
-    def _fight(self, by: int, at: int, damage: int, where: tuple[int, int, int], energy: int = FORCE) -> None:
+    def _fight(self, by: int, at: int, damage: int, where: tuple[int, int, int], energy: int = FORCE, brings: blows.Marks = blows.Marks()) -> None:
         """One player's blow on its way to another. It is told ahead like any other, so it can be met, blocked or stepped out of."""
         attacker, victim = self.guests.get(by), self.guests.get(at)
         if self.pvp and at in self.asleep.all and damage > 0:
@@ -1333,9 +1358,64 @@ class Server:
         if self.tallies.blow(attacker.person.mark, victim.person.mark, self._clock()):
             self.tallies.deed(attacker.name, "struck first", victim.person.mark)
         threat = Threat(-by, victim.person.tick + PVP_WINDUP, *where, damage, attacker.person.life.able("defending"), PVP_LEAP, PVP_WINDUP,
-                        3 * STEPS_PER_M // 2, energy=energy)
+                        3 * STEPS_PER_M // 2, energy=energy, **brings._asdict())
         victim.person.warn(len(victim.told) + 1, threat)
         victim.hear(threat)
+
+    def _run_points(self, wild: Wild) -> None:
+        """Who is about to run onto a blade that is held out? See points.py. They are told ahead, like of any blow, and can still stop. For karma it is nobody's first strike."""
+        fencers = {number: c for number, c in wild.creatures.items() if c.fights and c.mood != Mood.DOWN}
+        stood, self._stood = self._stood, {number: (c.x, c.y) for number, c in fencers.items()}
+        paces: dict[int, tuple[int, int]] = {}
+        for number, c in fencers.items():
+            east, north = apart(*stood.get(number, (c.x, c.y)), c.x, c.y)
+            paces[number] = east * TICKS // BEAT, north * TICKS // BEAT
+        for number, guest in self.guests.items():
+            me, life = guest.person, guest.person.life
+            if points.out(life, me.tick) and guest.met_point != life.cocked:
+                look, far, mine = (life.cock_x, life.cock_y, life.cock_z), points.reach(life.held), (points.weight(me), points.ran(me))
+                for other, each in self.guests.items() if self.pvp else ():
+                    you = each.person.body
+                    at = (*apart(me.body.x, me.body.y, you.x, you.y), you.z - me.body.z)
+                    if other == number or each.person.life.down or self._in_haven(you.x, you.y) or not (
+                            hurt := points.meets(at, look, far, PVP_WINDUP, mine, (points.weight(each.person), points.ran(each.person)))):
+                        continue
+                    self._spit(each, -number, (me.body.x, me.body.y, me.body.z), mine[1], far, points.sharpened(life, hurt), points.brings(life, points.sharpened(life, hurt)))
+                    guest.met_point = life.cocked
+                    break
+                for other, c in fencers.items():
+                    at = (*apart(me.body.x, me.body.y, c.x, c.y), c.z - me.body.z)
+                    if guest.met_point != life.cocked and (hurt := points.meets(at, look, far, 0, mine, (heft(c), paces[other]))):
+                        guest.met_point, hurt = life.cocked, points.sharpened(life, hurt)
+                        wild.hurt(other, hurt, number, True, at[:2])
+                        wild.shake(other, hurt, at[:2], *points.brings(life, hurt))
+            for other, c in fencers.items():
+                f, at = c.fights, (*apart(c.x, c.y, me.body.x, me.body.y), me.body.z - c.z)
+                if f and f.point and not life.down and (hurt := points.meets(
+                        at, (round(math.sin(c.heading) * 1024), round(math.cos(c.heading) * 1024), 0), duelists.reach(c), PVP_WINDUP, (heft(c), paces[other]), (points.weight(me), points.ran(me)))):
+                    hurt = points.sharpened(f.life, hurt)
+                    self._spit(guest, other, (c.x, c.y, c.z), paces[other], duelists.reach(c), hurt, points.brings(f.life, hurt))
+                    f.point, f.rest = 0, min(f.rest, BEATS // 4)
+
+    def _spit(self, victim: Guest, by: int, at: tuple[int, int, int], goes: tuple[int, int], reach: int, hurt: int, brings: blows.Marks) -> None:
+        """Tell somebody what they are running onto. It is where they will be if they run on, so whoever stops or turns is out of it."""
+        x, y, _ = home(at[0] + goes[0] * PVP_WINDUP // TICKS, at[1] + goes[1] * PVP_WINDUP // TICKS)
+        threat = Threat(by, victim.person.tick + PVP_WINDUP, x, y, at[2], hurt, 0, PVP_LEAP, PVP_WINDUP, 3 * STEPS_PER_M // 2, fiend=by > 0, share=100, arm=reach, **brings._asdict())
+        victim.person.warn(len(victim.told) + 1, threat)
+        victim.hear(threat)
+
+    def _shot(self, by: int, at: int, damage: int, where: tuple[int, int, int], energy: int, brings: blows.Marks) -> None:
+        """What a creature let fly has reached a player."""
+        victim, archer = self.guests.get(at), self.wild.creatures.get(by) if self.wild else None
+        if at in self.asleep.all and damage > 0:
+            self._hit_asleep(at, damage, 0, energy, KINDS[archer.kind].name if archer else "")
+        elif victim is not None and damage > 0:
+            # It has hit already, so there is nothing left to aim: that comes late, or it would be over before the news of it is there.
+            threat = Threat(by, victim.person.tick + PVP_WINDUP, *where, damage, 0, 2, PVP_WINDUP, 3 * STEPS_PER_M // 2, fiend=True, energy=energy, **brings._asdict())
+            victim.person.warn(len(victim.told) + 1, threat)
+            victim.hear(threat)
+            if archer is not None:
+                duelists.hit(archer, at, victim.person, threat.at)
 
     def _at_a_lock(self, guest: Guest, rite: Rite) -> None:
         """Set a lock, or hear someone try one. Five wrong rows, and it is deaf to them for a while."""
@@ -1571,11 +1651,16 @@ class Server:
                 guest = self.guests[number]
                 guest.person.warn(len(guest.told) + 1, coming)
                 guest.hear(coming)
+            self._run_points(self.wild)
             self._run_fluids()
             self._run_sleepers()
             self._read_air()
-            for by, at, hurt, where, kind in self.wild.stung:
-                self._fight(by, at, hurt, where, kind)
+            for by, at, hurt, where, kind in self.wild.stung:  # what flies: an arrow is all force, and nothing else is
+                brings = blows.marks(blows.SHOT if kind == FORCE else blows.BOLT, hurt, kind)
+                if by < 0:
+                    self._shot(-by, at, hurt, where, kind, brings)
+                else:
+                    self._fight(by, at, hurt, where, kind, brings)
             self.wild.stung.clear()
             self._settle_scores(self.wild)
             self._change_the_world(self.wild)
@@ -1638,7 +1723,14 @@ class Server:
                 self._store.dig("the world", holes)
             if wild.changed:
                 self._store.keep([wild.pools[cell] for cell in wild.changed])
+            if wild.counted:
+                self._store.count([wild.hosts[square] for square in wild.counted])
         wild.changed.clear()
+        wild.counted.clear()
+        for number, words in wild.words:
+            if number in self.guests:
+                self.guests[number].post.append(Said(0, "", words))
+        wild.words.clear()
 
     def _tell(self, by: int, holes: list[Removal]) -> None:
         for hole in holes:

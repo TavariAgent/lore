@@ -1696,6 +1696,7 @@ in vec2 v_uv;
 uniform sampler2D seen;
 uniform vec2 screen;
 uniform float strength;
+uniform float dark;     // and how much of the edges is lost, with the picture as sharp as ever
 out vec4 colour;
 void main() {
     // Rings of ever coarser copies of the picture: cheap, and smooth enough to be a feeling.
@@ -1711,7 +1712,7 @@ void main() {
     vec3 soft = sum / all;
     float grey = dot(soft, vec3(0.3, 0.55, 0.15)), rim = length(v_uv - 0.5) * 1.35;
     soft = mix(soft, mix(vec3(grey), vec3(0.55, 0.78, 0.80) * (0.35 + grey), 0.6), strength * 0.75);
-    colour = vec4(soft * (1.0 - strength * 0.55 * smoothstep(0.35, 1.0, rim)), 1.0);
+    colour = vec4(soft * (1.0 - strength * 0.55 * smoothstep(0.35, 1.0, rim)) * (1.0 - dark * smoothstep(0.25, 0.80, rim)), 1.0);
 }
 """
 

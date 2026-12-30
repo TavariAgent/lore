@@ -48,6 +48,12 @@ def hour(beat: int, x: int, y: int) -> float:
     return (beat % DAY / DAY + _place(x >> 22, y >> 22)[0]) % 1.0
 
 
+def nights(beat: int, x: int, y: int) -> tuple[int, float]:
+    """How many nights there have been at a place, and how far it is from the last noon to the next: 0.5 is midnight."""
+    whole, part = divmod(beat / DAY + _place(x >> 22, y >> 22)[0] + 0.5, 1.0)
+    return int(whole), part
+
+
 def until(beat: int, x: int, y: int, wanted: float) -> int:
     """Beats from now until it is that hour at a place."""
     return round((wanted - hour(beat, x, y)) % 1.0 * DAY)

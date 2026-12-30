@@ -27,14 +27,15 @@ from enum import IntEnum
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
-from . import elites
+from . import blows, elites, injuries
+from .blows import BOLT, CLAWS, CRUSH, FANGS, HORN, SHOT, SLAM
 from .body import Body
 from .combat import LEAP, WARNING, WINDUP, Gift, Calm, Coming, Keen, Lesson, Threat, aim_of
 from .elites import Elite
 from .energy import BLAST, COLD, FORCE, HEAT, SHOCK
 from .ground import HAVEN, Ground
 from .life import POINT
-from .magic import COLD_KINDS, ENERGY, Burst, Cast, Flame, fly, lit, scorched
+from .magic import ARROW_KIND, COLD_KINDS, ENERGY, Burst, Cast, Flame, fly, lit, scorched
 from .cells import Removal
 from .nests import CELL, Cell, Nest, Spot, darkest, gather, survey
 from .planet import apart, home
@@ -46,10 +47,14 @@ from .runner import InlineRunner, Runner
 
 if TYPE_CHECKING:
     from .confirm import Person
+    from .duelists import Fighter
+    from .nights import Host, Square
 
 M: Final = STEPS_PER_M
 BEAT: Final = 4  # ticks
 BEATS: Final = 64 // BEAT  # in a second
+LAMED: Final = 10 * BEATS  # that something goes on a broken bone
+SEEPS: Final = 3  # one part in so many of what gouges it bleeds out again
 KEEP: Final = 48  # beats of glimpses to remember
 SEEN: Final = 120 * M
 FORGOTTEN: Final = 170 * M
@@ -94,42 +99,48 @@ class Kind:
     windup: int = WINDUP  # and ticks one sees it coming
     wide: int = 5 * M // 4  # how far from its aim it still hits
     rests: int = 3 * BEATS // 2  # beats after a blow
-    nightly: int = 0  # how many come for one player at night. By day there are none
-    flock: int = 1  # and how many of them together
+    nightly: int = 0  # how often one of these is what finds a sleeper, beside the others that come at night. By day there are none: see nights.py
     drinks: int = 0  # percent of the harm it does that heals it
+    hit: int = CLAWS  # and how: see blows.py
+    weighs: int = 70  # kilograms, for one that hunts by the cube of its metres
+    bleeds: bool = False
+    brittle: int = 0  # percent of its harm that a blow does which goes for the bones, if that is another than `bears` says
     stuns: int = 0  # ticks, for what throws bolts from where it is and does not leap
+    friend: bool = False  # it fights for people, and nothing they do hurts it
 
 
 RABBIT: Final = Kind("Horned Rabbit", damage=30 * POINT, speed=8 * M, wary=11 * M, close=9 * M // 2, crowd=5,
                      homes=("Grassland", "Savanna"), teaches="fleeting", lesson=5 * POINT, deed="felled",
-                     health=24 * POINT, tired_speed=5 * M // 2, breath=5 * BEATS)
+                     health=24 * POINT, tired_speed=5 * M // 2, breath=5 * BEATS, hit=HORN, weighs=8, bleeds=True)
 SLIME: Final = Kind("Slime", damage=10 * POINT, speed=11 * M // 2, wary=22 * M, close=8 * M, crowd=0,
-                    homes=(), teaches="predation", lesson=3 * POINT, deed="burst", size=M, hunts=True, by_sword=True)
+                    homes=(), teaches="predation", lesson=3 * POINT, deed="burst", size=M, hunts=True, by_sword=True, hit=SLAM)
 SKELETON: Final = Kind("Skeleton", damage=13 * POINT, speed=4 * M, wary=26 * M, close=26 * M // 10, crowd=0, homes=(), teaches="defending", lesson=6 * POINT, deed="laid",
-                       size=18 * M // 10, health=42 * POINT, defence=4, manner="walks", bears=(85, 60, 20, 180), nightly=3)
+                       size=18 * M // 10, health=84 * POINT, defence=4, manner="walks", bears=(85, 60, 20, 180), nightly=3, weighs=30, brittle=140)
 GHOUL: Final = Kind("Ghoul", damage=16 * POINT, speed=13 * M // 2, wary=32 * M, close=11 * M // 2, crowd=0, homes=(), teaches="health", lesson=8 * POINT, deed="staked",
-                    size=17 * M // 10, health=60 * POINT, defence=2, manner="walks", bears=(100, 165, 60, 100), leap=16, windup=36, rests=2 * BEATS, nightly=2, drinks=60)
+                    size=17 * M // 10, health=60 * POINT, defence=2, manner="walks", bears=(100, 165, 60, 100), leap=16, windup=36, rests=2 * BEATS, nightly=2, drinks=60, bleeds=True)
 BAT: Final = Kind("Bat", damage=9 * POINT, speed=8 * M, wary=30 * M, close=7 * M, crowd=0, homes=(), teaches="ranging", lesson=3 * POINT, deed="winged",
-                  size=M, health=14 * POINT, manner="flies", bears=(110, 130, 130, 150), leap=16, windup=32, rests=2 * BEATS, nightly=5, flock=4, drinks=30)
+                  size=M, health=14 * POINT, manner="flies", bears=(110, 130, 130, 150), leap=16, windup=32, rests=2 * BEATS, nightly=5, drinks=30, hit=FANGS, weighs=6, bleeds=True)
 SHARK: Final = Kind("Shark", damage=30 * POINT, speed=8 * M, wary=45 * M, close=8 * M, crowd=0, homes=(), teaches="endurance", lesson=30 * POINT, deed="netted",
-                    size=9 * M // 2, health=120 * POINT, defence=8, manner="swims", bears=(90, 60, 60, 140), leap=18, windup=40, wide=7 * M // 4, rests=5 * BEATS // 2)
+                    size=9 * M // 2, health=120 * POINT, defence=8, manner="swims", bears=(90, 60, 60, 140), leap=18, windup=40, wide=7 * M // 4, rests=5 * BEATS // 2, hit=FANGS, weighs=900, bleeds=True)
 GUARD: Final = Kind("Guardian", damage=26 * POINT, speed=9 * M, wary=18 * M, close=7 * M, crowd=0, homes=(), teaches="wisdom", lesson=20 * POINT, deed="warded",
-                    size=2 * M, health=260 * POINT, defence=12, manner="guards", bears=(80, 80, 80, 80), leap=14, windup=30, wide=3 * M // 2, rests=BEATS)
+                    size=2 * M, health=260 * POINT, defence=12, manner="guards", bears=(80, 80, 80, 80), leap=14, windup=30, wide=3 * M // 2, rests=BEATS, hit=CRUSH, weighs=400)
 VOLCANIC: Final = Kind("Volcanic Slime", damage=12 * POINT, speed=13 * M // 2, wary=32 * M, close=9 * M, crowd=0, homes=(), teaches="magics", lesson=8 * POINT, deed="doused",
-                       size=3 * M // 2, hunts=True, bears=(85, 4, 260, 70), energy=HEAT)
+                       size=3 * M // 2, hunts=True, bears=(85, 4, 260, 70), energy=HEAT, hit=SLAM)
 SPRITE: Final = Kind("Sprite", damage=11 * POINT, speed=9 * M, wary=40 * M, close=17 * M, crowd=0, homes=(), teaches="wisdom", lesson=9 * POINT, deed="unlit",
-                     size=5 * M // 4, health=34 * POINT, manner="flies", bears=(60, 90, 90, 160), energy=SHOCK, leap=12, windup=44, wide=3 * M // 2, rests=5 * BEATS // 2, stuns=70)
+                     size=5 * M // 4, health=34 * POINT, manner="flies", bears=(60, 90, 90, 160), energy=SHOCK, leap=12, windup=44, wide=3 * M // 2, rests=5 * BEATS // 2, stuns=70, hit=BOLT, weighs=12)
 DEER: Final = Kind("Deer", damage=0, speed=11 * M, wary=19 * M, close=7 * M, crowd=0, homes=(), teaches="ranging", lesson=5 * POINT, deed="hunted",
-                  size=3 * M // 2, health=34 * POINT, tired_speed=4 * M, breath=9 * BEATS, manner="roams")
+                  size=3 * M // 2, health=34 * POINT, tired_speed=4 * M, breath=9 * BEATS, manner="roams", weighs=80, bleeds=True)
 WOLF: Final = Kind("Wolf", damage=7 * POINT, speed=17 * M // 2, wary=32 * M, close=3 * M // 2, crowd=0, homes=(), teaches="endurance", lesson=3 * POINT, deed="culled",
-                  size=6 * M // 5, health=60 * POINT, defence=2, manner="roams", leap=16, windup=34, rests=BEATS)
+                  size=6 * M // 5, health=60 * POINT, defence=2, manner="roams", leap=16, windup=34, rests=BEATS, hit=FANGS, weighs=45, bleeds=True)
+WARDEN: Final = Kind("Warden", damage=0, speed=5 * M, wary=32 * M, close=2 * M, crowd=0, homes=(), teaches="wisdom", lesson=0, deed="culled",
+                    size=18 * M // 10, health=160 * POINT, manner="roams", rests=3 * BEATS // 4, weighs=85, bleeds=True, friend=True)
 KIN: Final = ((100, 100, 100, 100), (100, 20, 180, 80), (100, 180, 20, 100), (100, 150, 100, 220), (130, 100, 40, 100), (100, 10, 200, 100), (100, 100, 100, 60))  # percent on top of `bears` for those of the embers and of the
 # frost, and for sprites with something in them: sulfur, calcite, thermite. The last is that of spectral deer
 KIN_NAMES: Final = ("", "ember", "frost", "sulfuric", "calcite", "thermite", "spectral")
 CRYSTALS: Final = {"Horned Rabbit": (HORN_CRYSTAL, 15), "Slime": (SLIME_CRYSTAL, 18), "Skeleton": (BONE_CRYSTAL, 35), "Ghoul": (BLOOD_CRYSTAL, 45), "Bat": (WING_CRYSTAL, 25),
                    "Shark": (DEEP_CRYSTAL, 100), "Volcanic Slime": (EMBER_CRYSTAL, 30), "Sprite": (WING_CRYSTAL, 30)}  # what is left of them for a smith, and in how many of a hundred
 KINS: Final = (0, EMBER_CRYSTAL, FROST_CRYSTAL, 0, 0, EMBER_CRYSTAL, 0)  # and this besides, in 60 of a hundred
-KINDS: Final = (RABBIT, SLIME, SKELETON, GHOUL, BAT, SHARK, GUARD, VOLCANIC, SPRITE, DEER, WOLF)  # new ones go last: what is written down knows them by number
+KINDS: Final = (RABBIT, SLIME, SKELETON, GHOUL, BAT, SHARK, GUARD, VOLCANIC, SPRITE, DEER, WOLF, WARDEN)  # new ones go last: what is written down knows them by number
 
 HIDES: Final = {1: INFERNAL_HIDE, 2: FROST_HIDE, 6: SPECTRAL_HIDE}  # what deer have on them, by kin. The rest is just hide
 FLUIDS: Final = (STORM_FLUID, STORM_FLUID, STORM_FLUID, SULFUR_FLUID, CALCITE_FLUID, THERMITE_FLUID)  # what a flask catches of a sprite, by its kin
@@ -169,9 +180,16 @@ class Glimpse:
     level: int = 0  # of those that have one, and a name
     named: int = 0  # which: see elites.name_of. Of a guardian, 1 + its kind of spirit * 4 + its rank
     kin: int = 0  # of the embers, or of the frost
+    kit: tuple[int, ...] = ()  # what one that fences has in its hands, and does with it: see duelists.kit
 
 
 VOLCANO_SLIME: Final = KINDS.index(VOLCANIC)
+
+
+def heft(c: Creature) -> int:
+    """What it weighs, in kilograms: a slime by the cube of its metres, and the rest by how tall they are."""
+    kind = KINDS[c.kind]
+    return max(kind.weighs * c.size ** 3 // M ** 3 if kind.hunts else kind.weighs * c.size // kind.size, 1)
 
 
 def tough(level: int) -> int:
@@ -229,6 +247,9 @@ class Creature:
     along: int = 0  # how far it has got on that
     burning: int = 0  # beats it goes on burning
     chilled: int = 0  # and is slow with cold
+    lamed: int = 0  # or with a broken bone
+    bleeding: int = 0  # harm that its wounds have yet to do
+    drift: tuple[int, int] = (0, 0)  # how far a blow still shoves it
     jolted: int = 0  # beats that lightning still holds it, or below nothing, that it cannot again
     sore: int = 0  # beats that an animal minds what somebody did: see herds.py
     grudge: int = 0  # and who that was
@@ -245,7 +266,13 @@ class Creature:
     falls: int = 0  # how often the player it is going for had fallen before
     heard: tuple[int, int] | None = None  # where something drew it to, and until when
     kin: int = 0  # 1 if it is of the embers, 2 if of the frost: see KIN
+    fights: Fighter | None = None  # what it is, if it fences: see duelists.py
+    comes: tuple[int, int, int] | None = None  # the pack of the night it belongs to, by its square and its number there: see nights.py
     until: int = 0  # the beat it goes at, or for those of the night, the one until which it stays by day too
+
+    @property
+    def slow(self) -> bool:
+        return self.chilled > 0 or self.lamed > 0
 
     def feel(self, mood: Mood) -> None:
         if mood != self.mood:
@@ -308,6 +335,10 @@ class Wild:
     dwellers: dict[int, Elite] = field(default_factory=dict[int, Elite])  # those awake at a pole. Nobody has to write them down: see fiends.py
     quiet: set[int] = field(default_factory=set[int])  # and those that were beaten, by number, until others take their places
     hushed: bool = False  # one more was, just now
+    hosts: dict[Square, Host] = field(default_factory=lambda: dict[tuple[int, int], "Host"]())  # what is out at night, by the square: see nights.py
+    counted: set[Square] = field(default_factory=set[tuple[int, int]])  # and which of those to write down
+    rested: dict[tuple[int, int, int], int] = field(default_factory=dict[tuple[int, int, int], int])  # packs that have come, and the beat they may again
+    words: list[tuple[int, str]] = field(default_factory=list[tuple[int, str]])  # what players hear of all that
     noises: list[tuple[int, int]] = field(default_factory=list[tuple[int, int]])  # where something burst this beat
     haven: tuple[tuple[int, int], ...] = ()  # near these places nothing comes up at night
     safe: frozenset[int] = frozenset()  # who is there now
@@ -347,22 +378,29 @@ class Wild:
         return tuple(
             Glimpse(c.number, c.kind, c.x, c.y, c.z, round(c.heading / math.tau * FULL_TURN) % FULL_TURN,
                     int(c.mood), max(c.health, 0) * 256 // max(c.most, 1), c.size,
-                    int(c.burning > 0), 0 if c.most == KINDS[c.kind].health else c.most, c.level, c.named, c.kin)
+                    int(c.burning > 0), 0 if c.most == KINDS[c.kind].health else c.most, c.level, c.named, c.kin, duelists.kit(c))
             for c in self.creatures.values() if far_from(body, c) < SEEN)
 
     def hurt(self, number: int, blow: int, by: int = 0, sword: bool = False, toward: tuple[int, int] = (0, 0),
-             fire: bool = False, energy: int = FORCE, parts: tuple[int, int, int] = (0, 0, 0), keen: bool = False, biter: int = 0) -> None:
+             fire: bool = False, energy: int = FORCE, parts: tuple[int, int, int] = (0, 0, 0), keen: bool = False, biter: int = 0, breaks: int = 0) -> None:
         """A blow the server has confirmed, by a player or by another creature, and which way it went. `parts` is how much of it is fire, cold and lightning, and
-        `biter` the creature it came from."""
+        `biter` the creature it came from. `breaks` is the percent that goes for the bones."""
         while number in self._heirs:  # struck before they saw it come apart
             number = self._heirs[number]
         creature = self.creatures.get(number)
         if creature is None or creature.mood == Mood.DOWN:
             return
+        if by and KINDS[creature.kind].friend:
+            return  # it takes no notice
         if energy == SHOCK and KINDS[creature.kind] is SPRITE:
             return  # that is what they are made of
         bears = tuple(own * each // 100 for own, each in zip(KINDS[creature.kind].bears, KIN[creature.kin], strict=True))
+        if breaks >= 50 and KINDS[creature.kind].brittle:
+            bears = (KINDS[creature.kind].brittle, *bears[1:])
         blow = ((blow - sum(parts)) * bears[HEAT if fire and energy == FORCE else min(energy, BLAST)] + parts[0] * bears[HEAT] + parts[1] * bears[COLD] + parts[2] * (0 if KINDS[creature.kind] is SPRITE else 100)) // 100
+        if creature.fights:
+            at = next(((each.x, each.y) for each in self.people if by and each.number == by), None) or next(((each.x, each.y) for each in (self.creatures.get(biter),) if each), (creature.x, creature.y))
+            blow = duelists.takes(creature, blow, HEAT if fire and energy == FORCE else min(energy, SHOCK), *at)
         if biter:
             creature.foe = biter
         if by and KINDS[creature.kind].manner == "roams":
@@ -394,7 +432,7 @@ class Wild:
         while number in self._heirs:
             number = self._heirs[number]
         c = self.creatures.get(number)
-        if c is None or c.mood == Mood.DOWN:
+        if c is None or c.mood == Mood.DOWN or KINDS[c.kind].friend:
             return
         if fire:
             c.burning, c.sear = BURNS, max(c.sear if c.burning else 0, blow // 10)
@@ -403,8 +441,42 @@ class Wild:
         if shock and not c.jolted:
             c.jolted = JOLT
 
+    def shake(self, number: int, blow: int, toward: tuple[int, int], push: int, gouges: int, breaks: int) -> None:
+        """What else a blow does to something: shove it, open it, lame it. See blows.py. A slime has no bones and no blood, and its pieces fly anyway."""
+        while number in self._heirs:
+            number = self._heirs[number]
+        c = self.creatures.get(number)
+        if c is None or c.mood == Mood.DOWN or KINDS[c.kind].hunts or KINDS[c.kind].friend:
+            return
+        kind, long = KINDS[c.kind], round(math.hypot(*toward))
+        if c.fights and c.fights.fended:  # a shield stops the harm, not the weight behind it
+            gouges = breaks = 0
+        if push and long:
+            far = blows.slides(blows.speed(push, heft(c)))
+            c.drift = blows.scaled(toward[0], long, far), blows.scaled(toward[1], long, far)
+        if kind.bleeds:
+            c.bleeding += blow * gouges // (100 * SEEPS)
+        most = max(c.most, 1)
+        if blow * 100 >= most * injuries.HEAVY and blow * breaks >= most * injuries.CRACKS:
+            c.lamed = LAMED
+
+    def _drift(self, c: Creature) -> None:
+        """Half of what is left of a shove, each beat. A wall ends it, a ledge does not."""
+        step = blows.scaled(c.drift[0], 2, 1), blows.scaled(c.drift[1], 2, 1)
+        x, y = c.x + step[0], c.y + step[1]
+        level = self.ground.footing(x, y, c.z)
+        if max(map(abs, step)) < M // 50 or level - c.z > 6 * M // 10 or self.ground.solid(x, y, max(level, c.z) + M // 2) or (
+                self.ground.works.all and self.barred(c.x, c.y, x, y, c.z)):
+            c.drift = 0, 0
+            return
+        c.drift = c.drift[0] - step[0], c.drift[1] - step[1]
+        c.x, c.y, turn = home(x, y)
+        c.z = max(c.z, level)
+        if turn:
+            c.heading, c.drift = (c.heading - turn * math.pi / 2) % math.tau, (0, 0)
+
     def launch(self, cast: Cast, by: int, keen: bool = False) -> None:
-        """A flame the server has confirmed."""
+        """A flame the server has confirmed, or one that a creature let go of: by its number, below nothing."""
         self._born += 1
         self._flames.append(replace(lit(cast, self._born, by), keen=keen))
 
@@ -483,19 +555,21 @@ class Wild:
         """Move every flame on, and let what is on fire burn."""
         alive = [c for c in self.creatures.values() if c.mood != Mood.DOWN]
         for flame in list(self._flames):
-            burst = fly(flame, self.ground, [*alive, *(each for each in self.people if each.number != flame.by)], BEAT)
+            burst = fly(flame, self.ground, [*(c for c in alive if -c.number != flame.by), *(each for each in self.people if each.number != flame.by)], BEAT)
             if burst is None:
                 continue
             self._flames.remove(flame)
             self._bursts.append(burst)
             self.noises.append((burst.x, burst.y))
             for c in alive:
-                hurt = scorched(burst, flame.hurt, self.ground, c)
+                hurt = scorched(burst, flame.hurt, self.ground, c) if -c.number != flame.by else 0
                 hot = flame.kind in HOT
                 if hurt:
                     if hot:
                         c.burning, c.sear = BURNS, max(c.sear if c.burning else 0, hurt // 8)
-                    self.hurt(c.number, hurt, flame.by, fire=hot, energy=ENERGY.get(flame.kind, HEAT), keen=flame.keen)
+                    kind = ENERGY.get(flame.kind, HEAT)
+                    self.hurt(c.number, hurt, max(flame.by, 0), fire=hot, energy=kind, keen=flame.keen, biter=max(-flame.by, 0))
+                    self.shake(c.number, hurt, flame.way[:2], *blows.marks(SHOT if flame.kind == ARROW_KIND else BOLT, hurt, kind))
             for each in self.people:
                 hurt = scorched(burst, flame.hurt, self.ground, each) if each.number != flame.by else 0
                 if hurt:
@@ -576,7 +650,13 @@ class Wild:
         seen = {number: person for number, person in people.items() if person.tick >= person.life.unseen and not person.life.down}
         for creature in list(self.creatures.values()):
             creature.beats += 1
-            creature.chilled = max(creature.chilled - 1, 0)
+            creature.chilled, creature.lamed = max(creature.chilled - 1, 0), max(creature.lamed - 1, 0)
+            if any(creature.drift):
+                self._drift(creature)
+            if creature.bleeding and creature.beats % (BEATS // 2) == 0:
+                lost = min(max(creature.bleeding // 10, POINT // 4), creature.bleeding)
+                creature.bleeding -= lost
+                self.hurt(creature.number, lost)
             if creature.mood == Mood.DOWN:
                 if creature.beats > 2 * BEATS:
                     del self.creatures[creature.number]
@@ -815,7 +895,7 @@ class Wild:
         level = self.ground.footing(x, y, c.z + 3 * M // 2)
         if level < 0 or not -5 * M < level - c.z < 2 * M or self.ground.solid(x, y, level + M // 2):
             return False
-        far = speed * BEAT // (128 if c.chilled else 64)
+        far = speed * BEAT // (128 if c.slow else 64)
         c.x, c.y, turn = home(c.x + round(math.sin(way) * far), c.y + round(math.cos(way) * far))
         c.heading = (way - turn * math.pi / 2) % math.tau
         c.z = max(c.z, level)
@@ -862,7 +942,8 @@ class Wild:
                 c.after, c.lands = number, person.tick + WARNING
                 self.busy[number] = c.lands + LEAP
                 worse = elites.savage(self.dice, 0, 0, 0)
-                return number, Threat(c.number, c.lands, c.x, c.y, c.z, kind.damage * worse // 100, kind.defence, keen=worse > 100)
+                hurts = kind.damage * worse // 100
+                return number, Threat(c.number, c.lands, c.x, c.y, c.z, hurts, kind.defence, keen=worse > 100, weighs=heft(c), **blows.marks(kind.hit, hurts)._asdict())
             return None
         if way is None:
             c.feel(Mood.BAY)
@@ -887,13 +968,14 @@ class Wild:
             x, y, z = aim_of(person.life, c.lands)[1:]
             self.sparks.append((x, y, z + M))
             return True  # it threw something, and stays where it is
-        dx, dy = apart(c.x, c.y, *aim_of(person.life, c.lands)[1:3])
+        x, y, z = aim_of(person.life, c.lands)[1:]  # and not where they are: whoever fell meanwhile woke up somewhere else
+        dx, dy = apart(c.x, c.y, x, y)
         length, short = math.hypot(dx, dy), c.size // 2 + 3 * M // 4
         if short < length < 12 * M:
             part = (length - short) / length
             c.x, c.y, turn = home(c.x + round(dx * part), c.y + round(dy * part))
             c.heading -= turn * math.pi / 2
-            c.z = max(c.z, person.body.z)
+            c.z = max(c.z, z)
         return True
 
     def _graze(self, c: Creature) -> None:
@@ -953,8 +1035,10 @@ class Wild:
                 c.after, c.lands = number, people[number].tick + WARNING
                 self.busy[number] = c.lands
                 worse = elites.savage(self.dice, 15 if c.level else 0, 0, 0)
-                return number, Threat(c.number, c.lands, c.x, c.y, c.z, kind.damage * c.size // M * c.harm // 100 * worse // 100, kind.defence + c.level,
-                                      SLIME_LEAP, SLIME_WINDUP, _splash(c), soft=True, energy=kind.energy, keen=worse > 100)
+                hurts = kind.damage * c.size // M * c.harm // 100 * worse // 100
+                return number, Threat(c.number, c.lands, c.x, c.y, c.z, hurts, kind.defence + c.level,
+                                      SLIME_LEAP, SLIME_WINDUP, _splash(c), soft=True, energy=kind.energy, keen=worse > 100, weighs=heft(c),
+                                      **blows.marks(kind.hit, hurts, kind.energy)._asdict())
             return None
         # Toward the prey, but not into one another.
         east, north = math.sin(toward), math.cos(toward)
@@ -1030,7 +1114,7 @@ class Wild:
         return any(works.at(x + dx * i // parts, y + dy * i // parts, z + 4 * M // 5, solid=True) is not None for i in range(1, parts + 1))
 
     def move(self, c: Creature, speed: int) -> None:
-        far = speed * BEAT // (128 if c.chilled else 64)
+        far = speed * BEAT // (128 if c.slow else 64)
         x, y = c.x + round(math.sin(c.heading) * far), c.y + round(math.cos(c.heading) * far)
         level = self.ground.stand(x, y, c.z)
         if level is None:
@@ -1071,4 +1155,4 @@ def way_to(c: Creature, to: Body | Creature | tuple[int, int, int]) -> float:
     return math.atan2(dx, dy) % math.tau
 
 
-from . import fiends, herds  # it needs what is up there
+from . import duelists, fiends, herds  # it needs what is up there

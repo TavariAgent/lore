@@ -8,7 +8,7 @@ from dataclasses import replace
 from math import isqrt
 from typing import Final
 
-from . import gems, grass, mods, ruins, runes, skills, things, tonics, totems, wagons, wards
+from . import gems, grass, injuries, mods, ruins, runes, skills, things, tonics, totems, wagons, wards
 from .blade import LOOK, is_look
 from .body import EYE, TICKS
 from .combat import DAGGERS, EMBER_STAFF, GREATSWORD, SWORDS, MOSS_STAFF, TIDE_STAFF, Rite, use_up
@@ -17,7 +17,7 @@ from .flow import FULL, MAGMA, SAP, WATER
 from .life import ATTRIBUTES, POINT, SPECIES, Life
 from .planet import apart, home
 from .plants import KINDS, Plant
-from .quests import QUESTS
+from .quests import QUESTS, waiting
 from .ring import STEPS_PER_M
 from .shapes import Dice
 from .things import (AXE, Bag, FIBRE, BLUE, CRUCIBLE, GEAR, GIVES, GREEN, HAMMER, HOLDS, LEATHER, MOLTEN, PICK, RECIPES, RED, STUFF, Recipe, chosen, count, exchange, family_of, known, make_of,
@@ -330,6 +330,7 @@ def drink(who: Person, thing: int) -> bool:
         return False
     if thing == RED:
         life.vigour = life.most_vigour
+        injuries.mend(life, life.reels)  # and one level of a concussion
     elif thing == GREEN:
         life.stamina = life.most_stamina
     elif thing in tonics.RAISES:
@@ -742,9 +743,14 @@ def fresh(life: Life) -> bool:
 
 @confirm
 def claim(who: Person, which: int) -> bool:
-    """Take what a finished quest brings. In survival they bring nothing."""
+    """Take what a finished quest brings, all of it or nothing. It waits for as long as it has to."""
     life = who.life
-    if not 0 <= which < len(QUESTS) or life.survival or life.claimed >> which & 1 or not QUESTS[which].done(life) or not QUESTS[which].brings:
+    if not 0 <= which < len(QUESTS) or QUESTS[which] not in waiting(life):
+        return False
+    bag: Bag | None = life.bag
+    for thing, many in QUESTS[which].brings:
+        bag = with_more(bag, thing, many) if bag is not None else None
+    if bag is None:
         return False
     life.claimed |= 1 << which
     for thing, many in QUESTS[which].brings:
