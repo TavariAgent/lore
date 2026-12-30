@@ -28,7 +28,8 @@ MATERIALS: Final = (
     "amber", "quartz",
     "bottled sprite", "bottled sulfuric sprite", "bottled calcite sprite", "bottled thermite sprite", "blasting charge", "frost bomb", "thermite charge", "storm jar",
     "spectral hide", "frost hide", "infernal hide", "greens", "bandage", "splint",
-    "war draught", "hunt draught", "mind draught", "work draught", "forge draught")  # new ones go last: a bag in a save knows them by number
+    "war draught", "hunt draught", "mind draught", "work draught", "forge draught",
+    "cotton", "wool", "cloth")  # new ones go last: a bag in a save knows them by number
 (NOTHING, WOOD, STICK, FIBRE, STONE, FLINT, HERB, MUSHROOM, BERRIES, HIDE, BONE, JELLY, EARTH, COAL, COPPER_ORE, TIN_ORE, IRON_ORE,
  MITHRIL_ORE, PLANK, CORD, LEATHER, BRICK, CHARCOAL, COPPER, BRONZE, IRON, STEEL, MITHRIL, ARROW, RED, GREEN, BLUE, EMBER_GLASS,
  TIDE_GLASS, MOSS_GLASS, VOLCANIC, GLASS, CRUCIBLE, MOLTEN, BOAT, ENGINE, LAMP,
@@ -37,12 +38,13 @@ MATERIALS: Final = (
  AMBER, QUARTZ,
  STORM_FLUID, SULFUR_FLUID, CALCITE_FLUID, THERMITE_FLUID, BLASTING, FROST_BOMB, THERMITE, STORM_JAR,
  SPECTRAL_HIDE, FROST_HIDE, INFERNAL_HIDE, GREENS, BANDAGE, SPLINT,
- WAR_DRAUGHT, HUNT_DRAUGHT, MIND_DRAUGHT, WORK_DRAUGHT, FORGE_DRAUGHT) = range(len(MATERIALS))
+ WAR_DRAUGHT, HUNT_DRAUGHT, MIND_DRAUGHT, WORK_DRAUGHT, FORGE_DRAUGHT,
+ COTTON, WOOL, CLOTH) = range(len(MATERIALS))
 
 LININGS: Final = (SPECTRAL_HIDE, FROST_HIDE, INFERNAL_HIDE)  # what may be worked into a piece as it is made: see gems.forged
 
 GEAR: Final = 100
-TIERS: Final = ("wooden", "stone", "bronze", "iron", "steel", "mithril")  # and for armour the second is leather
+TIERS: Final = ("wooden", "stone", "bronze", "iron", "steel", "mithril")  # and for armour the first is cloth, the second leather
 STUFF: Final = (PLANK, STONE, BRONZE, IRON, STEEL, MITHRIL)
 WORTH: Final = (60, 80, 100, 130, 165, 215)  # percent of what bronze does
 FAMILIES: Final = ("sword", "wand", "beads", "bow", "daggers", "ember staff", "tide staff", "moss staff", "greatsword", "fists",
@@ -51,6 +53,7 @@ FAMILIES: Final = ("sword", "wand", "beads", "bow", "daggers", "ember staff", "t
  BOOTS, SHOVEL, HAMMER, RUNE, ORB, WAR_HAMMER) = range(len(FAMILIES))
 WEAPONS: Final = (*range(SWORD, FISTS), WAR_HAMMER)
 ARMOUR: Final = range(HELM, BOOTS + 1)
+ROBES: Final = {HELM: "hood", COAT: "robe", LEGGINGS: "skirt", BOOTS: "shoes"}  # what those are called in cloth
 GUARD: Final = {HELM: 3, COAT: 6, LEGGINGS: 4, BOOTS: 2}  # what a piece of bronze takes off, see `softened`
 
 
@@ -131,6 +134,10 @@ def tier_of(thing: int) -> int:
     return (plain(thing) - GEAR) % 10
 
 
+def is_cloth(thing: int) -> bool:
+    return family_of(thing) in ARMOUR and tier_of(thing) == 0
+
+
 def real(thing: int) -> bool:
     if 0 < thing < len(MATERIALS):
         return True
@@ -160,11 +167,13 @@ def broken(thing: int) -> bool:
 def called(thing: int) -> str:
     if thing < GEAR:
         return MATERIALS[thing].capitalize()
-    stuff = "" if family_of(thing) == ORB else "leather" if family_of(thing) in ARMOUR and tier_of(thing) == 1 else TIERS[tier_of(thing)]
+    worn, tier = family_of(thing) in ARMOUR, tier_of(thing)
+    stuff = "" if family_of(thing) == ORB else ("cloth", "leather")[tier] if worn and tier < 2 else TIERS[tier]
+    name = ROBES[family_of(thing)] if is_cloth(thing) else FAMILIES[family_of(thing)]
     from . import mods
     made = make_of(thing)
     word, last = mods.titled(made) if made.mods else (QUALITIES[made.quality], "")
-    return " ".join(f"{word} {stuff} {FAMILIES[family_of(thing)]}{last}".split()).capitalize()
+    return " ".join(f"{word} {stuff} {name}{last}".split()).capitalize()
 
 
 def an(word: str) -> str:
@@ -270,6 +279,11 @@ def in_arms(life: Life) -> tuple[int, int]:
     return max(tier, 0), max(best(life, SHIELD), least) if spare and life.held != FISTS or spare and life.survival else -1
 
 
+def robed(life: Life) -> int:
+    """How many pieces of cloth they wear that still hold together: what hoods and robes are for, see bars.py."""
+    return sum(is_cloth(thing) and not broken(thing) for thing in life.worn)
+
+
 def softened(life: Life, damage: int) -> int:
     """What is left of a blow once the armour has had its share. Twice the armour never halves it twice."""
     guard = sum(GUARD[family_of(thing)] * WORTH[tier_of(thing)] // 100 for thing in life.worn if not broken(thing))
@@ -321,7 +335,7 @@ RECIPES: Final = (
     Recipe(CORD, 1, ((FIBRE, 3),), "", "crafting"), Recipe(PLANK, 2, ((WOOD, 1),), "", "crafting"),
     Recipe(STICK, 4, ((WOOD, 1),), "", "crafting"), Recipe(FLINT, 1, ((STONE, 2),), "", "crafting"),
     Recipe(ARROW, 8, ((STICK, 2), (FLINT, 1), (FIBRE, 1)), "", "fletching"), Recipe(ARROW, 24, ((STICK, 3), (IRON, 1), (FIBRE, 2)), "bench", "fletching", 6),
-    Recipe(LEATHER, 1, ((HIDE, 1), (JELLY, 1)), "", "crafting"), Recipe(BRICK, 2, ((STONE, 3),), "bench", "crafting"),
+    Recipe(LEATHER, 1, ((HIDE, 1), (FIBRE, 2)), "tanning rack", "crafting"), Recipe(BRICK, 2, ((STONE, 3),), "bench", "crafting"),
     Recipe(CHARCOAL, 2, ((WOOD, 3),), "furnace", "smithing"), Recipe(COPPER, 1, ((COPPER_ORE, 2), (CHARCOAL, 1)), "furnace", "smithing"),
     Recipe(BRONZE, 3, ((COPPER_ORE, 4), (TIN_ORE, 2), (CHARCOAL, 2)), "furnace", "smithing", 1),
     Recipe(IRON, 1, ((IRON_ORE, 2), (CHARCOAL, 2)), "furnace", "smithing", 5), Recipe(STEEL, 1, ((IRON, 2), (COAL, 3)), "furnace", "smithing", 14),
@@ -337,7 +351,7 @@ RECIPES: Final = (
     Recipe(ROAST_MEAT, 1, ((RAW_MEAT, 1),), "campfire", "crafting"), Recipe(STEW, 1, ((RAW_MEAT, 1), (MUSHROOM, 2), (HERB, 1), (FULL_FLASK, 1)), "campfire", "crafting"),
     Recipe(STEW, 1, ((GREENS, 4), (MUSHROOM, 2), (HERB, 1), (FULL_FLASK, 1)), "campfire", "crafting"),
     Recipe(FLASK, 1, ((LEATHER, 1), (CORD, 1)), "", "crafting"), Recipe(FULL_FLASK, 1, ((ICE, 1), (FLASK, 1)), "campfire", "crafting"),
-    Recipe(CANVAS, 1, ((FIBRE, 8), (CORD, 1)), "bench", "crafting", 1),
+    Recipe(CANVAS, 1, ((FIBRE, 8), (CORD, 1)), "loom", "crafting", 1),
     Recipe(BLASTING, 2, ((SULFUR_FLUID, 1), (CHARCOAL, 4), (CANVAS, 1)), "cauldron", "alchemy"), Recipe(FROST_BOMB, 2, ((CALCITE_FLUID, 1), (FROST_CRYSTAL, 1), (GLASS, 1)), "cauldron", "alchemy"),
     Recipe(THERMITE, 1, ((THERMITE_FLUID, 1), (IRON_ORE, 2), (CANVAS, 1)), "cauldron", "alchemy"), Recipe(STORM_JAR, 2, ((STORM_FLUID, 1), (GLASS, 1), (COPPER, 1)), "cauldron", "alchemy"),
     Recipe(gear(ORB, 0), 1, ((GLASS, 6), (SPIRIT_LAMP, 1), (COPPER, 4), (SAPPHIRE, 1)), "bench", "crafting", 4),
@@ -347,7 +361,9 @@ RECIPES: Final = (
     Recipe(HUNT_DRAUGHT, 2, ((BERRIES, 6), (GREENS, 3), (HERB, 3), (FULL_FLASK, 1)), "cauldron", "alchemy"),
     Recipe(MIND_DRAUGHT, 2, ((HERB, 6), (JELLY, 4), (FULL_FLASK, 1)), "cauldron", "alchemy", 1),
     Recipe(WORK_DRAUGHT, 2, ((BERRIES, 5), (MUSHROOM, 4), (FULL_FLASK, 1)), "cauldron", "alchemy"),
-    Recipe(FORGE_DRAUGHT, 2, ((CHARCOAL, 3), (SULFUR, 1), (HERB, 3), (FULL_FLASK, 1)), "cauldron", "alchemy", 1), *_mauls())
+    Recipe(FORGE_DRAUGHT, 2, ((CHARCOAL, 3), (SULFUR, 1), (HERB, 3), (FULL_FLASK, 1)), "cauldron", "alchemy", 1), *_mauls(),
+    Recipe(CLOTH, 2, ((COTTON, 3),), "loom", "crafting"), Recipe(CLOTH, 3, ((WOOL, 2),), "loom", "crafting"), Recipe(CLOTH, 1, ((FIBRE, 6),), "loom", "crafting"),
+    *(Recipe(gear(family, 0), 1, ((CLOTH, much), (CORD, 1)), "loom", "crafting") for family, much in ((HELM, 2), (COAT, 6), (LEGGINGS, 4), (BOOTS, 2))))
 
 
 def known(life: Life, recipe: Recipe) -> bool:
@@ -367,4 +383,4 @@ GIVES: Final[dict[str, tuple[tuple[int, int, int], ...]]] = {
     "emerald": ((EMERALD, 1, 3), (STONE, 2, 4)), "sulfur": ((SULFUR, 3, 6), (STONE, 1, 3)),
     "amber": ((AMBER, 1, 3), (COAL, 1, 3)), "quartz": ((QUARTZ, 1, 3), (STONE, 2, 4)),
     "greens": ((GREENS, 2, 4),), "bramble": ((BERRIES, 3, 7), (STICK, 0, 2)),
-    "coral": ((BONE, 1, 3), (STONE, 0, 2))}
+    "coral": ((BONE, 1, 3), (STONE, 0, 2)), "cotton": ((COTTON, 2, 5),)}

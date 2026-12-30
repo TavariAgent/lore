@@ -6,7 +6,9 @@ from typing import Final, NamedTuple
 
 from ..world import grass
 from ..world.confirm import Person
-from ..world.crafts import ARMS, FAR_PLAN, allowed, force, held_up, may_build
+from ..world.crafts import ARMS, FAR_PLAN, allowed, force, has_edge, held_up, may_build
+from ..world.creatures import Glimpse, Mood
+from ..world.herds import SHEEP
 from ..world.planet import apart
 from ..world.plants import KINDS, Plant
 from ..world.ring import STEPS_PER_M
@@ -31,6 +33,18 @@ class Aim(NamedTuple):
     magma: Place | None = None
     water: str = ""  # which kind of it: see needs.at_water
     grass: tuple[int, int] | None = None  # a patch of it: see world/grass.py
+    sheep: Glimpse | None = None
+
+
+def sheep_at(near: tuple[Glimpse, ...], eye: Place, look: tuple[int, int, int]) -> Glimpse | None:
+    """The sheep one looks at, within reach of a pair of shears."""
+    long = max(1, math.isqrt(sum(part * part for part in look)))
+    for far in range(_PACE, ARMS + STEPS_PER_M, 2 * _PACE):
+        x, y, z = (at + part * far // long for at, part in zip(eye, look, strict=True))
+        for each in near:
+            if each.kind == SHEEP and each.mood != Mood.DOWN and math.hypot(*apart(each.x, each.y, x, y)) < STEPS_PER_M * 3 // 4 and 0 < z - each.z < each.size * 5 // 4:
+                return each
+    return None
 
 
 def aimed(who: Person, eye: Place, look: tuple[int, int, int], magma_at: Callable[[int, int, int], bool] = lambda _x, _y, _z: False) -> Aim:
@@ -80,6 +94,8 @@ def slipped(work: Work | None, life: Life, fly: bool) -> tuple[str, str] | None:
 def hint(who: Person, aim: Aim) -> str:
     """What could be done with it, in one line."""
     use, take, lock, down = (f"[{name}]" for name in ("use", "take", "lock", "unbuild"))
+    if aim.sheep is not None:
+        return "Sheep: shorn, and its wool is growing" if aim.sheep.bare else f"Sheep  {use} shear it" if has_edge(who.life) else "Sheep: a blade would take its wool"
     if aim.magma is not None:
         held, room = count(who.life.bag, CRUCIBLE), HOLDS * count(who.life.bag, CRUCIBLE) - count(who.life.bag, MOLTEN)
         return f"Magma  {use} fill a crucible" if room > 0 else "Magma: your crucibles are full" if held else "Magma: a crucible would hold it"
@@ -121,7 +137,7 @@ def hint(who: Person, aim: Aim) -> str:
         full = f"{len(work.bag) // 2} of {work.piece.slots} slots, {weight(work.bag) // 10} of {work.piece.bears:,} kg"
         return f"{name}: {full}  {use} look inside  {take} {'let go' if who.life.dragging == work.number else 'pull it'}"
     does = {"iron door": "shut" if work.open else "open", "steel door": "shut" if work.open else "open", "brazier": "cook", "door": "shut" if work.open else "open", "gate": "shut" if work.open else "open", "chest": "look inside", "bed": "wake up here from now on",
-            "bench": "work", "furnace": "work", "anvil": "work", "campfire": "cook", "cauldron": "brew"}.get(work.piece.name, "")
+            "bench": "work", "furnace": "work", "anvil": "work", "campfire": "cook", "cauldron": "brew", "loom": "weave", "tanning rack": "tan"}.get(work.piece.name, "")
     return f"{name}" + (f"  {use} {does}" if does else "") if does else ""
 
 

@@ -1048,6 +1048,10 @@ class Server:
             east, north, up = rite.row
             self.charges.throw(rite.kind, by, rite.at, (east, north, up))
             return
+        if rite.what == "shear":
+            if self.wild and (many := herds.shear(self.wild, rite.at[0], body)):
+                self._hand(mine, Gift(mine.person.tick + WARNING, things.WOOL, many))
+            return
         if rite.what == "scoop":
             x, y, z = rite.at
             lava = any(self._ground.molten(x + dx, y + dy) for dx, dy in ((0, 0), (STEPS_PER_M, 0), (-STEPS_PER_M, 0), (0, STEPS_PER_M), (0, -STEPS_PER_M)))

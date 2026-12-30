@@ -11,6 +11,7 @@ from world_base.world.actions import counter, hold_back, swing
 from world_base.world.blade import LOOK
 from world_base.world.combat import FISTS, Event
 from world_base.world.creatures import BEATS, Glimpse, Mood
+from world_base.world.herds import WOLF
 from world_base.world.duelists import RANKS, STYLES, UP, built
 from world_base.world.energy import FORCE
 from world_base.world.life import POINT, asks
@@ -203,7 +204,26 @@ def test_an_archer_keeps_away_and_what_it_shoots_flies():
         live(table, me, ticks=8)
         flew += any(by == -c.number for by, *_ in table.server.wild.flames_near(me.body))
     assert flew and me.life.vigour < me.life.most_vigour and c.health == c.most and me.link.refused == 0
-    assert math.hypot(c.x - me.body.x, c.y - me.body.y) > 8 * M
+    assert math.hypot(c.x - me.body.x, c.y - me.body.y) > 7 * M  # it began at 6, and is between 7.5 and 10 by then, whatever the dice
+
+
+def test_a_stray_arrow_starts_no_quarrel_between_friends():
+    table, me, archer = ring(ARCHER, 4, far=9)
+    tough(table, me)
+    wild = table.server.wild
+    friend = wild.add(SKELETON, me.body.x, me.body.y + 5 * M, me.body.z)
+    duelists.ready(friend, built(SWORDSMAN, 4, 1))
+    friend.until = 10 ** 9
+    wild.hurt(friend.number, 5 * POINT, biter=archer.number)
+    assert friend.health < friend.most and not friend.foe
+    came = 0
+    for _ in range(12 * 8):
+        live(table, me, ticks=8)
+        came += any(t.arm for t in me.threats.values())
+    assert came and not friend.foe and not archer.foe and me.link.refused == 0
+    wolf = wild.add(WOLF, friend.x, friend.y + M, friend.z)
+    wild.hurt(friend.number, POINT, biter=wolf.number)
+    assert friend.foe == wolf.number  # that one is another matter
 
 
 def test_one_with_a_name_has_what_goes_with_it():

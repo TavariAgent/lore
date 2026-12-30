@@ -121,6 +121,12 @@ PIECES: Final = (
     Piece("ward totem", "It takes a fifth off every blow near it", (), ((-2, -2, 0, 2, 2, 1), (-1, -1, 1, 1, 1, 5), (-2, -1, 5, 2, 1, 6), (-3, -1, 6, 3, 1, 12), (-2, -1, 12, 2, 1, 13)), "stone", 30, wild=True),
     Piece("hearth totem", "Health and stamina come back near it, slowly", (), ((-2, -2, 0, 2, 2, 1), (-1, -1, 1, 1, 1, 10), (-2, -2, 10, 2, 2, 13)), "brick", 30, glow=5, wild=True),
     Piece("watch totem", "It gives light, and what hunts does not notice whoever is near", (), ((-2, -2, 0, 2, 2, 1), (-1, -1, 1, 1, 1, 15), (-2, -1, 13, 2, 1, 17)), "metal", 30, glow=9, wild=True),
+    Piece("tanning rack", "Where hides are stretched, and become leather", ((STICK, 8), (CORD, 3)),
+          ((-6, -1, 0, -5, 1, 12), (5, -1, 0, 6, 1, 12), (-7, -1, 11, 7, 1, 12), (-5, -1, 2, 5, 1, 3), (-4, 0, 3, 4, 1, 10), (-6, 1, 0, -5, 4, 1), (5, 1, 0, 6, 4, 1), (-6, -4, 0, -5, -1, 1), (5, -4, 0, 6, -1, 1)),
+          hale=20, station="tanning rack"),
+    Piece("loom", "It makes cloth of cotton, wool or fibre, and canvas", ((PLANK, 6), (STICK, 4), (CORD, 4)),
+          ((-6, -4, 0, -5, 4, 7), (5, -4, 0, 6, 4, 7), (-6, 2, 7, -5, 4, 13), (5, 2, 7, 6, 4, 13), (-6, 2, 12, 6, 4, 13), (-5, -4, 5, 5, -2, 7), (-4, -2, 6, 4, 3, 7), (-4, 3, 7, 4, 4, 12), (-5, -1, 1, 5, 1, 2)),
+          station="loom"),
 )
 BY_NAME: Final = {piece.name: i for i, piece in enumerate(PIECES)}
 GHOST: Final = BY_NAME["ghost step"]

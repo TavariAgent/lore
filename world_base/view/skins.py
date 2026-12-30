@@ -43,6 +43,7 @@ SKINS: Final[dict[str, tuple[tuple[int, int, int], float, str, tuple[int, int, i
     "barred": ((255, 96, 76), 0.05, "g", (255, 205, 190), 0),
     "coral": ((224, 92, 104), 0.20, "o", (255, 176, 160), 18), "sun coral": ((236, 158, 62), 0.20, "o", (255, 222, 140), 18),
     "sea fan": ((138, 82, 176), 0.20, "o", (206, 160, 232), 18),
+    "cotton": ((238, 236, 226), 0.10, "o", (255, 255, 252), 20),
     "marked": ((255, 196, 72), 0.05, "g", (255, 236, 170), 0), "held": ((214, 246, 255), 0.05, "g", (255, 255, 255), 0),
 }
 METALS: Final = "metal", "iron plate", "steel plate"  # these ring

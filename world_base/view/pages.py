@@ -47,7 +47,7 @@ PLACED: Final[tuple[Ink, ...]] = ((150, 190, 255, 255), (150, 225, 210, 255), (2
 DRAWS: Final = {"force": "force", "fire": "fire", "cold": "cold", "guard": "guard", "blood": "health and thirst", "speed": "speed", "mind": "mana, rest and learning", "craft": "good work", "keen": "critical hits", "power": "Power", "shock": "lightning"}
 MEASURING, MEASURED = "Measuring", "Measured"  # while this computer is measured nothing of the menu is drawn, and then the table is: see measure.py
 _HIDDEN: Final = ("Chest", "Lock", MEASURING, MEASURED)  # pages that are not in the row, unless one is on them
-_STATIONS: Final = ("", "campfire", "bench", "furnace", "anvil", "cauldron")
+_STATIONS: Final = ("", "campfire", "bench", "tanning rack", "loom", "furnace", "anvil", "cauldron")
 
 
 def tier_of_bar(bar: int) -> int:
@@ -514,7 +514,7 @@ class Menu:
 
     def _craft(self) -> tuple[Column, ...]:
         me, life = self.game.me, self.game.me.life
-        names = {"": "By hand", "campfire": "Campfire", "bench": "Bench", "furnace": "Furnace", "anvil": "Anvil", "cauldron": "Cauldron"}
+        names = {"": "By hand", "campfire": "Campfire", "bench": "Bench", "tanning rack": "Tanning rack", "loom": "Loom", "furnace": "Furnace", "anvil": "Anvil", "cauldron": "Cauldron"}
         where = [Entry(names[each], "" if not each else "beside you" if station_near(me, each) else "", do=partial(self._stand, each), on=each == self.at)
                  for each in _STATIONS]
         where += [Entry(""), Entry("Recipes show themselves once you have held what they begin with.", ink=FAINT, size=13)]
@@ -524,7 +524,8 @@ class Menu:
         for i, recipe in enumerate(RECIPES):
             if recipe.at == self.at and known(life, recipe):
                 can = not can_make(me, recipe)
-                rows.append(Entry(called(recipe.makes), f"x{recipe.many}" if recipe.many > 1 else "", ink=INK if can else FAINT, thing=recipe.makes,
+                more = sum(each.makes == recipe.makes and each.at == recipe.at for each in RECIPES) > 1  # then say which
+                rows.append(Entry(called(recipe.makes) + (f" from {called(recipe.of[0][0]).lower()}" if more else ""), f"x{recipe.many}" if recipe.many > 1 else "", ink=INK if can else FAINT, thing=recipe.makes,
                                   do=partial(self._pick, i), on=i == self.recipe))
         detail: list[Entry] = []
         if 0 <= self.recipe < len(RECIPES):

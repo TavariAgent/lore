@@ -222,6 +222,20 @@ def _stalks(d: Dice, leaf: str, tall: int) -> Shape:
     return shape
 
 
+def _cotton(d: Dice) -> Shape:
+    """Low branches, with a white tuft at the end of each."""
+    shape = Shape(16, skin="stalk", leaf="cotton")
+    for _ in range(d.roll(2, 3)):
+        x, y, up = d.roll(-6, 6), d.roll(-6, 6), d.roll(9, 13)
+        shape.solid.append((x, y, -3, x + 1, y + 1, up))
+        shape.leaves.append((x, y, up, 1, 1))
+        for east, north in _WAYS:
+            high = d.roll(4, up - 2)
+            shape.solid.append((min(x, x + east * 3), min(y, y + north * 3), high, max(x, x + east * 3) + 1, max(y, y + north * 3) + 1, high + 1))
+            shape.leaves.append((x + east * 3, y + north * 3, high + 1, 1, 1))
+    return shape
+
+
 def _greens(d: Dice) -> Shape:
     """Broad leaves, close to the ground, round a heart."""
     shape = Shape(16, skin="stalk", leaf="leaf")
@@ -309,6 +323,8 @@ def shapes(kind: str) -> tuple[Shape, ...]:
                 shape = _bush(d, "leaf")
             case "flax":
                 shape = _stalks(d, "dry", 16)
+            case "cotton":
+                shape = _cotton(d)
             case "herb":
                 shape = _stalks(d, "petal", 9)
             case "greens":

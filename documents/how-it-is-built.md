@@ -695,7 +695,7 @@ In `world_base/world`, which never needs a GPU (`world_base/view` does):
 | `grass.py` | where grass grows, and how thick |
 | `damp.py` | gas in old mines, and how it burns |
 | `energy.py` | joules: kinds of energy, what armour turns aside and what it takes |
-| `herds.py` | deer, wolves and wardens |
+| `herds.py` | deer, sheep, wolves and wardens |
 | `nights.py` | how many come at night: the packs of a square, and what becomes of them |
 | `blows.py` | what a blow does beside the harm: the table of cuts, gouges, breaks and pushes, and how far a shove goes |
 | `arms.py` | what a swing or a shot is worth, for players and for whatever fights as they do |
@@ -904,9 +904,13 @@ goes on from cell to cell, shared by however many the front has, and one part in
 
 `herds.py`. A `Kind` with the manner `roams`. A deer is what a rabbit is, with more breath and without a lunge, and its `kin` says which: the numbers are those of `creatures.KIN`. A wolf looks for whatever is `hostile` and bites it. `PACK` is how many come, the smaller of two throws, and `SPREAD` how far apart. When a player strikes an animal, everyone in its pack has a `grudge` and is `sore` for a while: deer keep farther away, and wolves use the same `Threat` as everything else.
 
+**Sheep** go about as deer do, but mind people only while they are `sore`. Shearing is a rule on the client's side that knows nothing: `crafts.shear` leaves a `Rite`, `herds.shear` on the server looks whether that one is near and has wool, and what it gives comes back as a `Gift`, as with a bucket of water. `Creature.shorn` is the beat at which the wool is back, and `Glimpse.bare` tells everybody who sees it.
+
 **What taming needs.** An animal that belongs to somebody has to be written down: a number, an owner, a level, who its parents were and what it is bonded to. The nearest thing there is to that is a wagon, a `Work` that moves. An egg is a `Work` that does not, with a time in it. So the way is short: the animal is a `Creature` while somebody is near, and a row in the save otherwise, as an elite is.
 
 **Hides.** `craft` takes a lining, and the server's roll (`gems.forged`) has it added. `mods.lined` then makes sure one modifier has a tag of the hide's.
+
+**Cloth is the first tier of armour.** Leather was always the second, and nothing had the first, so robes are no new family and no save had to change. `things.is_cloth` asks for it, `bars.ROBED` is what each piece adds to mana and focus, `figures.ROBES` is how it looks: in the wearer's own colours, not in those of a metal.
 
 ## What the dead leave
 

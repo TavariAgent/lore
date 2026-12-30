@@ -111,7 +111,8 @@ def test_two_people_meet_talk_and_dig(host):
     heard = la._seen
     assert until(lambda: dig(b, 0, 19661, -62517), (a, la), (b, lb))
     assert until(lambda: la._seen > heard, (a, la), (b, lb))
-    assert la.refused == lb.refused == 0 and la.confirmed > 0, [guest.flags for guest in host.server.guests.values()]
+    assert until(lambda: la.confirmed > 0, (a, la), (b, lb))
+    assert la.refused == lb.refused == 0, [guest.flags for guest in host.server.guests.values()]
 
 
 def test_someone_who_leaves_comes_back_where_they_were(host):

@@ -374,9 +374,9 @@ def test_a_meadow_fills_and_empties():
     table = Meadow(crowd=True)
     me, _ = table.sit()
     table.pass_time(me, ticks=30 * TICKS)
-    count = len(table.wild.creatures)
-    assert count == RABBIT.crowd
-    for each in table.wild.creatures.values():
+    rabbits = [each for each in table.wild.creatures.values() if each.kind == 0]
+    assert len(rabbits) == RABBIT.crowd
+    for each in rabbits:
         assert LAND.biome(each.x, each.y).split()[0] in RABBIT.homes
     table.guest(me.link).person.body.x += 900 * M
     table.wild._settle(dict([(1, table.guest(me.link).person)]))

@@ -3,6 +3,7 @@
 - **Earthborn deer** live wherever there is land. They run from people and from slimes, and are meat, bone and hide.
 - **Frost deer** and **spectral deer** walk the ice of the poles, and **infernal deer** the slopes of the volcano, and seldom the ice. Their hides have something in
   them: worked into a piece as it is made, they make it far likelier to come out magical, and what is in it then is of their kind (gems.py). Thrown at one, they draw the same (mods.py).
+- **Sheep** graze in small flocks where there is grass, and let people come up to them until somebody strikes one. Whoever has a blade can shear them, and the wool grows again.
 - **Wolves** go about in packs. They let people be, and come to have a look at them. Whatever hunts people, they hunt. Whoever strikes one has its whole pack to deal with, for a while.
 - **Wardens** are people. They come by night in twos and threes to where too many things are about (nights.py), go from one to the next, and stay near whoever is there in between.
   They have weapons and armour like the skeletons that fence, and are drawn as people are. Nothing a player does hurts them.
@@ -31,11 +32,15 @@ if TYPE_CHECKING:
     from .confirm import Person
 
 M: Final = STEPS_PER_M
-DEER, WOLF, WARDEN = (next(i for i, kind in enumerate(KINDS) if kind.name == name) for name in ("Deer", "Wolf", "Warden"))
+DEER, WOLF, WARDEN, SHEEP = (next(i for i, kind in enumerate(KINDS) if kind.name == name) for name in ("Deer", "Wolf", "Warden", "Sheep"))
 EARTHBORN, INFERNAL, FROST, SPECTRAL = 0, 1, 2, 6  # kins of deer: the first three are those of everything else, see creatures.KIN
 CALLED: Final = {EARTHBORN: "Earthborn Deer", INFERNAL: "Infernal Deer", FROST: "Frost Deer", SPECTRAL: "Spectral Deer"}
 ROOM: Final = 4  # deer near one player, before no more come
 OFTEN: Final = 0.04  # that some do in a second, while there is room
+PASTURES: Final = "Grassland", "Savanna"  # and their mountains and ravines
+FLOCK: Final = (3, 6)
+GROWS: Final = 600 * BEATS  # until a shorn sheep has its wool again
+REACH: Final = 9 * M // 2  # from how far it can be shorn, which allows for what the way to the server takes
 PACKS: Final = {"Forest": 0.016, "Tundra": 0.016, "Mountains": 0.016, "Giant": 0.016, "Snow": 0.016, "Jungle": 0.010}  # the same for wolves, by what the land is called
 ELSEWHERE: Final = 0.005
 SMELLS: Final = 32 * M  # a wolf, what hunts people
@@ -43,7 +48,7 @@ SORE: Final = 20 * BEATS  # and so long it minds being struck
 VISITS: Final = 26 * M  # it comes to see who that is
 SITS: Final = 7 * M
 PACK: Final = (3, 15)  # wolves in one. Smaller ones are more common
-SPREAD: Final = {DEER: 4 * M, WOLF: 14 * M, WARDEN: 3 * M}  # how far apart they come, each way
+SPREAD: Final = {DEER: 4 * M, WOLF: 14 * M, WARDEN: 3 * M, SHEEP: 6 * M}  # how far apart they come, each way
 
 
 def named(kind: int, kin: int) -> str:
@@ -93,12 +98,14 @@ def gather(wild: Wild, body: Body) -> None:
     ground, dice = wild.ground, wild.dice
     if abs(body.z - ground.height(body.x, body.y)) > 40 * M:
         return
-    near = [c.kind for c in wild.creatures.values() if c.kind in (DEER, WOLF, WARDEN) and far_from(body, c) < SEEN]
+    near = [c.kind for c in wild.creatures.values() if c.kind in (DEER, WOLF, WARDEN, SHEEP) and far_from(body, c) < SEEN]
     busy = fiends.dark(wild, body.x, body.y) and fiends.host_at(wild, body.x, body.y).crowded
     if busy and WARDEN not in near and dice.random() < WALK:
         _come(wild, body, WARDEN, dice.randint(2, 3))
     if near.count(DEER) < ROOM - 1 and dice.random() < OFTEN:
         _come(wild, body, DEER, dice.randint(1, 3))
+    if SHEEP not in near and dice.random() < OFTEN / 2 and any(word in ground.biome(body.x, body.y) for word in PASTURES):
+        _come(wild, body, SHEEP, dice.randint(*FLOCK))
     if WOLF not in near and not wild.spares(body.x, body.y) and dice.random() < (CALL if busy else 1) * max(
             (often for word, often in PACKS.items() if word in ground.biome(body.x, body.y)), default=ELSEWHERE):
         _come(wild, body, WOLF, min(dice.randint(*PACK), dice.randint(*PACK)))
@@ -129,10 +136,19 @@ def live(wild: Wild, c: Creature, people: Mapping[int, Person]) -> tuple[int, Th
     return None
 
 
+def shear(wild: Wild, number: int, body: Body) -> int:
+    """Take the wool off this one, if it is a sheep, near enough and has any. Says how much there was."""
+    c = wild.creatures.get(number)
+    if c is None or c.kind != SHEEP or c.mood == Mood.DOWN or c.shorn > wild.beat or math.hypot(*apart(body.x, body.y, c.x, c.y)) > REACH or abs(body.z - c.z) > REACH:
+        return 0
+    c.shorn = wild.beat + GROWS
+    return wild.dice.randint(2, 4) + c.level // 25
+
+
 def _deer(wild: Wild, c: Creature, people: Mapping[int, Person]) -> None:
-    """It eats, looks up, and is off."""
+    """It eats, looks up, and is off. Sheep mind people only once somebody has struck one of them."""
     kind, wary = KINDS[c.kind], KINDS[c.kind].wary * (2 if c.sore or c.mood == Mood.FLEE else 1)
-    scares: list[Body | Creature] = [person.body for person in people.values() if not person.life.down and far_from(person.body, c) < wary]
+    scares: list[Body | Creature] = [person.body for person in people.values() if (c.kind != SHEEP or c.sore) and not person.life.down and far_from(person.body, c) < wary]
     scares += [each for each in wild.creatures.values() if hostile(each) and far_from(each, c) < kind.close * 2]
     if not scares:
         c.feel(Mood.GRAZE)

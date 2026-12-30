@@ -182,8 +182,8 @@ IN_HANDS: Final = {  # by family: what is in the right hand, and in the left if 
     9: (Part("sword", _HAND, (Box(5, -1, 12, 6, 0, 13, SKIN),), "arm_right"), None),
     21: (Part("sword", _HAND, (Box(5, -6, 12, 6, 15, 13, LEATHER), Box(4, 14, 8, 7, 18, 17, BLADE), Box(4, 13, 7, 7, 19, 9, BLADE), Box(5, -7, 11, 6, -6, 14, HORN)), "arm_right"), _EMPTY_LEFT)}
 SHIELD_PART: Final = Part("shield", (-5.5, 0, 13), (
-    Box(-10, 2, 8, -1, 3, 19, LEATHER), Box(-9, 2, 7, -2, 3, 20, LEATHER), Box(-10, 2, 8, -9, 4, 19, PLATE),
-    Box(-2, 2, 8, -1, 4, 19, PLATE), Box(-7, 3, 12, -4, 4, 15, PLATE)), "arm_left")
+    Box(-10, 3, 8, -1, 4, 19, LEATHER), Box(-9, 3, 7, -2, 4, 20, LEATHER), Box(-10, 3, 8, -9, 5, 19, PLATE),
+    Box(-2, 3, 8, -1, 5, 19, PLATE), Box(-7, 4, 12, -4, 5, 15, PLATE)), "arm_left")  # before a coat, not in the plane of it
 _SLEEVE: Final = Part("plate_left", (-5.5, 0, 21), (Box(-8, -3, 18, -3, 2, 23, PLATE),), "arm_left")
 _SHOE: Final = Part("boot_left", (-2, 0, 13), (Box(-5, -3, 0, 0, 4, 4, PLATE),), "shin_left")
 WORN_PARTS: Final = {  # by family, over whatever body there is
@@ -191,6 +191,15 @@ WORN_PARTS: Final = {  # by family, over whatever body there is
     14: (Part("coat", (0, 0, 13), (Box(-5, -3, 14, 5, 3, 23, PLATE),), "body"), _SLEEVE, _SLEEVE.mirrored("plate_right", "arm_right")),
     15: (Part("skirt", (0, 0, 13), (Box(-5, -3, 10, 5, 3, 14, PLATE),), "body"),),
     16: (_SHOE, _SHOE.mirrored("boot_right", "shin_right"))}
+_WIDE: Final = Part("plate_left", (-5.5, 0, 21), (Box(-8, -3, 16, -3, 2, 23, CLOTH), Box(-9, -4, 12, -3, 3, 17, CLOTH), Box(-9, -4, 12, -3, 3, 13, HORN)), "arm_left")
+_HEM: Final = Part("skirt_left", (-2, 0, 13), (Box(-5, -3, 4, 0, 3, 10, CLOTH), Box(-6, -4, 3, 0, 4, 7, CLOTH), Box(-6, -4, 3, 0, 4, 4, HORN)), "leg_left")
+_SOFT: Final = Part("boot_left", (-2, 0, 13), (Box(-5, -3, 0, 0, 4, 2, LEATHER), Box(-5, -3, 2, 0, 1, 4, LEATHER)), "shin_left")
+ROBES: Final = {  # the same of cloth, in the colours of whoever wears it
+    13: (Part("helm", (0, 0, 22), (Box(-4, -4, 21, 4, -3, 30, CLOTH), Box(-4, -4, 29, 4, 3, 30, CLOTH), Box(-4, -4, 21, -3, 2, 30, CLOTH), Box(3, -4, 21, 4, 2, 30, CLOTH),
+                                   Box(-2, -6, 27, 2, -4, 30, CLOTH), Box(-4, 2, 29, 4, 3, 30, HORN)), "head"),),
+    14: (Part("coat", (0, 0, 13), (Box(-5, -3, 13, 5, 3, 23, CLOTH), Box(-1, 3, 13, 1, 4, 23, HORN), Box(-5, -3, 14, 5, 3, 16, LEATHER)), "body"), _WIDE, _WIDE.mirrored("plate_right", "arm_right")),
+    15: (Part("skirt", (0, 0, 13), (Box(-5, -3, 10, 5, 3, 13, CLOTH),), "body"), _HEM, _HEM.mirrored("skirt_right", "leg_right")),
+    16: (_SOFT, _SOFT.mirrored("boot_right", "shin_right"))}
 STUFFS: Final[tuple[Colour, ...]] = (  # wood, stone or leather, bronze, iron, steel, mithril
     (0.55, 0.38, 0.22), (0.48, 0.47, 0.46), (0.78, 0.52, 0.26), (0.60, 0.60, 0.63), (0.78, 0.82, 0.88), (0.52, 0.86, 0.94))
 GEMS: Final[dict[int, Colour]] = {5: (1.0, 0.42, 0.12), 6: (0.25, 0.60, 1.0), 7: (0.45, 0.95, 0.35)}
@@ -209,12 +218,15 @@ def armed(body: Figure, held: int, tier: int, shield: int, worn: tuple[int, ...]
     worn = tuple(plain(thing) for thing in worn)
     parts = [right, left or (SHIELD_PART if shield >= 0 else _EMPTY_LEFT)]
     for thing in worn:
-        parts += WORN_PARTS.get((thing - 100) // 10, ())
+        parts += (WORN_PARTS if (thing - 100) % 10 else ROBES).get((thing - 100) // 10, ())
     best = max([shield, *((thing - 100) % 10 for thing in worn)], default=0)
     own = [((c >> 16) / 255, (c >> 8 & 255) / 255, (c & 255) / 255) for c in colours[:8]] or list(body.palette[:8])
     own += list(body.palette[len(own):8])
     palette = (*own, STUFFS[max(tier, 0)], STUFFS[max(best, 0)], GEMS.get(held, (0.9, 0.9, 0.9)))
-    return replace(body.wearing(*parts), palette=palette)
+    clad = body.wearing(*parts)
+    if any(part.name == "coat" for part in parts):  # it hides the plate of a belly, and lies in the same plane, where both would flicker
+        clad = replace(clad, parts=tuple(part for part in clad.parts if part.name != "plate"))
+    return replace(clad, palette=palette)
 
 
 def _volcanic(figure: Figure) -> Figure:

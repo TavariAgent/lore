@@ -41,7 +41,7 @@ from ..world.body import EYE, TICKS, UNIT, Body
 from ..world.beasts import spirit
 from ..world.combat import BEADS, BOW, CASTERS, GREATSWORD, IN_HAND, MELEE, MOSS_STAFF, WAND, Event, aim_of, gone, window
 from ..world.caves import Caves, Find
-from ..world.crafts import ARMS, POUR_MANA, POURS, STAIR_MANA, MOST_PLANS, batter, bring, crowded, gather, mow, drag, ghost_stairs, outline, pour, raise_totem, rob, scoop, strip, unmoved, use
+from ..world.crafts import ARMS, POUR_MANA, POURS, STAIR_MANA, MOST_PLANS, batter, bring, crowded, gather, mow, drag, ghost_stairs, outline, pour, raise_totem, rob, scoop, shear, strip, unmoved, use
 from ..world.figures import BODIES, Colour
 from ..world.confirm import Facing, Link, Person, Say, Server, Style, enter
 from ..world.net import NoEntry, own_key, visit
@@ -85,7 +85,7 @@ from .fire import CANOPY, Fire, Light, shine
 from .front import Front
 from .kit import Kit
 from .grip import FOLLOW, WAITS, Angles, Grip, way_of
-from .hands import Aim, aimed, hint, middle, planned, slipped
+from .hands import Aim, aimed, hint, middle, planned, sheep_at, slipped
 from .plans import Plans
 from .homes import Homes, Spot
 from .measure import Measure
@@ -618,7 +618,10 @@ class Game:
                 self.say("No mana", f"Sit with {KEYS.spell('meditate')}, and it gathers.", passing=True)
         if not self._held("use") or me.tick < me.ready:
             return
-        if aim.plant is not None:
+        if aim.sheep is not None:
+            if not aim.sheep.bare and shear(me, aim.sheep.creature):
+                self.sound.play("cut", 0.6, self._ears((aim.sheep.x, aim.sheep.y, aim.sheep.z)))
+        elif aim.plant is not None:
             if gather(me, *aim.plant.name):
                 at = aim.plant.x, aim.plant.y, aim.plant.z + STEPS_PER_M
                 self.sound.play("cut" if aim.plant.is_tree else "dig", 0.5, self._ears(at))
@@ -1881,7 +1884,8 @@ class Game:
             self.plan_at = planned(self.me, eye, self.look, self.piece, self.turned, self.lift, self.plans.snap, self.plans.firm)
             self.plans.see(self.me, eye, self.look)
         elif not self.fly and not self.free and self.ground.known(self.body.x, self.body.y, 2 * ARMS):
-            self.aim = aimed(self.me, eye, self.look, self._magma_at)
+            sheep = sheep_at(self.me.sights.get(self.link.beat, ()), eye, self.look)
+            self.aim = Aim(sheep=sheep) if sheep else aimed(self.me, eye, self.look, self._magma_at)
         self.panes.update(self.body.x, self.body.y)
         plan, good = self.plan_at or (None, True)
         if plan is None:

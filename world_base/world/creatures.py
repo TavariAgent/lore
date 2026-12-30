@@ -42,7 +42,7 @@ from .planet import apart, home
 from .pools import CHANCE, CLEAN, CROWD, WAITING, Clock, Pool, PoolSeen, dig, way_out as out_of
 from .ring import STEPS_PER_M
 from .things import (AMBER, CALCITE_FLUID, COAL, COPPER_ORE, DIAMOND, EMERALD, FLASK, IRON_ORE, MITHRIL_ORE, QUARTZ, RUBY, SAPPHIRE, STORM_FLUID, SULFUR, SULFUR_FLUID, THERMITE_FLUID, TIN_ORE,
-                     BLOOD_CRYSTAL, BONE_CRYSTAL, DEEP_CRYSTAL, EMBER_CRYSTAL, FROST_CRYSTAL, FROST_HIDE, HIDE, HORN_CRYSTAL, INFERNAL_HIDE, SLIME_CRYSTAL, SPECTRAL_HIDE, WING_CRYSTAL)
+                     BLOOD_CRYSTAL, BONE_CRYSTAL, DEEP_CRYSTAL, EMBER_CRYSTAL, FROST_CRYSTAL, FROST_HIDE, HIDE, HORN_CRYSTAL, INFERNAL_HIDE, SLIME_CRYSTAL, SPECTRAL_HIDE, WING_CRYSTAL, WOOL)
 from .runner import InlineRunner, Runner
 
 if TYPE_CHECKING:
@@ -134,13 +134,15 @@ WOLF: Final = Kind("Wolf", damage=7 * POINT, speed=17 * M // 2, wary=32 * M, clo
                   size=6 * M // 5, health=60 * POINT, defence=2, manner="roams", leap=16, windup=34, rests=BEATS, hit=FANGS, weighs=45, bleeds=True)
 WARDEN: Final = Kind("Warden", damage=0, speed=5 * M, wary=32 * M, close=2 * M, crowd=0, homes=(), teaches="wisdom", lesson=0, deed="culled",
                     size=18 * M // 10, health=160 * POINT, manner="roams", rests=3 * BEATS // 4, weighs=85, bleeds=True, friend=True)
+SHEEP: Final = Kind("Sheep", damage=0, speed=13 * M // 2, wary=16 * M, close=6 * M, crowd=0, homes=(), teaches="ranging", lesson=2 * POINT, deed="hunted",
+                   size=9 * M // 8, health=30 * POINT, tired_speed=3 * M, breath=6 * BEATS, manner="roams", weighs=70, bleeds=True)
 KIN: Final = ((100, 100, 100, 100), (100, 20, 180, 80), (100, 180, 20, 100), (100, 150, 100, 220), (130, 100, 40, 100), (100, 10, 200, 100), (100, 100, 100, 60))  # percent on top of `bears` for those of the embers and of the
 # frost, and for sprites with something in them: sulfur, calcite, thermite. The last is that of spectral deer
 KIN_NAMES: Final = ("", "ember", "frost", "sulfuric", "calcite", "thermite", "spectral")
 CRYSTALS: Final = {"Horned Rabbit": (HORN_CRYSTAL, 15), "Slime": (SLIME_CRYSTAL, 18), "Skeleton": (BONE_CRYSTAL, 35), "Ghoul": (BLOOD_CRYSTAL, 45), "Bat": (WING_CRYSTAL, 25),
                    "Shark": (DEEP_CRYSTAL, 100), "Volcanic Slime": (EMBER_CRYSTAL, 30), "Sprite": (WING_CRYSTAL, 30)}  # what is left of them for a smith, and in how many of a hundred
 KINS: Final = (0, EMBER_CRYSTAL, FROST_CRYSTAL, 0, 0, EMBER_CRYSTAL, 0)  # and this besides, in 60 of a hundred
-KINDS: Final = (RABBIT, SLIME, SKELETON, GHOUL, BAT, SHARK, GUARD, VOLCANIC, SPRITE, DEER, WOLF, WARDEN)  # new ones go last: what is written down knows them by number
+KINDS: Final = (RABBIT, SLIME, SKELETON, GHOUL, BAT, SHARK, GUARD, VOLCANIC, SPRITE, DEER, WOLF, WARDEN, SHEEP)  # new ones go last: what is written down knows them by number
 
 HIDES: Final = {1: INFERNAL_HIDE, 2: FROST_HIDE, 6: SPECTRAL_HIDE}  # what deer have on them, by kin. The rest is just hide
 FLUIDS: Final = (STORM_FLUID, STORM_FLUID, STORM_FLUID, SULFUR_FLUID, CALCITE_FLUID, THERMITE_FLUID)  # what a flask catches of a sprite, by its kin
@@ -181,6 +183,7 @@ class Glimpse:
     named: int = 0  # which: see elites.name_of. Of a guardian, 1 + its kind of spirit * 4 + its rank
     kin: int = 0  # of the embers, or of the frost
     kit: tuple[int, ...] = ()  # what one that fences has in its hands, and does with it: see duelists.kit
+    bare: int = 0  # 1 for a sheep without its wool
 
 
 VOLCANO_SLIME: Final = KINDS.index(VOLCANIC)
@@ -253,6 +256,7 @@ class Creature:
     jolted: int = 0  # beats that lightning still holds it, or below nothing, that it cannot again
     sore: int = 0  # beats that an animal minds what somebody did: see herds.py
     grudge: int = 0  # and who that was
+    shorn: int = 0  # the beat at which the wool of a sheep has grown again
     foe: int = 0  # another creature that bit it
     sear: int = 0  # and what that does, every half second
     most: int = 0  # health it began with
@@ -378,7 +382,7 @@ class Wild:
         return tuple(
             Glimpse(c.number, c.kind, c.x, c.y, c.z, round(c.heading / math.tau * FULL_TURN) % FULL_TURN,
                     int(c.mood), max(c.health, 0) * 256 // max(c.most, 1), c.size,
-                    int(c.burning > 0), 0 if c.most == KINDS[c.kind].health else c.most, c.level, c.named, c.kin, duelists.kit(c))
+                    int(c.burning > 0), 0 if c.most == KINDS[c.kind].health else c.most, c.level, c.named, c.kin, duelists.kit(c), int(c.shorn > self.beat))
             for c in self.creatures.values() if far_from(body, c) < SEEN)
 
     def hurt(self, number: int, blow: int, by: int = 0, sword: bool = False, toward: tuple[int, int] = (0, 0),
@@ -401,7 +405,7 @@ class Wild:
         if creature.fights:
             at = next(((each.x, each.y) for each in self.people if by and each.number == by), None) or next(((each.x, each.y) for each in (self.creatures.get(biter),) if each), (creature.x, creature.y))
             blow = duelists.takes(creature, blow, HEAT if fire and energy == FORCE else min(energy, SHOCK), *at)
-        if biter:
+        if biter and not (herds.hostile(creature) and (other := self.creatures.get(biter)) and herds.hostile(other)):  # an arrow that strays into a friend starts no quarrel
             creature.foe = biter
         if by and KINDS[creature.kind].manner == "roams":
             herds.struck(self, creature, by)
@@ -596,6 +600,8 @@ class Wild:
         found = [thing] * (self.dice.randrange(100) < often) + [KINS[c.kin]] * (KINS[c.kin] > 0 and self.dice.randrange(100) < 60)
         if KINDS[c.kind] is DEER:
             return [HIDES[c.kin]] * (1 + (self.dice.randrange(100) < 25 + c.level // 25)) if c.kin else [HIDE] * (2 + self.dice.randrange(2 + c.level // 20))
+        if KINDS[c.kind] is SHEEP:
+            return [HIDE] + [WOOL] * (c.shorn <= self.beat)
         if KINDS[c.kind] is VOLCANIC:  # and what it had swallowed on its way up, more of it the larger it was
             found += [self.dice.choice(ORES) for _ in range(1 + self.dice.randrange(1 + 2 * c.size // M))]
             found += [self.dice.choice(STONES)] * (self.dice.randrange(100) < 14 + c.level // 25)

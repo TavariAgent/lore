@@ -397,4 +397,15 @@ def _animal(parts: tuple[Part, ...], hues: tuple[Colour, ...]) -> Beast:
 
 
 DEER: Final = {(kin, stag): _animal(_legs(_DEER, _ears(2), _scut, *((_crown,) if stag else ()), tail=False), hues) for kin, hues in _COATS.items() for stag in (False, True)}
+_SHORN: Final = Build(wide=3, long=6, leg=6, deep=6, neck=1, head=2, snout=2)
+
+
+def _fleece(b: Build) -> tuple[Part, ...]:
+    """Wool, wherever it is of no use to the eyes."""
+    return (Part("fleece", (0, 0, b.leg), (Box(-b.wide - 2, -b.long - 1, b.leg, b.wide + 2, b.long, b.back + 1, HAIR), Box(-b.wide - 1, -b.long - 2, b.leg + 1, b.wide + 1, b.long + 1, b.back + 2, HAIR)), "body"),
+            Part("cap", (0, b.long, b.brow), (Box(-b.head, b.long - 1, b.brow - 1, b.head, b.face - 1, b.brow + 1, HAIR),), "head"))
+
+
+_WOOLS: Final = _dyed((0.80, 0.70, 0.62), (0.20, 0.17, 0.16), (0.90, 0.87, 0.80), (0.74, 0.66, 0.52)), _dyed((0.30, 0.26, 0.24), (0.12, 0.10, 0.10), (0.17, 0.15, 0.15), (0.5, 0.45, 0.4))
+SHEEP: Final = {(bare, black): _animal(_legs(_SHORN, _ears(1, PALE), _scut, *(() if bare else (_fleece,)), tail=False), _WOOLS[black]) for bare in (0, 1) for black in (False, True)}
 WOLF: Final = _animal(_legs(_WOLF, _ears(3), _brush(), tail=False), _dyed((0.40, 0.41, 0.44), (0.78, 0.77, 0.74), (0.24, 0.25, 0.28), (0.7, 0.7, 0.7), (0.95, 0.68, 0.15)))

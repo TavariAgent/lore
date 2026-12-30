@@ -22,7 +22,7 @@ from world_base.world.things import MOST, PLANK, count
 from world_base.world.works import BY_NAME, PIECES, Work, numbered, settled
 
 E8 = M // 8
-FREE = {"bench", "furnace", "anvil", "chest", "bed", "torch", "campfire", "brazier", "cauldron", "hand cart", "spring cart", "air screw"}  # these stand where one likes
+FREE = {"bench", "furnace", "anvil", "chest", "bed", "torch", "campfire", "brazier", "cauldron", "hand cart", "spring cart", "air screw", "tanning rack", "loom"}  # these stand where one likes
 
 
 def eye_of(who):

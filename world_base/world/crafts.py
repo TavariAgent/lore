@@ -20,7 +20,7 @@ from .plants import KINDS, Plant
 from .quests import QUESTS, waiting
 from .ring import STEPS_PER_M
 from .shapes import Dice
-from .things import (AXE, Bag, FIBRE, BLUE, CRUCIBLE, GEAR, GIVES, GREEN, HAMMER, HOLDS, LEATHER, MOLTEN, PICK, RECIPES, RED, STUFF, Recipe, chosen, count, exchange, family_of, known, make_of,
+from .things import (AXE, Bag, FIBRE, BLUE, CRUCIBLE, GEAR, GIVES, GREEN, HAMMER, HOLDS, LEATHER, MOLTEN, PICK, RECIPES, RED, STUFF, Recipe, best, chosen, count, exchange, family_of, known, make_of,
                      pairs, real, receive, tier_of, unworn, with_more, without, worth)
 from .works import GHOST, GRID, LOCK, PIECES, Mark, Taken, Work, numbered, opened, settled
 
@@ -112,6 +112,22 @@ def gather(who: Person, across: int, along: int, place: int) -> bool:
     return True
 
 
+def has_edge(life: Life) -> bool:
+    """Something to shear with. In the tutorial there always is."""
+    return not life.survival or any(best(life, family) >= 0 for family in (SWORDS, DAGGERS, AXE))
+
+
+@confirm
+def shear(who: Person, creature: int) -> bool:
+    """Take the wool off a sheep. Whether it is near, and has any, only the server knows, and it hands it over."""
+    if not _idle(who) or not 0 < creature < 1 << 40 or not has_edge(who.life):
+        return False
+    who.life.sitting, who.life.cocked = 0, -1
+    who.ready = who.tick + TICKS
+    who.rites.append(Rite("shear", 0, 0, 0, (creature, 0, 0)))
+    return True
+
+
 @confirm
 def mow(who: Person, across: int, along: int) -> bool:
     """Cut the grass of one patch: by hand a few blades of it, with an edge most."""
@@ -193,6 +209,8 @@ def wear(who: Person, thing: int, on: bool) -> bool:
 
 def mends_at(thing: int) -> tuple[str, int]:
     """Where a piece is mended, and what with."""
+    if things.is_cloth(thing):
+        return "loom", things.CLOTH
     leather = tier_of(thing) == 1 and family_of(thing) in things.ARMOUR
     return "bench" if tier_of(thing) < 2 else "anvil", LEATHER if leather else STUFF[tier_of(thing)]
 
@@ -758,4 +776,4 @@ def claim(who: Person, which: int) -> bool:
     return True
 
 
-__all__ = ["GRID", "become", "claim", "batter", "bring", "craft", "discard", "drink", "gather", "inlay", "keep", "lock", "mend", "outline", "pour", "prefer", "rob", "scoop", "unlock", "unplan", "use", "wear"]
+__all__ = ["GRID", "become", "claim", "batter", "bring", "craft", "discard", "drink", "gather", "inlay", "keep", "lock", "mend", "outline", "pour", "prefer", "rob", "scoop", "shear", "unlock", "unplan", "use", "wear"]

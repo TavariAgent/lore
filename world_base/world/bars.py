@@ -13,10 +13,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final
 
-from . import mods, skills
+from . import mods, skills, things
 from .guardians import TIDE, gift, mend
 from .life import POINT, Life, easing
 
+ROBED: Final = 5  # percent more mana and focus from each piece of cloth somebody wears
 EVERY: Final = 8  # ticks between one breath of meditation and the next
 SETTLE: Final = 64  # ticks of sitting before it does anything
 
@@ -33,12 +34,17 @@ class Bar:
 
 def most_mana(life: Life) -> int:
     """None without Wisdom, and more with every level of it."""
-    return mods.total(life, "mana").of(20 * (4 + easing(wise)) * life.kind.mana * POINT // 100, 6) if (wise := skills.level(life, skills.WISDOM)) else 0
+    return mods.total(life, "mana").of(20 * (4 + easing(wise)) * life.kind.mana * POINT * _robes(life) // 10_000, 6) if (wise := skills.level(life, skills.WISDOM)) else 0
+
+
+def _robes(life: Life) -> int:
+    """Percent of both that is left them by what they wear."""
+    return 100 + ROBED * things.robed(life)
 
 
 def most_focus(life: Life) -> int:
     """It wakes together with mana, and grows with Meditation."""
-    return 20 * (5 + easing(life.able("meditation"))) * POINT if skills.awake(life, skills.WISDOM) else 0
+    return 20 * (5 + easing(life.able("meditation"))) * POINT * _robes(life) // 100 if skills.awake(life, skills.WISDOM) else 0
 
 
 HEALTH: Final = Bar("Health", "vigour", lambda life: life.most_vigour, 2, (0.80, 0.16, 0.14))

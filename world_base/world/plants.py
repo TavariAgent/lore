@@ -44,7 +44,7 @@ KINDS: Final = (
     Kind("boulder", 26, "pick", 1), Kind("diamond", 70, "pick", 3), Kind("ruby", 50, "pick", 2), Kind("sapphire", 50, "pick", 2), Kind("emerald", 50, "pick", 2),
     Kind("timber", 1), Kind("rail", 1), Kind("lantern", 1), Kind("sulfur", 18, "pick", 1),
     Kind("amber", 36, "pick", 2), Kind("quartz", 44, "pick", 2),
-    Kind("greens", 1), Kind("bramble", 2), Kind("coral", 7))  # timber, rail and lantern stand in old mines: nobody takes those
+    Kind("greens", 1), Kind("bramble", 2), Kind("coral", 7), Kind("cotton", 2))  # timber, rail and lantern stand in old mines: nobody takes those
 BY_NAME: Final = {kind.name: i for i, kind in enumerate(KINDS)}
 
 # What stands in a biome, as chances of 256: one tree at most, then twice one small thing at most.
@@ -55,8 +55,8 @@ _SMALL: Final[dict[Biome, tuple[tuple[str, int], ...]]] = {
     Biome.FOREST: (("bush", 50), ("branch", 30), ("mushroom", 14), ("stone", 14), ("herb", 8), ("greens", 14), ("bramble", 10)),
     Biome.JUNGLE: (("bush", 90), ("branch", 26), ("mushroom", 20), ("herb", 14), ("stone", 8), ("greens", 14), ("bramble", 6)),
     Biome.SWAMP: (("flax", 44), ("mushroom", 30), ("branch", 24), ("stone", 6), ("greens", 14), ("bramble", 8)),
-    Biome.GRASSLAND: (("flax", 14), ("herb", 14), ("stone", 14), ("branch", 9), ("bush", 6), ("greens", 9), ("bramble", 4)),
-    Biome.SAVANNA: (("flax", 16), ("stone", 16), ("branch", 8), ("bush", 6), ("greens", 5), ("bramble", 3)), Biome.DESERT: (("stone", 14),),
+    Biome.GRASSLAND: (("flax", 14), ("herb", 14), ("stone", 14), ("branch", 9), ("bush", 6), ("greens", 9), ("bramble", 4), ("cotton", 5)),
+    Biome.SAVANNA: (("flax", 16), ("stone", 16), ("branch", 8), ("bush", 6), ("greens", 5), ("bramble", 3), ("cotton", 14)), Biome.DESERT: (("stone", 14),),
     Biome.TUNDRA: (("stone", 24), ("branch", 8), ("herb", 4), ("greens", 4), ("bramble", 4))}
 # What came later stands last in each row, so that everything before it still grows where it did.
 # Ore belongs in the walls of caves (veins.py). In the open there is only a piece here and there, where rock shows or a lake lies: how much of each, and from what height on.

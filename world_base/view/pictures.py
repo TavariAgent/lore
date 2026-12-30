@@ -5,10 +5,10 @@ from typing import Final
 
 from PIL import Image, ImageDraw, ImageFilter
 
-from ..world.figures import BLADE, GEM, GEMS, IN_HANDS, PLATE, SHIELD_PART, STUFFS, WORN_PARTS, Box
+from ..world.figures import BLADE, CLOTH, EYE, GEM, GEMS, IN_HANDS, PLATE, ROBES, SHIELD_PART, STUFFS, WORN_PARTS, Box
 from ..world.gems import GEMS as INLAID
 from ..world.monsters import sign
-from ..world.things import GEAR, HAMMER, MATERIALS, ORB, RUNE, SHIELD, family_of, make_of, tier_of
+from ..world.things import BOOTS, GEAR, HAMMER, HELM, MATERIALS, ORB, RUNE, SHIELD, family_of, is_cloth, make_of, tier_of
 
 type Rgb = tuple[int, int, int]
 
@@ -32,6 +32,7 @@ LOOKS: Final[dict[str, tuple[str, Rgb]]] = {
     "wing crystal": ("shard", (150, 110, 190)), "deep crystal": ("shard", (24, 96, 128)), "slime crystal": ("shard", (72, 190, 160)), "horn crystal": ("shard", (206, 170, 92)),
     "amber": ("jewel", (240, 156, 32)), "quartz": ("jewel", (232, 222, 236)),
     "spectral hide": ("sheet", (120, 110, 226)), "frost hide": ("sheet", (188, 218, 240)), "infernal hide": ("sheet", (214, 84, 30)), "greens": ("leaf", (126, 190, 62)), "bandage": ("roll", (232, 224, 204)), "splint": ("splint", (168, 128, 82)),
+    "cotton": ("tuft", (236, 234, 224)), "wool": ("tuft", (226, 214, 190)), "cloth": ("cloth", (178, 150, 190)),
     "war draught": ("vial", (196, 60, 60)), "hunt draught": ("vial", (150, 190, 70)), "mind draught": ("vial", (150, 110, 230)), "work draught": ("vial", (210, 160, 80)), "forge draught": ("vial", (240, 120, 50)),
     "bottled sprite": ("vial", (120, 180, 255)), "bottled sulfuric sprite": ("vial", (232, 232, 70)), "bottled calcite sprite": ("vial", (226, 236, 250)), "bottled thermite sprite": ("vial", (255, 120, 40)),
     "blasting charge": ("bomb", (150, 60, 44)), "frost bomb": ("bomb", (120, 196, 236)), "thermite charge": ("bomb", (236, 130, 48)), "storm jar": ("bomb", (130, 120, 240))}
@@ -99,6 +100,11 @@ def _material(shape: str, colour: Rgb) -> Image.Image:
             pen.pieslice((1, 1, 14, 15), 180, 360, fill=colour, outline=dark)
             for at in ((5, 4), (9, 3), (11, 6)):
                 pen.point(at, fill=(250, 240, 220))
+        case "tuft":
+            for a, b in ((1, 7), (8, 7), (5, 2)):
+                pen.ellipse((a, b, a + 6, b + 6), fill=colour, outline=dark)
+                pen.arc((a + 1, b + 1, a + 4, b + 4), 180, 300, fill=light)
+            pen.line((8, 13, 8, 15), fill=(96, 120, 60))
         case "dots":
             for a, b in ((2, 7), (7, 9), (8, 3)):
                 pen.ellipse((a, b, a + 5, b + 5), fill=colour, outline=dark)
@@ -205,9 +211,12 @@ def picture(thing: int, side: int) -> Image.Image:
         family, stuff = family_of(thing), STUFFS[tier_of(thing)]
         metal: Rgb = tuple(round(part * 255) for part in stuff)  # type: ignore[assignment]
         gem: Rgb = tuple(round(part * 255) for part in GEMS.get(family, (0.95, 0.8, 0.5)))  # type: ignore[assignment]
-        paint = {BLADE: metal, PLATE: metal, GEM: gem, 7: (226, 190, 110), 6: metal, 5: (120, 80, 48), 2: gem}
+        paint = {BLADE: metal, PLATE: metal, GEM: gem, 7: (226, 190, 110), 6: metal, 5: (120, 80, 48), 2: gem, CLOTH: (150, 122, 170), EYE: (44, 34, 52)}
         if family in WORN_PARTS:
-            page = _cells(tuple(box for part in WORN_PARTS[family] for box in part.boxes), paint, True)
+            boxes = tuple(box for part in (WORN_PARTS if tier_of(thing) else ROBES)[family] for box in part.boxes)
+            if is_cloth(thing):  # what tells a hood from a skirt, and a pair of shoes from one
+                boxes += (Box(-2, 3, 21, 2, 4, 28, EYE),) * (family == HELM) + (Box(-1, 3, 0, 1, 4, 4, EYE),) * (family == BOOTS)
+            page = _cells(boxes, paint, True)
         elif family == HAMMER:
             page = _cells(_HAMMER, paint, False)
         elif family == RUNE:

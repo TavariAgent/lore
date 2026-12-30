@@ -87,7 +87,7 @@ def test_no_pack_comes_to_somebody_near_a_start():
     wild.haven = (FAR,)
     for _ in range(3000):
         herds.gather(wild, body)
-    assert {c.kind for c in wild.creatures.values()} == {herds.DEER}
+    assert {c.kind for c in wild.creatures.values()} == {herds.DEER, herds.SHEEP}
 
 
 def test_a_deer_runs_and_never_hurts_anyone():

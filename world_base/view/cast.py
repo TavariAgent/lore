@@ -17,8 +17,8 @@ from ..world.body import TICKS
 from ..world.combat import BOW, CASTERS, DAGGERS, ONE_HANDED, BEADS, IN_HAND, SWORDS, Threat, aim_of, gone
 from ..world.confirm import Link, Person
 from ..world.creatures import BEATS, KIN_NAMES, KINDS, LARGEST, Glimpse, Kind, Mood, glimpsed
-from ..world.beasts import BEASTS, DEER as DEERS, WOLF
-from ..world.herds import CALLED, DEER
+from ..world.beasts import BEASTS, DEER as DEERS, SHEEP as FLOCKS, WOLF
+from ..world.herds import CALLED, DEER, SHEEP
 from ..world.elites import name_of, traits
 from ..world.figures import CREATURES, SLIMES, dressed, Figure
 from ..world.monsters import BONES, FIGURES, KINDRED, NAMED, RIBS, fencer
@@ -258,10 +258,10 @@ class Cast:
                           actor.light, max(0.0, 1 - (time - actor.struck) * 5))
 
     def _animal(self, g: Glimpse, mood: str, part: float, fallen: float, time: float, speed: float, actor: Actor, place: Place, heading: float, size: float) -> None:
-        """A deer or a wolf."""
+        """A deer, a sheep or a wolf."""
         kind, moment, struck, large = glimpsed(g), time + g.creature % 97, max(0.0, 1 - (time - actor.struck) * 5), g.size / glimpsed(g).size
-        deer = g.kind == DEER
-        beast = DEERS[g.kin, g.creature % 2 == 0] if deer else WOLF
+        deer = g.kind in (DEER, SHEEP)  # they go about it alike
+        beast = DEERS[g.kin, g.creature % 2 == 0] if g.kind == DEER else FLOCKS[g.bare, g.creature % 12 == 0] if deer else WOLF
         actor.speed += (speed - actor.speed) * 0.2
         pose: dict[str, Turn] = dict(posed(beast, min(actor.speed, 9.0) * (0.8 if deer else 0.7), actor.stride, moment, 0))
         up, lean = 0.0, 1.5 * min(1.0, fallen * 4) if mood == "down" else 0.0
@@ -277,7 +277,7 @@ class Cast:
         self.bodies.draw(beast.figure, pose, standing(beast.figure, place[0], place[1], place[2] + up + (0.15 if lean else 0.0), heading, lean=lean, size=large * size),
                          (1.0, 0.2) if g.kin == 6 else actor.light, struck or shine, aura=0.35 if g.kin == 6 else 0.0)
         if mood != "down":
-            self.famed.append(Famed(CALLED[g.kin] if deer else kind.name, g.level, g.health / 256, (place[0], place[1], place[2] + beast.tall * large + 0.15), (g.x, g.y, g.z + g.size // 2), g.size, "", False, True))
+            self.famed.append(Famed(CALLED[g.kin] if g.kind == DEER else kind.name, g.level, g.health / 256, (place[0], place[1], place[2] + beast.tall * large + 0.15), (g.x, g.y, g.z + g.size // 2), g.size, "", False, True))
 
     def _fiend(self, g: Glimpse, kind: Kind, mood: str, part: float, fallen: float, time: float, going: bool, actor: Actor, place: Place,
                heading: float, size: float) -> None:

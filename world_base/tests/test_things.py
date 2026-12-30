@@ -72,7 +72,7 @@ def put(table, who, x, y, z=None):
 
 
 def test_every_recipe_can_be_made_from_what_the_world_holds():
-    have = {thing for gives in things.GIVES.values() for thing, _, _ in gives} | {things.HIDE, things.BONE, things.JELLY, things.EARTH, things.MOLTEN, things.RAW_MEAT, things.ICE}
+    have = {thing for gives in things.GIVES.values() for thing, _, _ in gives} | {things.HIDE, things.BONE, things.JELLY, things.EARTH, things.MOLTEN, things.RAW_MEAT, things.ICE, things.WOOL}
     have |= {*FLUIDS, *mods.REAGENTS, *(gem.thing for gem in gems.GEMS), things.SPIRIT_LAMP}  # what creatures, stones and spirits leave
     left = list(RECIPES)
     while True:
@@ -84,7 +84,7 @@ def test_every_recipe_can_be_made_from_what_the_world_holds():
     assert not left, [things.called(recipe.makes) for recipe in left]
     assert set(things.GIVES) == {kind.name for kind in KINDS} - {"timber", "rail", "lantern"}
     assert all(real(recipe.makes) and recipe.at in ("", *(piece.station for piece in PIECES)) for recipe in RECIPES)
-    assert len({recipe.makes for recipe in RECIPES if recipe.makes >= things.GEAR}) == 6 * 19 - 6 - 4 + 4 + 1  # an orb, no fists, no wooden armour, and a smith's hammers only of metal
+    assert len({recipe.makes for recipe in RECIPES if recipe.makes >= things.GEAR}) == 6 * 19 - 6 + 4 + 1  # an orb, no fists, armour of cloth in place of wood, and a smith's hammers only of metal
 
 
 def test_bags():
@@ -200,7 +200,15 @@ def test_a_player_who_is_no_admin_makes_a_home():
     bed = BY_NAME["bed"]
     assert not outline(who, bed, *settled(x, y, who.body.z), 0)  # this is everyone's
     put(table, who, x + 60 * M, y)
-    give(table, who, (WOOD, 4), (things.HIDE, 2), (things.JELLY, 2))
+    give(table, who, (WOOD, 4), (things.HIDE, 2), (things.FIBRE, 4), (things.STICK, 8), (things.CORD, 3))
+    rack = BY_NAME["tanning rack"]  # leather begins with one
+    x, y, z = settled(who.body.x - M, who.body.y, who.body.z)
+    z = settled(x, y, who.ground.footing(x, y, who.body.z + 2 * M))[2]
+    assert outline(who, rack, x, y, z, 0)
+    settle(table, who, ticks=TICKS)
+    assert bring(who, numbered(rack, x, y, z, 0))
+    settle(table, who, ticks=TICKS)
+    assert who.ground.works.all[numbered(rack, x, y, z, 0)].stands
     for made, times in ((PLANK, 2), (things.LEATHER, 2)):
         for _ in range(times):
             if count(who.life.bag, made) < {PLANK: 4, things.LEATHER: 2}[made]:

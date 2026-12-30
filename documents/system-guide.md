@@ -89,7 +89,7 @@ Up brings back the last line. The first letters of a name are enough.
 | `safe on`, `safe off` | nothing hurts and nothing runs out |
 | `guardian wolf`, `guardian dragon` | any beast by name, legends too |
 | `drawn ember 40000`, `clicks ember 999999` | how much of a kind is drawn to you, or was ever touched |
-| `spawn slime 5 3`, `spawn skeleton` | rabbit, slime, volcanic (the slimes of the volcano), sprite, skeleton, ghoul, bat, shark, wolf, warden or deer: so many, and how many metres wide. `spawn frost`, `infernal` and `spectral` are the deer of the poles. Those of the night stay for 20 minutes, by day too |
+| `spawn slime 5 3`, `spawn skeleton` | rabbit, slime, volcanic (the slimes of the volcano), sprite, skeleton, ghoul, bat, shark, wolf, warden, sheep or deer: so many, and how many metres wide. `spawn frost`, `infernal` and `spectral` are the deer of the poles. Those of the night stay for 20 minutes, by day too |
 | `thing rare iron coat` | one as the world would make it: rare, unique, legendary or mythic |
 | `rune wings`, `rune infinite deflection 127` | a rune by the name of its modifier, and how strong, up to 127. 64 is usual |
 | `elite ghoul 14`, `elite bat 20 boss` | one with a name and a level, and with `boss` a very large one |
@@ -146,7 +146,7 @@ A day is half an hour of real time. **What you do sets the pace:** every bit of 
 - **Eat and drink** on the same page, or from your bag. Berries, mushrooms, herbs and **greens** grow: greens are broad leaves close to the ground, and the low tangles red with berries give the most. Rabbits and deer leave **raw meat**: roast it over a **campfire**, or make a stew. Raw, it
   makes you ill. Herbs take poison out.
 - **Drink from a lake** with E, which fills every **flask** you carry. The sea is salt. Off a frozen lake a pick breaks **ice**, which is a drink too.
-- **You are at ease from 8 to 32 degrees.** Armour keeps warmth in, leather most: a full suit of it is good for 16 degrees more. A campfire or magma near by warms you.
+- **You are at ease from 8 to 32 degrees.** Armour keeps warmth in, leather most and cloth next: a full suit of it is good for 16 degrees more. A campfire or magma near by warms you.
 
 ### Cold, heat and wounds
 
@@ -592,6 +592,23 @@ By day the land is quiet. Once the sun is down, a few others come up, 35 m off o
 
 They carry no level. How strong they are follows from the land, just as the map of the planet says: mild on grass, hard in a jungle or on a mountain.
 
+## Cloth, robes and sheep
+
+**Cloth** is made at a loom: 2 out of 3 cotton, 3 out of 2 wool, or 1 out of 6 fibre. **Cotton** grows wild, white tufts on thin stalks, most of it in the savanna and some in grassland.
+
+**Sheep** graze there too, in flocks of three to six. They let you come close. Have a sword, daggers or an axe with you, look at one and **press E**: that gives 2 to 4 wool, more from those of a high level, and it has its wool again after ten minutes. Strike one, and the whole flock runs. A sheep you fell leaves meat, bone, a hide, and only one wool.
+
+| Robes, from the loom | Cloth, and a cord each |
+|---|---|
+| Hood | 2 |
+| Robe | 6 |
+| Skirt | 4 |
+| Shoes | 2 |
+
+- **Each piece gives 5 % more mana and focus,** so 20 % for all four. That wants Wisdom, like both of those bars.
+- They stop less than leather, weigh next to nothing, and keep you nearly as warm. They have the colour of your clothes, see *Looks*.
+- They can be magical, and take gems, like any other piece. The loom mends them, with a cloth.
+
 ## Deer and wolves
 
 They mean you no harm, and each has a level that fits the land it lives in, everywhere. The higher it is, the tougher they are and the more they leave.
@@ -696,6 +713,8 @@ For the rest, build:
 |---|---|
 | Campfire | roast meat, stew, and warmth |
 | Bench | stone gear, bows, staves, bricks, draughts, leather armour |
+| Tanning rack | leather, from a hide and 2 fibre. It takes 8 sticks and 3 cord |
+| Loom | cloth, canvas, and robes. It takes 6 planks, 4 sticks and 4 cord |
 | Furnace | charcoal, metal, and the glass that staves are made round |
 | Anvil | everything of metal |
 
@@ -834,7 +853,7 @@ A piece that takes a unique rune is unique from then on, or stays what it was if
 
 **For a home of your own:**
 
-1. Make 2 **leather** by hand, each out of a hide (rabbits, deer) and a jelly (slimes), and 4 **planks** out of wood. Then put down a **bed** and bring them to it.
+1. Build a **tanning rack** (8 sticks, 3 cord). Beside it make 2 **leather**, each out of a hide (rabbits, deer, sheep) and 2 fibre. Make 4 **planks** out of wood. Then put down a **bed** and bring them to it.
 2. **Press E on the bed.** From then on you wake there if you fall, and the map shows it.
 3. Put walls, a roof and a door round it, and **lock the door** with Z.
 
@@ -891,7 +910,7 @@ where the water is shallower than half a metre. J again and you are swimming, wi
 
 With neither, you push, at 3 m/s.
 
-**A blimp** is made at a bench: 16 canvas, 12 cord, 10 planks, 4 bronze and 2 glass, and canvas is woven there from flax. Press J under the open sky, or *Take off* in your bag if you also have an engine. **Space** rises, **Ctrl** sinks, at 5 m/s near the ground and 15 higher up. It hangs in the
+**A blimp** is made at a bench: 16 canvas, 12 cord, 10 planks, 4 bronze and 2 glass, and canvas is woven from flax at a loom. Press J under the open sky, or *Take off* in your bag if you also have an engine. **Space** rises, **Ctrl** sinks, at 5 m/s near the ground and 15 higher up. It hangs in the
 air, and **the air goes somewhere**: every 150 m up the wind points an eighth of a turn farther to the right. So look for the height that blows your way. It blows from dry land toward wet, at 2 to 15 m/s, and the same way
 every day, so the winds over a place can be learned. The propeller adds 9 m/s, or 15 with Shift, on the same spirits as an engine, or on you at the helm. **Higher up the air is thin:** with Shift, from 1,500 m over the land it reaches **1,000 km/h**, and one lamp lasts for some 700 km. To a pole and back takes about 200. Near the ground let go of W and hold Ctrl: that throws the anchor out.
 
