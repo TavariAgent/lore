@@ -41,7 +41,7 @@ from ..world.body import EYE, TICKS, UNIT, Body
 from ..world.beasts import spirit
 from ..world.combat import BEADS, BOW, CASTERS, GREATSWORD, IN_HAND, MELEE, MOSS_STAFF, WAND, Event, aim_of, gone, window
 from ..world.caves import Caves, Find
-from ..world.crafts import ARMS, POUR_MANA, POURS, STAIR_MANA, MOST_PLANS, batter, bring, crowded, gather, mow, drag, ghost_stairs, outline, pour, raise_totem, rob, scoop, shear, strip, unmoved, use
+from ..world.crafts import ARMS, POUR_MANA, POURS, STAIR_MANA, MOST_PLANS, batter, bring, crowded, gather, mow, drag, ghost_stairs, outline, pour, raise_totem, rob, scoop, shear, strip, unmoved, use, why_not_here
 from ..world.figures import BODIES, Colour
 from ..world.confirm import Facing, Link, Person, Say, Server, Style, enter
 from ..world.net import NoEntry, own_key, visit
@@ -235,6 +235,7 @@ class Game:
         self.plans = Plans()
         self.plan_at: tuple[Spot, bool] | None = None
         self.changes = 0  # of the world, as far as it is drawn
+        self.land: tuple[int, int, int] | None = None  # whose lot we are on: see world/lots.py
         self.free = False  # the cursor, to reach for spirits with
         self.rim = 0.0  # how dark its edges are
         self.haze = 0.0  # how far out of focus the world is
@@ -583,8 +584,7 @@ class Game:
             self.say(PIECES[self.totem].name.capitalize(), "It stands for ten minutes." if self.totem != totems.WARD else "It stands for ten minutes, or for a day if you leave at rest beside it.", passing=True)
         elif self.me.tick >= self.me.ready:
             self.sound.play("no", 0.5)
-            shared = not self.me.admin and self.ground.shared(self.me.body.x, self.me.body.y)
-            self.say("This ground is everyone's. Go a little further out" if shared else "No mana" if life.mana < totems.MANA else "No room for it", passing=True)
+            self.say(why_not_here(self.me, self.me.body.x, self.me.body.y) or ("No mana" if life.mana < totems.MANA else "No room for it"), passing=True)
 
     def _art(self) -> None:
         """What a unique piece can do, if we hold one that has to be asked."""
@@ -1271,8 +1271,8 @@ class Game:
         if hit:
             self.sound.play("dig" if by_hand else "blast", 0.6 if by_hand else 1.0)
             self.link.when_true(self._agreed)
-        elif not self.me.admin and self.ground.shared(self.me.body.x, self.me.body.y):
-            self.say("This ground is everyone's. Dig and build a little further out", passing=True)
+        elif why := why_not_here(self.me, self.me.body.x, self.me.body.y):
+            self.say(why, passing=True)
         return hit
 
     def _agreed(self) -> None:
@@ -1874,8 +1874,20 @@ class Game:
             self.server.close()
         self.ctx.release()
 
+    def _whose_land(self) -> None:
+        """Say so when we come onto somebody's land."""
+        lot = self.ground.lots.at(self.body.x, self.body.y, self.body.z)
+        now = lot.key if lot else None
+        if now == self.land:
+            return
+        self.land = now
+        if lot:
+            self.say("Your land" if lot.owner == self.me.mark else f"{lot.name}'s land", "" if lot.owner == self.me.mark else "Here you may do as at home" if lot.lets(self.me.mark)
+                     else "You may walk here, and change nothing", passing=True)
+
     def _see_hands(self, eye: tuple[int, int, int]) -> None:
         """What we look at that could be worked on, and what of the world has to be drawn anew."""
+        self._whose_land()
         if self.ground.changes != self.changes:
             self.changes = self.ground.changes
             self.woods.changed()

@@ -522,7 +522,7 @@ def _strike(who: Person, look: tuple[int, int, int], joules: int, reach: int, re
             return False
         if ground.earth(x, y, z):
             x, y, _ = home(x, y)
-            if ground.shared(x, y) and not who.admin:
+            if not who.admin and (ground.shared(x, y) or ground.lots.bars(who.mark, x, y, z)):
                 return False
             deep = max(ground.height(x, y) - z, 0)
             by_hand, rock, tool = not joules, deep > ROCKY, 0

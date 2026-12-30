@@ -42,6 +42,7 @@ class Piece:
     slots: int = 0  # how many different things go into one of those
     bears: int = 0  # how many kilograms
     drags: int = 0  # and percent that whoever pulls it is slower by when it is full
+    says: tuple[str, ...] = ()  # what is written on it, line by line, on both sides: see view/homes.py
 
     @property
     def metal(self) -> bool:
@@ -49,11 +50,11 @@ class Piece:
 
     @property
     def burns(self) -> bool:
-        return bool(self.boxes) and self.skin in ("wood", "thatch") and not self.wild and not self.rolls
+        return bool(self.boxes) and self.skin in ("wood", "grain", "thatch") and not self.wild and not self.rolls
 
 
-def _pair(name: str, about: str, much: int, boxes: tuple[Box, ...]) -> tuple[Piece, Piece]:
-    return (Piece(name, about, ((PLANK, much),), boxes),
+def _pair(name: str, about: str, much: int, boxes: tuple[Box, ...], skin: str = "wood") -> tuple[Piece, Piece]:
+    return (Piece(name, about, ((PLANK, much),), boxes, skin),
             Piece(f"stone {name}", about, ((BRICK, much),), boxes, "brick", 160))
 
 
@@ -64,13 +65,13 @@ PIECES: Final = (
     *_pair("window", "A wall to look out of", 7, ((-12, -1, 0, 12, 1, 8), (-12, -1, 17, 12, 1, 24), (-12, -1, 8, -4, 1, 17), (4, -1, 8, 12, 1, 17))),
     *_pair("doorway", "A wall to go through", 6, ((-12, -1, 0, -5, 1, 24), (5, -1, 0, 12, 1, 24), (-5, -1, 18, 5, 1, 24))),
     *_pair("half wall", "3 m long, 1 m high", 3, ((-12, -1, 0, 12, 1, 8),)),
-    *_pair("post", "Half a metre thick, 3 m high", 2, ((-2, -2, 0, 2, 2, 24),)),
-    *_pair("beam", "The same, lying down", 2, ((-12, -2, 0, 12, 2, 4),)),
+    *_pair("post", "Half a metre thick, 3 m high", 2, ((-2, -2, 0, 2, 2, 24),), "grain"),
+    *_pair("beam", "The same, lying down", 2, ((-12, -2, 0, 12, 2, 4),), "grain"),
     *_pair("stairs", "3 m along, 2 m up", 8, tuple((-6, -12 + 3 * i, 0, 6, -9 + 3 * i, 2 * i + 2) for i in range(8))),
     *_pair("block", "Half a metre each way", 1, ((-2, -2, 0, 2, 2, 4),)),
     *_pair("cube", "A metre each way", 6, ((-4, -4, 0, 4, 4, 8),)),
     Piece("roof", "Climbs 2 m over 3", ((PLANK, 5), (STICK, 4)), _ROOF, "thatch", 30),
-    Piece("door", "Opens for whoever may open it", ((PLANK, 4), (CORD, 1)), ((-5, -1, 0, 5, 1, 18),), opens=True),
+    Piece("door", "Opens for whoever may open it", ((PLANK, 4), (CORD, 1)), ((-5, -1, 0, 5, 1, 18),), "grain", opens=True),
     Piece("gate", "Iron on oak", ((PLANK, 4), (IRON, 3)), ((-5, -1, 0, 5, 1, 18),), "metal", 260, opens=True),
     Piece("bench", "For work too fine to do on your knees", ((PLANK, 4), (STONE, 2)),
           ((-8, -4, 6, 8, 4, 8), (-7, -3, 0, -5, 3, 6), (5, -3, 0, 7, 3, 6), (2, -2, 8, 5, 1, 10)), station="bench"),
@@ -80,7 +81,7 @@ PIECES: Final = (
           ((-3, -3, 0, 3, 3, 3), (-2, -2, 3, 2, 2, 5), (-6, -2, 5, 5, 2, 8)), "metal", 200, "anvil"),
     Piece("chest", "Keeps things", ((PLANK, 6), (CORD, 1)), ((-5, -3, 0, 5, 3, 5), (-5, -3, 5, 5, 3, 7)), holds=True),
     Piece("bed", "Where you wake up if you fall", ((PLANK, 4), (LEATHER, 2)), ((-4, -8, 0, 4, 8, 3), (-4, 5, 3, 4, 8, 5)), "thatch"),
-    Piece("torch", "Light", ((STICK, 1), (CHARCOAL, 1)), ((-1, -1, 0, 0, 0, 8), (-1, -1, 8, 1, 1, 10)), hale=4, glow=7),
+    Piece("torch", "Light", ((STICK, 1), (CHARCOAL, 1)), ((-1, -1, 0, 0, 0, 8), (-1, -1, 8, 1, 1, 10)), "grain", hale=4, glow=7),
     # New ones go last: a save knows a piece by its number.
     Piece("volcanic rock", "What magma leaves. Half a metre each way", ((VOLCANIC, 1),), ((-2, -2, 0, 2, 2, 4),), "basalt", 120),
     Piece("volcanic crust", "Magma that ran thin", ((VOLCANIC, 1),), ((-2, -2, 0, 2, 2, 1),), "basalt", 30, wild=True),
@@ -95,7 +96,7 @@ PIECES: Final = (
     Piece("ice", "Water that froze. Half a metre each way", ((ICE, 1),), (), "ice", 8, panes=((-2, -2, 0, 2, 2, 4),)),
     Piece("ice wall", "It stands as long as the air is cold", ((ICE, 8),), (), "ice", 40, panes=((-12, -1, 0, 12, 1, 24),)),
     Piece("campfire", "To cook on, and to sit by", ((STONE, 5), (WOOD, 3), (STICK, 2)),
-          ((-4, -4, 0, -2, 4, 1), (2, -4, 0, 4, 4, 1), (-2, -4, 0, 2, -2, 1), (-2, 2, 0, 2, 4, 1), (-3, -1, 1, 3, 1, 2), (-1, -3, 2, 1, 3, 3)), hale=10, station="campfire", glow=8),
+          ((-4, -4, 0, -2, 4, 1), (2, -4, 0, 4, 4, 1), (-2, -4, 0, 2, -2, 1), (-2, 2, 0, 2, 4, 1), (-3, -1, 1, 3, 1, 2), (-1, -3, 2, 1, 3, 3)), "grain", hale=10, station="campfire", glow=8),
     Piece("pile", "What somebody dropped. It is whoever's who picks it up", (), ((-3, -2, 0, 3, 2, 2), (-2, -2, 2, 2, 1, 3), (-1, -1, 3, 1, 1, 4)), "thatch", holds=True, wild=True),
     Piece("ghost step", "There for a minute, and only as firm as whoever raised it believes", (), (), "ice", 2, panes=((-6, -3, 0, 6, 3, 1),), wild=True),
     Piece("ghost slab", "Somebody jumped off this in the air. For a moment anybody can", (), (), "ice", 2, panes=((-7, -7, 0, 7, 7, 1),), wild=True),
@@ -109,7 +110,7 @@ PIECES: Final = (
     Piece("earth wall", "Low, thick, and it does not burn", ((EARTH, 12),), ((-12, -3, 0, 12, 3, 12),), "earth", 160),
     Piece("rubble block", "Stone as it came out of the ground. Half a metre each way", ((STONE, 2),), ((-2, -2, 0, 2, 2, 4),), "stone", 110),
     Piece("rubble wall", "3 m long, half as high, and no bench needed", ((STONE, 14),), ((-12, -2, 0, 12, 2, 12),), "stone", 260),
-    Piece("wall torch", "Its back goes to a wall", ((STICK, 1), (CHARCOAL, 1), (CORD, 1)), ((-1, 1, 0, 0, 2, 3), (-1, -1, 2, 0, 1, 3), (-1, -2, 1, 0, -1, 7), (-1, -2, 7, 1, 0, 9)), hale=4, glow=7),
+    Piece("wall torch", "Its back goes to a wall", ((STICK, 1), (CHARCOAL, 1), (CORD, 1)), ((-1, 1, 0, 0, 2, 3), (-1, -1, 2, 0, 1, 3), (-1, -2, 1, 0, -1, 7), (-1, -2, 7, 1, 0, 9)), "grain", hale=4, glow=7),
     Piece("brazier", "Light and warmth for a hall", ((IRON, 2), (CHARCOAL, 4)), ((-1, -1, 0, 1, 1, 5), (-3, -3, 5, 3, 3, 7), (-2, -2, 7, 2, 2, 9)), "metal", 120, station="campfire", glow=11),
     Piece("hand cart", "Pull it: 12 slots, 600 kg", ((PLANK, 8), (STICK, 4), (CORD, 2)), ((-5, -8, 3, 5, 8, 7),), holds=True, rolls=1, slots=12, bears=600, drags=45),
     Piece("spring cart", "Wound up like a clock, it pushes as you pull: 30 slots, 3,000 kg", ((PLANK, 18), (BRONZE, 6), (CORD, 6)), ((-7, -12, 3, 7, 12, 9),), hale=80, holds=True, rolls=2,
@@ -127,6 +128,10 @@ PIECES: Final = (
     Piece("loom", "It makes cloth of cotton, wool or fibre, and canvas", ((PLANK, 6), (STICK, 4), (CORD, 4)),
           ((-6, -4, 0, -5, 4, 7), (5, -4, 0, 6, 4, 7), (-6, 2, 7, -5, 4, 13), (5, 2, 7, 6, 4, 13), (-6, 2, 12, 6, 4, 13), (-5, -4, 5, 5, -2, 7), (-4, -2, 6, 4, 3, 7), (-4, 3, 7, 4, 4, 12), (-5, -1, 1, 5, 1, 2)),
           station="loom"),
+    *_pair("gable", "Closes the end of a house under one side of its roof", 5, ((-12, -1, 0, -8, 1, 1), *((-12 + 4 * i, -1, 0, -8 + 4 * i, 1, 3 * i) for i in range(1, 6)))),
+    Piece("fence", "Posts and two rails, 3 m long", ((WOOD, 1), (STICK, 4)),
+          ((-12, -1, -4, -11, 1, 10), (-1, -1, -4, 1, 1, 10), (11, -1, -4, 12, 1, 10), *((x, -1, z, x + 10, 0, z + 2) for x in (-11, 1) for z in (3, 7))), "grain", 20),
+    Piece("farm sign", "What is to come here", (), ((-16, -1, -4, -14, 1, 23), (14, -1, -4, 16, 1, 23), (-14, -1, 8, 14, 1, 22)), "grain", wild=True, says=("Farms", "Coming Soon!", "(0.5.0)")),
 )
 BY_NAME: Final = {piece.name: i for i, piece in enumerate(PIECES)}
 GHOST: Final = BY_NAME["ghost step"]
@@ -201,7 +206,37 @@ class Rest:
     percent: int
 
 
-type Deed = Mark | Taken | Rest
+@dataclass(frozen=True, slots=True)
+class Lot:
+    """A piece of land that is somebody's: see lots.py."""
+
+    start: int  # which of them it is near
+    across: int  # and which square there
+    along: int
+    owner: int  # a mark: see `mark`
+    name: str
+    x: int  # the middle of the yard
+    y: int
+    z: int
+    friends: tuple[int, ...] = ()  # marks of whoever may do there what the owner may
+
+    @property
+    def key(self) -> tuple[int, int, int]:
+        return self.start, self.across, self.along
+
+    def lets(self, mark: int) -> bool:
+        return mark == self.owner or mark in self.friends
+
+
+@dataclass(frozen=True, slots=True)
+class Grant:
+    """A lot became this, from that. Nothing on either side means it was nobody's."""
+
+    now: Lot | None
+    was: Lot | None
+
+
+type Deed = Mark | Taken | Rest | Grant
 
 
 def mark(name: str) -> int:

@@ -161,6 +161,7 @@ Each setting is also a flag of the same name. What is yes or no is only named, a
 |---|---|
 | `--survival` | nothing is given |
 | `--peaceful` | players cannot hurt each other. Without it they can, but not within 100 m of a start |
+| `--no-homes` | nobody gets land of their own. Without it everybody has a square kilometre near a start that nobody else can change |
 | `--admin NAME` | may type orders in the game. Say it again for more. While it runs: type `admin NAME` |
 | `--password` | asked of everyone |
 | `--players 32` | how many fit |

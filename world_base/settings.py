@@ -86,6 +86,7 @@ class Settings:
     per_address: int = _is(PER_PLACE, _number(0, 100_000), "connections from one address at once. 0 for as many as they like, if your VPN shows everyone by the same address", called="N", live=True)
     survival: bool = _is(False, _switch, "nothing is given, and nobody says what there is. It is a world of its own, beside the other one", part="What kind of world")
     peaceful: bool = _is(False, _switch, "players cannot hurt each other. Without it they can, but not within 100 m of home")
+    homes: bool = _is(True, _switch, "everybody gets a square kilometre near a start, with a house on it, that nobody else can change")
     public: str = _is("", _words, "be on the list of servers, by this name. Everyone who looks at it sees the address", called="NAME", part="How it is found")
     about: str = _is("", _words, "a line about it, for that list", called="WORDS", live=True)
     web: str = _is("", _web, "the name by which a tunnel brings people here, like play.example.com. Then this server listens to this machine alone, and looks at no address on its list", called="NAME")

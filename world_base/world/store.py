@@ -30,7 +30,7 @@ from .kinds import KINDS
 from .life import KEPT, Life
 from .pools import Pool
 from .surface import GENERATOR_VERSION
-from .works import PIECES, Work
+from .works import PIECES, Lot, Work
 
 
 def saves_at(asked: str) -> Path:
@@ -62,6 +62,8 @@ CREATE TABLE IF NOT EXISTS reviews (
     masks INTEGER NOT NULL, fooled INTEGER NOT NULL, best INTEGER NOT NULL, lived INTEGER NOT NULL, PRIMARY KEY (name, kind)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS works (number INTEGER PRIMARY KEY, what TEXT NOT NULL) STRICT;
+CREATE TABLE IF NOT EXISTS lots (owner INTEGER PRIMARY KEY, what TEXT NOT NULL) STRICT;
+CREATE TABLE IF NOT EXISTS razed (number INTEGER PRIMARY KEY) STRICT;
 CREATE TABLE IF NOT EXISTS codes (number INTEGER PRIMARY KEY, code INTEGER NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS taken (across INTEGER NOT NULL, along INTEGER NOT NULL, place INTEGER NOT NULL, at REAL NOT NULL,
     PRIMARY KEY (across, along, place)) STRICT;
@@ -264,6 +266,27 @@ class Store:
                 self._db.execute("DELETE FROM codes WHERE number = ?", (number,))
             else:
                 self._db.execute("INSERT OR REPLACE INTO works VALUES (?, ?)", (number, json.dumps(asdict(work))))
+
+    def lots(self) -> list[Lot]:
+        rows: list[dict[str, Any]] = [json.loads(row[0]) for row in self._db.execute("SELECT what FROM lots")]
+        for row in rows:
+            row["friends"] = tuple(row["friends"])
+        return [Lot(**row) for row in rows]
+
+    def grant(self, now: Lot | None, was: Lot | None) -> None:
+        with self._db:
+            if was is not None:
+                self._db.execute("DELETE FROM lots WHERE owner = ?", (was.owner,))
+            if now is not None:
+                self._db.execute("INSERT OR REPLACE INTO lots VALUES (?, ?)", (now.owner, json.dumps(asdict(now))))
+
+    def razed(self) -> set[int]:
+        """What homes began with, and somebody took away. All else that they began with is written down nowhere."""
+        return {row[0] for row in self._db.execute("SELECT number FROM razed")}
+
+    def raze(self, number: int) -> None:
+        with self._db:
+            self._db.execute("INSERT OR REPLACE INTO razed VALUES (?)", (number,))
 
     def basins(self) -> list[tuple[int, tuple[int, int, int], int, int, bytes]]:
         """Everything that was poured and lies there yet: number, corner, whose it is, how long it was still, and what `Basin.kept` made of it."""

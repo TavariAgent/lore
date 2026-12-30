@@ -32,6 +32,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import astuple, dataclass, field, replace
 from functools import partial, wraps
 from hashlib import blake2b
+from itertools import islice
 from random import Random
 from secrets import randbelow, randbits
 from typing import Any, Concatenate, Final, Protocol
@@ -55,7 +56,7 @@ from .pools import PoolSeen
 from .ring import STEPS_PER_M
 from .spirits import NEAR, Deal, Harmony, next_rate
 from .store import Store
-from . import blows, duelists, fiends, gems, guardians, herds, mods, points, runes, tallies, things, totems, wards
+from . import blows, duelists, fiends, gems, guardians, herds, lots, mods, points, runes, tallies, things, totems, wards
 from .runes import Sheet
 from .text import words
 from .things import in_arms
@@ -64,7 +65,7 @@ from .clouds import BALM, DAMP, GASES, STEAM, Mist
 from .damp import MEETS, SPARK, Damp, Flash
 from .flow import FULL, MAGMA, WATER, Stepper, step
 from .weather import Omen
-from .works import GHOST, PASSING, Deed, Mark, Rest, Taken, Work, mark
+from .works import GHOST, PASSING, Deed, Grant, Lot, Mark, Rest, Taken, Work, mark
 
 BUNDLE: Final = 8  # calls under one seal: an eighth of a second of walking
 STANDS: Final = 60.0  # seconds a ghost step does
@@ -379,6 +380,9 @@ class Welcome:
     clock: Clock = Clock(0)
     commons: tuple[tuple[int, int], ...] = ()  # places that are everyone's: see Ground.shared
     resting: tuple[Rest, ...] = ()  # whose walls are tougher just now
+    homes: tuple[tuple[int, int], ...] = ()  # the starts round which everybody has land: see lots.py
+    lots: tuple[Lot, ...] = ()
+    razed: tuple[int, ...] = ()  # what those began with and is not there now. `works` has none of what still is as it was
 
 
 class Post(Protocol):
@@ -474,6 +478,7 @@ class Link:
     def listen(self) -> bool:
         """Take in what the server said. False if the player was put back."""
         held = True
+        self._who.ground.furnish_near(self._who.body.x, self._who.body.y)
         for message in self._post.collect():
             if isinstance(message, Sight):
                 self._who.see(message.beat, message.creatures, message.people)
@@ -482,7 +487,7 @@ class Link:
                 match message.what:
                     case Removal():
                         self._who.ground.field.remove(message.what)
-                    case Mark() | Taken() | Rest():
+                    case Mark() | Taken() | Rest() | Grant():
                         self._who.ground.apply(message.what)
                         self._settled(message.what)
                         if isinstance(message.what, Mark) and message.what.was and message.what.now and message.what.now.hurt > message.what.was.hurt:
@@ -567,8 +572,8 @@ class Server:
     def __init__(self, ground: Ground, clock: Callable[[], float] = time.perf_counter,
                  store: Store | None = None, wild: Wild | None = None, dev: bool = False,
                  admins: Sequence[str] = (), survival: bool = False, pvp: bool = True,
-                 stepper: Stepper = step) -> None:
-        """With `dev`, everyone who joins is an admin: see admin.py. Otherwise only those named are."""
+                 stepper: Stepper = step, homes: tuple[tuple[int, int], ...] = ()) -> None:
+        """With `dev`, everyone who joins is an admin: see admin.py. Otherwise only those named are. Round `homes` everybody gets land of their own: see lots.py."""
         self.wild, self._dev, self._admins = wild, dev, {name.lower() for name in admins}
         self._survival, self.pvp = survival, pvp
         self.fluids = Fluids(ground, stepper)
@@ -595,6 +600,12 @@ class Server:
         self.news = old  # every hole there is
         for work in store.works() if store else ():
             ground.works.put(work.number, work)
+        if homes:
+            ground.lots.starts, ground.lots.gone = homes, store.razed() if store else set()
+            for lot in store.lots() if store else ():
+                if lot.start < len(homes):
+                    ground.lots.put(lot, None)
+                    ground.furnish(lot)
         self._taken = store.taken() if store else {}  # and when that was
         ground.taken |= set(self._taken)
         self.tallies = tallies.Tallies(store.tallies() if store else None)
@@ -643,13 +654,19 @@ class Server:
 
     def join(self, name: str, body: Body, species: int = 0) -> Welcome:
         """Let a player in: where and who they last were, or here and new."""
-        number = self.asleep.of(name)
+        number, had_land = self.asleep.of(name), self._ground.lots.of(mark(name)) is not None
         was = self.asleep.all.pop(number, None)
         if was is not None:
             body, life = was.person.body, Life(**{each: getattr(was.person.life, each) for each in KEPT})
+            self._land_for(name, body)
         else:
-            body, found = (self._store.find(name) if self._store else None) or (body, None)
+            old = self._store.find(name) if self._store else None
+            lot = self._land_for(name, body)
+            body, found = old or (Body(*lots.doorstep(self._ground, lot)) if lot else body, None)
             life = found or born(species, (body.x, body.y, body.z), self._survival)
+            if lot and not found:
+                bed = lots.bed(self._ground.lots.put_up[lot.key])
+                life.bed_x, life.bed_y, life.bed_z = bed.x, bed.y, bed.z + STEPS_PER_M // 2
             if life.riding == rides.ABOARD:  # numbers of another day
                 life.riding = life.host = life.seat = 0
             self.arrived += 1
@@ -672,10 +689,48 @@ class Server:
         for other in (*self.guests, *self.asleep.all):
             if other != number:
                 self.guests[number].post.append(self._intro(other))
+        if not had_land and self._ground.lots.of(person.mark):
+            self.guests[number].post.append(Said(0, "", "You have a home here: a square kilometre of land, with a house on it, that nobody else can change. The map shows it"))
         if was is not None and was.tale:
             self.guests[number].post += [Said(0, "", line) for line in ("While you slept:", *was.tale[-6:])]
         self._everyone(self._intro(number), but=number)
-        return Welcome(number, first, Body(*astuple(body)), life, tuple(self.news), admin, self.pvp, mark(name), tuple(self._ground.works.all.values()), tuple(self._ground.taken), Clock(self.since, self.omen), self._ground.commons, tuple(self._ground.resting.values()))
+        begun = {number: work for pieces in self._ground.lots.put_up.values() for number, work in pieces.items()}
+        return Welcome(number, first, Body(*astuple(body)), life, tuple(self.news), admin, self.pvp, mark(name), tuple(work for number, work in self._ground.works.all.items() if begun.get(number) != work), tuple(self._ground.taken), Clock(self.since, self.omen), self._ground.commons, tuple(self._ground.resting.values()),
+                       self._ground.lots.starts, tuple(self._ground.lots.all.values()), tuple(number for number in begun if number not in self._ground.works.all))
+
+    def _land_for(self, name: str, body: Body) -> Lot | None:
+        """The home of somebody who comes in: the one they have, or else the nearest that is free. Nothing where there are none, or no more."""
+        ground, who = self._ground, mark(name)
+        if (had := ground.lots.of(who)) is not None or not ground.lots.starts:
+            return had
+        self._take_back()
+        for square in islice(lots.free(ground, body.x, body.y), 60):
+            at = lots.spot(ground, *square)
+            if at is not None:
+                lot = Lot(*square, who, name, *at, ground.height(*at))
+                made = Grant(lot, None)
+                ground.apply(made)
+                ground.furnish(lot)
+                self._pass_on(0, [made])
+                return lot
+        return None
+
+    def _take_back(self) -> None:
+        """A home goes to somebody else once its owner has been away for long, if they never changed a thing on it."""
+        ground = self._ground
+        here = {mark(guest.name) for guest in self.guests.values()}
+        for lot in list(ground.lots.all.values()):
+            gone = self._store.gone_since(lot.name) if self._store else 0
+            if lot.owner in here or not 0 < gone < time.time() - lots.AWAY or lot.friends:
+                continue
+            pieces = ground.lots.put_up[lot.key]
+            if any((now := ground.works.all.get(number)) is None or replace(now, open=False) != work for number, work in pieces.items()):
+                continue
+            if any(number not in pieces and ground.lots.at(work.x, work.y) == lot for number, work in ground.works.all.items()) or any(ground.lots.at(hole.x, hole.y) == lot for hole in self.news):
+                continue
+            made = Grant(None, lot)
+            ground.apply(made)
+            self._pass_on(0, [made])
 
     @property
     def age(self) -> int:
@@ -830,7 +885,7 @@ class Server:
         if attacker is None or not self.pvp or not fangs or self.beat - each.bit < guardians.REST // BEAT:
             return
         there = attacker.person.body
-        if max(map(abs, (*apart(body.x, body.y, there.x, there.y), there.z - body.z))) > sleepers.WATCHES or self._in_haven(there.x, there.y):
+        if max(map(abs, (*apart(body.x, body.y, there.x, there.y), there.z - body.z))) > sleepers.WATCHES or self._at_peace(there) or self._at_peace(body):
             return
         each.bit = self.beat
         blow = Threat(-number, attacker.person.tick + PVP_WINDUP, body.x, body.y, body.z, fangs, 0, PVP_LEAP, PVP_WINDUP, 3 * STEPS_PER_M // 2)
@@ -896,7 +951,7 @@ class Server:
         """Somebody hurts whoever sleeps, or something does. They cannot meet it. What becomes of them they find out when they wake."""
         each = self.asleep.all[number]
         person, life = each.person, each.person.life
-        if self._in_haven(person.body.x, person.body.y):
+        if self._in_haven(person.body.x, person.body.y) or by in self.guests and (self._at_peace(person.body) or self._at_peace(self.guests[by].person.body)):
             return
         falls, cargo, at = life.falls, life.hitched, Body(*astuple(person.body))
         beasts = {beast.axis: beast.name for beast in guardians_of(life)}
@@ -1138,9 +1193,13 @@ class Server:
     def _in_haven(self, x: int, y: int) -> bool:
         return any(max(map(abs, apart(*each, x, y))) < HAVEN for each in self.haven)
 
+    def _at_peace(self, body: Body) -> bool:
+        """Is this somewhere no player can hurt another, nor strike from? Near a start it is so, and on anybody's land."""
+        return self._in_haven(body.x, body.y) or self._ground.lots.at(body.x, body.y, body.z) is not None
+
     def _spared(self, x: int, y: int, owner: int, by: int) -> bool:
         """Nothing burns near home, and where players leave each other in peace, nobody's work but one's own."""
-        return self._in_haven(x, y) or (not self.pvp and owner not in (0, by))
+        return self._in_haven(x, y) or (not self.pvp and owner not in (0, by)) or bool(by) and self._ground.lots.bars(by, x, y) is not None
 
     def _run_fluids(self) -> None:
         """Let everything wet move a beat, do what it does to whoever stands in it, and tell those near."""
@@ -1199,7 +1258,7 @@ class Server:
             bursts.append(Burst(each.x, each.y, each.z, 5 * STEPS_PER_M, 256, each.by, {COLD: 41, SHOCK: 43}.get(what.kind, 1), joules=0 if what.kind == COLD else what.joules // 100))
             if self.wild:
                 self.wild.noises.append((each.x, each.y))
-            if home_ground:
+            if home_ground or self._ground.lots.bars(self._mark_of(each.by), each.x, each.y, each.z):
                 continue  # a bang, and no more
             self.damp.blasts.append(charges.burst(each))
             made = charges.hole(self._ground, each)
@@ -1223,9 +1282,14 @@ class Server:
             self._dent(work, much if work.piece.metal else much // 2, each.by)
         self.fluids.pour(each.x, each.y, each.z + STEPS_PER_M // 4, MAGMA, 2 * FULL, 0, each.by)
 
+    def _mark_of(self, number: int) -> int:
+        """Of whoever has this number, also once they have left."""
+        person = self._person(number)
+        return person.mark if person else 0
+
     def _dent(self, work: Work, much: int, by: int) -> None:
         """Harm to something somebody built. What gives way is gone, and what was kept in it lies there."""
-        if self._spared(work.x, work.y, work.owner, self.guests[by].person.mark if by in self.guests else 0) or work.piece.wild and work.kind not in PASSING or work.aboard:
+        if self._spared(work.x, work.y, work.owner, self._mark_of(by)) or work.piece.wild and work.kind not in PASSING or work.aboard:
             return
         hurt = work.hurt + self._ground.withstood(work, much)
         if by in self.guests and work.stands and not work.piece.wild and work.owner not in (0, self.guests[by].person.mark):
@@ -1275,9 +1339,9 @@ class Server:
             return
         damp.step(self._scorch)
         self._flashes.extend((self.beat + 6, flash) for flash in damp.flashes)  # just as it can be felt
-        for vein in damp.blown:
+        for by, vein in damp.blown:
             gone = Taken(*vein.name)
-            if vein.name not in ground.taken:
+            if vein.name not in ground.taken and not self._spared(vein.x, vein.y, 0, self._mark_of(by)):
                 ground.apply(gone)
                 self._pass_on(0, [gone])
         damp.blown.clear()
@@ -1357,7 +1421,7 @@ class Server:
         if not self.pvp or attacker is None or victim is None or by == at or damage <= 0:
             return
         body = victim.person.body
-        if self._in_haven(body.x, body.y):
+        if self._at_peace(body) or self._at_peace(attacker.person.body):
             return
         if self.tallies.blow(attacker.person.mark, victim.person.mark, self._clock()):
             self.tallies.deed(attacker.name, "struck first", victim.person.mark)
@@ -1381,7 +1445,7 @@ class Server:
                 for other, each in self.guests.items() if self.pvp else ():
                     you = each.person.body
                     at = (*apart(me.body.x, me.body.y, you.x, you.y), you.z - me.body.z)
-                    if other == number or each.person.life.down or self._in_haven(you.x, you.y) or not (
+                    if other == number or each.person.life.down or self._at_peace(you) or self._at_peace(me.body) or not (
                             hurt := points.meets(at, look, far, PVP_WINDUP, mine, (points.weight(each.person), points.ran(each.person)))):
                         continue
                     self._spit(each, -number, (me.body.x, me.body.y, me.body.z), mine[1], far, points.sharpened(life, hurt), points.brings(life, points.sharpened(life, hurt)))
@@ -1459,6 +1523,8 @@ class Server:
                         self._moved.add(deed.number)  # it only went somewhere, and does so ten times a second: see `_settle_down`
                     elif self._store:
                         self._store.build(deed.number, deed.now)
+                        if deed.now is None and any(deed.number in pieces for pieces in self._ground.lots.put_up.values()):
+                            self._store.raze(deed.number)
                     if deed.now is None:
                         self._codes.pop(deed.number, None)
                         self._ghosts.pop(deed.number, None)
@@ -1469,6 +1535,9 @@ class Server:
                         self._ghosts[deed.number] = self._clock() + (STANDS if deed.now.kind == GHOST else self.dice.uniform(LEAST_SLAB, max(most, LEAST_SLAB)))
                     elif deed.now.kind == wards.PILE and not deed.now.fell:
                         self._undated.add(deed.number)
+                case Grant():
+                    if self._store:
+                        self._store.grant(deed.now, deed.was)
                 case Rest():
                     pass  # it is in the save as part of whoever rests
 
@@ -1785,8 +1854,12 @@ def arrive(welcome: Welcome, ground: Ground) -> Person:
         ground.works.put(work.number, work)
     ground.taken |= set(welcome.taken)
     ground.commons = tuple(welcome.commons)
+    ground.lots.starts, ground.lots.gone = tuple(welcome.homes), set(welcome.razed)
+    for lot in welcome.lots:
+        ground.lots.put(lot, None)
     for rest in welcome.resting:
         ground.apply(rest)
+    ground.furnish_near(welcome.body.x, welcome.body.y)
     return Person(welcome.body, ground, life=welcome.life, admin=welcome.admin, pvp=welcome.pvp, mark=welcome.mark, number=welcome.number)
 
 

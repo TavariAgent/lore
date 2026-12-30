@@ -51,7 +51,7 @@ from .fluids import Wet
 from .weather import Omen
 from .runes import Sheet
 from .safe import Line, Lock, Ours, Theirs, Unsafe, proof
-from .works import Mark, Rest, Taken, Work
+from .works import Grant, Lot, Mark, Rest, Taken, Work
 from .wire import Garbled, carry, pack, unpack
 
 PORT: Final = 4477
@@ -117,7 +117,7 @@ class Pulse:
 
 carry(Hello, Refused, Ask, Listing, Row, Here, Heard)  # these keep their places
 carry(Riddle, Proof, Pulse, Dug, Packet, Facing, Say, Style, Verdict, News, Sight, Welcome, Intro, Gone, Said, Passer, Removal, Body,
-      Life, Glimpse, Threat, Lesson, Calm, Harmony, Oath, Deal, Burst, Key, Work, Mark, Taken, Wet, Gift, Mist, Turned, Reading, Clock, Omen, Sheet, Keen, Rest)
+      Life, Glimpse, Threat, Lesson, Calm, Harmony, Oath, Deal, Burst, Key, Work, Mark, Taken, Wet, Gift, Mist, Turned, Reading, Clock, Omen, Sheet, Keen, Rest, Lot, Grant)
 PLAYERS_SAY: Final = frozenset((Hello, Proof, Pulse, Packet, Facing, Say, Style, Ask, Here, Row))
 _HOLE: Final = struct.Struct("<qqii")
 

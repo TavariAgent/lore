@@ -8,7 +8,7 @@ from typing import Final
 
 from ..world.body import TICKS
 from ..world.confirm import Person
-from ..world.crafts import FAR_PLAN, MOST_GONE, as_near_as_plans, held_up, may_build, unplan, why_not_unplan
+from ..world.crafts import FAR_PLAN, MOST_GONE, as_near_as_plans, held_up, unplan, why_not_built, why_not_unplan
 from ..world.planet import apart
 from ..world.ring import STEPS_PER_M
 from ..world.works import PIECES, Work, numbered
@@ -136,8 +136,8 @@ class Plans:
             joins = f"  \u00b7  [snap] {'do not join' if self.snap else 'join what is there'}" if sort_of(kind) else ""
             out.append((f"[left] put it down  \u00b7  [turn] turn  \u00b7  wheel: higher or lower{joins}  \u00b7  [right] stop", 14, INK))
         else:
-            why = ("There is one already" if numbered(*plan) in who.ground.works.all or taken(who, plan) else "This ground is everyone's. Build a little further out" if who.ground.shared(x, y) and not who.admin
-                   else "This ground is kept for a ruin. Build a little further out" if not may_build(who, x, y) else "Something like it is here already" if held_up(who, x, y, z) else "Nothing to hold on to here")
+            why = ("There is one already" if numbered(*plan) in who.ground.works.all or taken(who, plan)
+                   else barred if (barred := why_not_built(who, x, y)) else "Something like it is here already" if held_up(who, x, y, z) else "Nothing to hold on to here")
             out.append((why, 18, WARN))
         if self.marked is not None:
             name, why = self.marked.piece.name, why_not_unplan(who, self.marked)

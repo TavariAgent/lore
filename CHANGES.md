@@ -2,10 +2,14 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
-## 0.4.0, not out yet
+## 0.4.0, a home of your own
 
 The rules changed, so it does not play together with anything before it: a server and everybody on it need 0.4.0. The land is the same, and worlds of 0.3.5 and 0.3.6 carry over with everything in them. An older release no longer opens a world that 0.4.0 has played in.
 
+- **Everybody has a home.** On a server you begin on a square kilometre of land of your own, near the start you choose, half a kilometre up and down as well. A house with a bed stands on it, a warehouse with six chests, and a fenced field with lights, for the farms of 0.5.0. All of it is yours to change or take apart. Nobody else can dig, build, fell or take anything there, blast it or open your chests, and no player can hurt another on it. They can walk through, and at night monsters still come.
+- **Let your friends in:** on the map (page M) you see your land, everybody else's homes, and who may do on yours what you do.
+- **Land round the starts is kept for homes,** eight kilometres each way. You can dig and gather on what nobody has yet, but not build. **Out in the wilds** you may build anywhere, and nothing protects you there. A home that nobody ever touched goes to somebody else after thirty days away.
+- **New to build:** a post fence, and a gable that closes the end of a house under its roof, of wood or stone. Posts, beams, doors and torches are of sawn wood now, and not of planks. **Pieces that lie inside each other no longer flicker.**
 - **Those with a name aim ahead of you.** Until now, whoever ran straight on was never hit. One that glows purple now leaps some of the way to where you will be, and the far larger ones nearly all of it. Turn, stop or run back just as it leaps, or counter it. Common ones leap at where you are, as before.
 - **Arrows drop.** Aim a little higher the farther it is, and bend the bow all the way: hardly bent, an arrow falls four times as much.
 - **Heavy blows make you bleed,** for a minute and a half. A bandage from plant fibre stops it. **A long fall sprains your ankle:** no running for five minutes, or until you put a splint on it, from sticks and cord. Page U says what you have, and a click there sees to it.
@@ -43,6 +47,7 @@ The rules changed, so it does not play together with anything before it: a serve
 - **The war hammer.** From a bench or an anvil, or key 9 a second time. It cuts nothing: all of it goes into bones and into the shove, metal stops only half as much of it, and skeletons break under it. Hold it back for three quarters of a second, or there is hardly any force in it. How fast you swipe does not matter.
 - **A blade held out is dangerous.** Whoever runs onto the end of a sword, a greatsword or daggers brings the wound along themselves, and so does whoever charges with one held out. The faster the two of you close and the heavier you are, the worse. Walking into somebody does nothing. Stop or turn in time, and you are not on it. What leaps at you from the wild lands on it too, once for each time you hold it back. Holding it costs a little stamina, and good skeletons know the trick as well.
 - **A raised shield** is held before the chest, where others can see it.
+- **A server that is told to stop stays stopped.** On Windows it could happen, very rarely, that it was started again.
 - **Toxic rain** is rarer, and over sooner.
 - **Ore is in the caves now.** In the open there were hundreds of pieces wherever rock showed. Now it is one in 200 places there and by lakes, and the walls of caves have several times as much as they had, narrow ones in ravines most of all. So find a cave, bring light, and set up beside it. The sea bed is as it was.
 - **Coming back to a server no longer makes you untouchable.** Whoever left and came back could not be struck by anything for as long as they had been there before.

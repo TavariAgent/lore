@@ -106,7 +106,7 @@ class Damp:
     pockets: dict[tuple[int, int, int], Pocket] = field(default_factory=dict[tuple[int, int, int], Pocket])
     blasts: list[Blast] = field(default_factory=list[Blast])
     flashes: list[Flash] = field(default_factory=list[Flash])  # what the last beat lit up
-    blown: list[Plant] = field(default_factory=list[Plant])  # veins that went with it
+    blown: list[tuple[int, Plant]] = field(default_factory=list[tuple[int, Plant]])  # by whom, and veins that went with it
     holes: "list[Removal]" = field(default_factory=lambda: list["Removal"]())
     _seen: dict[Cell, bool] = field(default_factory=dict[Cell, bool])
     struck: list[tuple[int, dict[int, int]]] = field(default_factory=list[tuple[int, dict[int, int]]])  # by whom, and what they broke or dented with a blast that is over
@@ -210,7 +210,7 @@ class Damp:
             if not pocket.cells.isdisjoint(blast.front):
                 del self.pockets[name]
                 pocket.cloud.still = False  # whatever the front does not reach is free to go
-                self.blown.append(pocket.vein)
+                self.blown.append((blast.by, pocket.vein))
 
     def step(self, harm: Callable[[int, int, dict[Cell, int]], None]) -> None:
         """A beat. `harm` is told by whom, of what kind of energy, and how many joules go into a body in each cell the front passes."""

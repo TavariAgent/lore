@@ -6,7 +6,7 @@ from typing import Final, NamedTuple
 
 from ..world import grass
 from ..world.confirm import Person
-from ..world.crafts import ARMS, FAR_PLAN, allowed, force, has_edge, held_up, may_build
+from ..world.crafts import ARMS, FAR_PLAN, allowed, barring, force, has_edge, held_up, may_build
 from ..world.creatures import Glimpse, Mood
 from ..world.herds import SHEEP
 from ..world.planet import apart
@@ -91,6 +91,18 @@ def slipped(work: Work | None, life: Life, fly: bool) -> tuple[str, str] | None:
     return f"You lost hold of {name}", "It was caught, or too far behind"
 
 
+def _not_ours(who: Person, aim: Aim) -> str:
+    """What to say of something on another's land, or nothing."""
+    if aim.work is not None:
+        lot = None if who.admin else barring(who, aim.work)
+        return f"{aim.work.piece.name.capitalize()}: it is {lot.name}'s, and so is this land" if lot else ""
+    if who.admin or not who.ground.lots.all:
+        return ""
+    at = (aim.plant.x, aim.plant.y) if aim.plant else (aim.grass[0] << grass.BITS, aim.grass[1] << grass.BITS) if aim.grass else None
+    lot = who.ground.lots.bars(who.mark, *at) if at else None
+    return f"{KINDS[aim.plant.kind].name.capitalize() if aim.plant else 'Grass'}: this is {lot.name}'s land" if lot else ""
+
+
 def hint(who: Person, aim: Aim) -> str:
     """What could be done with it, in one line."""
     use, take, lock, down = (f"[{name}]" for name in ("use", "take", "lock", "unbuild"))
@@ -104,6 +116,8 @@ def hint(who: Person, aim: Aim) -> str:
         if aim.water == "fresh":
             return f"Water  {use} drink" + (f" and fill {flasks} flask{'s' * (flasks > 1)}" if flasks else "") if thirsty or flasks else ""
         return "Sea water: it only makes one thirstier" if aim.water == "salt" else f"Ice  {use} break some off" if best(who.life, PICK) >= 0 else "Ice: a pick would get some off"
+    if (whose := _not_ours(who, aim)):
+        return whose
     if aim.grass is not None:
         return f"Grass  {use} mow it"
     if aim.plant is not None:

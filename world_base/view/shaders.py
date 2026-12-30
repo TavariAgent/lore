@@ -1919,7 +1919,7 @@ WOOD_VERTEX: Final = """
 in vec3 in_position;
 in vec3 in_normal;
 in vec2 in_look;        // how open to the sky, and 2 more for a leaf; which picture
-in vec4 in_spot;        // where its foot is, and its quarter turns, with 4 more where no sky reaches
+in vec4 in_spot;        // where its foot is, and its quarter turns, with 4 more where no sky reaches. A 64th for each of its rank
 uniform vec3 shift;     // from the camera to where the spots are counted from
 uniform mat3 view;
 uniform vec2 lens;
@@ -1952,7 +1952,7 @@ void main() {
     v_flat = foot + at;
     v_normal = vec3(turned(in_normal.xy, turn), in_normal.z);
     vec3 eye = view * v_flat;
-    v_depth = eye.z;
+    v_depth = eye.z - fract(in_spot.w) * 64.0 * (0.0001 + 0.00002 * eye.z);    // where two pieces share a face, the same one is always seen
     gl_Position = vec4(eye.xy * lens, eye.z - 0.05, eye.z);
 }
 """

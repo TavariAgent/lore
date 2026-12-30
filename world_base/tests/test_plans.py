@@ -232,7 +232,7 @@ def test_what_a_piece_is_follows_from_its_boxes():
     sorts = {name: {PIECES[kind].name for kind in range(len(PIECES)) if sort_of(kind) == name} for name in ("floor", "wall", "roof", "stairs", "post", "block", "leaf", "torch", "")}
     assert sorts[""] == FREE | {piece.name for piece in PIECES if piece.wild}
     assert sorts["floor"] == {"floor", "stone floor", "volcanic floor", "glass floor", "iron floor"}
-    assert sorts["wall"] == {*(f"{of}{name}" for of in ("", "stone ") for name in ("wall", "window", "doorway", "half wall", "beam")), "volcanic wall", "glass wall", "glass window", "ice wall",
+    assert sorts["wall"] == {*(f"{of}{name}" for of in ("", "stone ") for name in ("wall", "window", "doorway", "half wall", "beam", "gable")), "fence", "volcanic wall", "glass wall", "glass window", "ice wall",
                              "iron wall", "steel wall", "earth wall", "rubble wall"}
     assert sorts["leaf"] == {"door", "gate", "iron door", "steel door"} and sorts["torch"] == {"wall torch"} and sorts["roof"] == {"roof"}
     assert sorts["stairs"] == {"stairs", "stone stairs"} and sorts["post"] == {"post", "stone post"}

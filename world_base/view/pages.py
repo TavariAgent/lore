@@ -17,20 +17,20 @@ from ..world.air import DEGREE
 from ..world.bars import BARS
 from ..world.combat import COUNTERS, IN_HAND, INFINITE, MELEE
 from ..world.confirm import ICONS, Style
-from ..world.crafts import (able_at, takes_a_lining, can_make, claim, craft, discard, drink, fresh, become, infuse, inlay, keep, lay, lock, mend, mends_at, prefer, station_near, unlock, wear,
+from ..world.crafts import (able_at, takes_a_lining, can_make, claim, craft, discard, drink, fresh, become, infuse, inlay, keep, lay, lock, mend, mends_at, prefer, station_near, unlock, wear, welcome_in,
                             why_not_forge, why_not_infuse)
 from ..world.kinds import KINDS as SPIRITS
 from ..world.life import ATTRIBUTES, POINT, SPECIES, asks
 from ..world.quests import QUESTS, current, waiting
 from ..world import orbs, rides as rides_
-from ..world.planet import home
+from ..world.planet import apart, home
 from ..world.ring import STEPS_PER_M
 from ..world.rides import bind, board, charge, launch, set_orb, unbind
 from .chart import around
 from ..world.store import SAVES
 from ..world.things import ARMOUR, GEAR, GUARD, RECIPES, STUFF, WORTH, an, broken, called, count, family_of, known, lasts, make_of, pairs, tier_of, unworn
 from ..world.ground import BASE
-from ..world.works import LOCK, PIECES, Work
+from ..world.works import LOCK, PIECES, Work, mark
 from .board import BAD, FAINT, GOLD, GOOD, INK, Board, Column, Entry, Ink, Tab
 from .hud import sheet_lines
 from .keys import DOES, KEYS
@@ -603,6 +603,8 @@ class Menu:
         marks += [(work.x, work.y, "Your things", (230, 90, 70)) for work in wards.near_heaps(me, 1 << 50)]
         if life.bed_x or life.bed_y:
             marks.append((life.bed_x, life.bed_y, "Your bed", (120, 200, 130)))
+        marks += [(lot.x, lot.y, "Your home" if lot.owner == me.mark else f"{lot.name}'s home", (120, 200, 130) if lot.lets(me.mark) else (150, 150, 160))
+                  for lot in sorted(me.ground.lots.all.values(), key=lambda each: (each.owner == me.mark, each.lets(me.mark)))]
         if life.course:
             marks.append((life.goal_x, life.goal_y, "", (190, 120, 255)))
         marks.append((me.body.x, me.body.y, "You", (255, 255, 255)))
@@ -630,7 +632,26 @@ class Menu:
                 side += [Entry(""), Entry("Click on the map to tell it where to go.", ink=GOLD, size=14)]
             if life.riding != rides_.IN_BLIMP:
                 side.append(Entry("It does nothing until you are in your blimp.", ink=FAINT, size=14))
-        return shown, Column("Closer or farther", 0.45, tuple(zoom)), Column("", 1.0, tuple(side))
+        return shown, Column("Closer or farther", 0.45, tuple(zoom)), Column("", 1.0, (*self._land(), *side))
+
+    def _land(self) -> list[Entry]:
+        """What there is to know of one's own land, and who else may do there as they like."""
+        me = self.game.me
+        lot = me.ground.lots.of(me.mark)
+        if lot is None:
+            return []
+        east, north = apart(me.body.x, me.body.y, lot.x, lot.y)
+        far = max(abs(east), abs(north)) / STEPS_PER_M
+        way = " ".join(f"{abs(each) / STEPS_PER_M / 1000:.1f} km {name}" for each, name in ((north, "north" if north > 0 else "south"), (east, "east" if east > 0 else "west")) if abs(each) > 100 * STEPS_PER_M)
+        out = [Entry("Your land", way or "You are at home", ink=GOLD, size=17),
+               Entry("A square kilometre, and half a kilometre up and down. Nobody else can dig, build or take anything there, and no player can hurt another. What comes at night still comes."
+                     if far < 2000 else "Nobody else can change anything there.", ink=FAINT, size=14)]
+        known = {mark(who.name): who.name for who in self.game.link.known.values()}
+        some = [*((each, known.get(each, "Somebody who is not here")) for each in lot.friends), *((each, name) for each, name in known.items() if each not in lot.friends and each != me.mark)]
+        if some:
+            out.append(Entry("Who may do there as you do", ink=GOLD, size=14))
+            out += [Entry(name, "let in" if each in lot.friends else "", do=partial(welcome_in, me, each), on=each in lot.friends, size=14) for each, name in some[:20]]
+        return [*out, Entry("")]
 
     def _zoom(self, near: int) -> None:
         self.near = near

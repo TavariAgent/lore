@@ -22,7 +22,7 @@ LAND = Ground(2026)
 
 @pytest.fixture
 def host():
-    made = open_host(bind="127.0.0.1", port=0, password="", admins=("Joe",), most=3, keep=False)
+    made = open_host(bind="127.0.0.1", port=0, password="", admins=("Joe",), most=3, keep=False, homes=False)
     made.log = lambda _: None
     made.server._ground.commons = ()  # so that these may dig where they arrive
     stop = threading.Event()

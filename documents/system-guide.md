@@ -839,6 +839,19 @@ A piece that takes a unique rune is unique from then on, or stays what it was if
 
 **Armour** goes on in your bag (I). **Draughts** fill all of a bar at once, and those from the cauldron raise skills for a while: see [Attributes](#attributes).
 
+## Your land
+
+On a server everybody gets a home, unless whoever runs it said `homes = no`. A world of your own has none: all of it is yours.
+
+- **A square of 1,024 m, with a strip of 16 m all round that is nobody's,** so there is a road of 32 m between two. It goes 512 m up and down from the house. You begin in front of the house, and its bed is where you wake after a fall.
+- **What stands there at first:** a house of 9 x 6 m with a bed, a chest and a bench, a stone warehouse of 12 x 6 m with six chests behind an iron gate, a field of 24 m with a fence, eight lights and a sign, and a fire. The field is for farms, which come with 0.5.0. You can take any of it apart, and get back what went into it.
+- **Nobody else can change a thing:** no digging, felling, mowing, building, pouring or breaking, no blast does anything, and doors, chests and beds do not listen to them. Everybody may walk through. If somebody falls there, they can fetch their own things, and nobody else can fetch yours.
+- **No player hurts another on anybody's land, nor from it.** Monsters come as anywhere.
+- **Friends:** the map says who is here. Click a name, and they may do on your land what you may. Click again, and they no longer may. Up to sixteen.
+- **Round each start 17 x 17 squares are kept,** and the nine in the middle are everyone's. That makes 280 homes at each start, and the nearest free one is yours. Where nobody lives yet, anybody can dig and gather, and nobody can build.
+- **Beyond that are the wilds.** Build where you like. Nothing there is protected, so whoever finds it can break in.
+- **Thirty days away,** and a home that was never touched is free again. If you changed anything at all, it stays yours.
+
 ## Building
 
 **Anyone can build, anywhere but at the starts.** Nobody needs to be an admin for it. The first 40 m round each of the six starts are everyone's, so walk a little further out.
@@ -952,7 +965,7 @@ A **cauldron** is built like a furnace: 8 iron, 4 stone and 4 charcoal. In it, w
 ## With others
 
 - **Enter** to say something. Names, titles and signs are over everyone's heads. Yours are under Tab, Looks.
-- **You can hurt each other,** and counter each other just as you would a creature. Not within 100 m of home, and not at all if the host chose `--peaceful`.
+- **You can hurt each other,** and counter each other just as you would a creature. Not within 100 m of a start, not on anybody's land, and not at all if the host chose `--peaceful`.
 - **In a browser** open the address of a server. Click to look around, and Escape lets go of the mouse. All keys are the same but one: to dive or sink is **F**, since Ctrl and W together would close the page.
 - **Find a server** on the first page asks who is out there. Click one to join it. The dim ones run another release. An address you typed on the first page can be remembered there, and is asked from then on.
 - **Hosting.** *Host* on the first page opens a second window that runs the world, with you as its admin. Others join with your address, or find it, if you say *On the list of servers: yes*. That button also says who then sees which address.
@@ -971,7 +984,7 @@ A **cauldron** is built like a furnace: 8 iron, 4 stone and 4 charcoal. In it, w
 
 Being knocked out ends all of it. If the server stops while you rest, that counts as leaving at rest.
 
-- **Nobody touches you** within 100 m of a start, or on a server that is `--peaceful`. Nor does any monster, near a start.
+- **Nobody touches you** within 100 m of a start, on anybody's land, or on a server that is `--peaceful`. Nor does any monster, near a start.
 - **Monsters come in the night,** to whoever lies in the open: about every fifth night in a meadow where little is about, every other one where the nights are crowded, more often in hard country, and at the poles all the time. **Walls all round keep them out,** and so does a fire or a torch within 24 m. The first visit rarely is the end of you, but nothing heals while you sleep.
 - **Your guardians stay awake.** They stand round your bed, take every blow for you as long as they live, go for whatever comes near, a player who strikes you too, and are whole again after ten minutes. One of the third rank ends what comes to a meadow by itself.
 - **You hear about it.** When you are back, the chat tells you what happened.

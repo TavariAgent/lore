@@ -22,7 +22,7 @@ from .ring import STEPS_PER_M
 from .shapes import Dice
 from .things import (AXE, Bag, FIBRE, BLUE, CRUCIBLE, GEAR, GIVES, GREEN, HAMMER, HOLDS, LEATHER, MOLTEN, PICK, RECIPES, RED, STUFF, Recipe, best, chosen, count, exchange, family_of, known, make_of,
                      pairs, real, receive, tier_of, unworn, with_more, without, worth)
-from .works import GHOST, GRID, LOCK, PIECES, Mark, Taken, Work, numbered, opened, settled
+from .works import GHOST, GRID, LOCK, PIECES, Grant, Lot, Mark, Taken, Work, numbered, opened, settled
 
 POURS: Final = {EMBER_STAFF: MAGMA, TIDE_STAFF: WATER, MOSS_STAFF: SAP}
 POUR_MANA: Final = 4 * POINT
@@ -36,6 +36,7 @@ STRIDE: Final = 11 * STEPS_PER_M // 20  # from one ghost step to the next, and h
 STEEP: Final = 7 * STEPS_PER_M // 20
 MOST_THROWN: Final = 24  # kinds of things at once. Of each there may be any number
 MOST_KEYS: Final = 400
+FRIENDS: Final = 16  # that somebody lets onto their land
 MOST_PLANS: Final = 240  # outlines waiting round one spot
 MOST_GONE: Final = 16  # and as many go at once
 _MINE: Final = {"axe": AXE, "pick": PICK}
@@ -86,7 +87,7 @@ def gather(who: Person, across: int, along: int, place: int) -> bool:
     if not _idle(who) or not 0 <= place < ANYWHERE or max(abs(across), abs(along)) > 1 << 40:
         return False
     plant = who.ground.plant(across, along, place)
-    if plant is None or not who.ground.stands(plant) or not _reaches(who, plant.x, plant.y, plant.z):
+    if plant is None or not who.ground.stands(plant) or not _reaches(who, plant.x, plant.y, plant.z) or not may_change(who, plant.x, plant.y, plant.z):
         return False
     much = force(life, plant)
     if not much:
@@ -134,7 +135,7 @@ def mow(who: Person, across: int, along: int) -> bool:
     x, y = (across << grass.BITS) + STEPS_PER_M, (along << grass.BITS) + STEPS_PER_M
     if not _idle(who) or max(abs(across), abs(along)) > 1 << 40 or not _reaches(who, x, y, who.ground.height(x, y)):
         return False
-    if who.ground.grass(across, along) < grass.WAIST:
+    if who.ground.grass(across, along) < grass.WAIST or not may_change(who, x, y, who.ground.height(x, y)):
         return False
     who.ready = who.tick + TICKS * 3 // 8
     who.life.sitting, who.life.cocked = 0, -1
@@ -378,7 +379,13 @@ def allowed(who: Person, work: Work) -> bool:
 
 def _find(who: Person, number: int, far: int = ARMS) -> Work | None:
     work = who.ground.works.all.get(number)
-    return work if work and not work.aboard and _reaches(who, work.x, work.y, work.z, far) else None
+    return work if work and not work.aboard and _reaches(who, work.x, work.y, work.z, far) and (who.admin or barring(who, work) is None) else None
+
+
+def barring(who: Person, work: Work) -> Lot | None:
+    """Whose land keeps this player's hands off a piece, if anybody's does. What somebody lost there, and what a beast left, is nobody's who lives there."""
+    lot = who.ground.lots.bars(who.mark, work.x, work.y, work.z) if who.ground.lots.all else None
+    return None if lot is None or work.kind == wards.PILE and not lot.lets(work.owner) else lot
 
 
 @confirm
@@ -404,8 +411,50 @@ def crowded(who: Person, x: int, y: int) -> bool:
 
 
 def may_build(who: Person, x: int, y: int) -> bool:
-    """Not on everyone's ground, nor where a ruin will stand."""
-    return who.admin or not who.ground.shared(x, y) and ruins.site(who.ground.seed, x, y) is None
+    """Not on everyone's ground, nor on what is kept for homes unless it is one's own, nor where a ruin will stand."""
+    return who.admin or not (who.ground.shared(x, y) or _not_mine(who, x, y)) and ruins.site(who.ground.seed, x, y) is None
+
+
+def may_change(who: Person, x: int, y: int, z: int) -> bool:
+    """May they take what is here? Not on somebody else's land."""
+    return who.admin or not who.ground.lots.all or who.ground.lots.bars(who.mark, x, y, z) is None
+
+
+def _not_mine(who: Person, x: int, y: int) -> bool:
+    """Is this kept for homes, and neither ours nor of anybody who lets us in?"""
+    lots = who.ground.lots
+    return lots.kept(x, y) and ((lot := lots.at(x, y)) is None or not lot.lets(who.mark))
+
+
+def why_not_here(who: Person, x: int, y: int) -> str:
+    """What keeps this player from building or digging here, or nothing."""
+    if who.admin:
+        return ""
+    if who.ground.shared(x, y):
+        return "This ground is everyone's. Go a little further out"
+    if (lot := who.ground.lots.bars(who.mark, x, y)) is not None:
+        return f"This is {lot.name}'s land"
+    return ""
+
+
+def why_not_built(who: Person, x: int, y: int) -> str:
+    """The same for building alone."""
+    if why := why_not_here(who, x, y):
+        return why
+    if not who.admin and _not_mine(who, x, y):
+        return "This land is kept for homes. Build on your own, or out in the wilds"
+    return "" if may_build(who, x, y) else "This ground is kept for a ruin. Build a little further out"
+
+
+@confirm
+def welcome_in(who: Person, friend: int) -> bool:
+    """Let somebody do on one's land what one may do there oneself, or no longer."""
+    lot = who.ground.lots.of(who.mark)
+    if lot is None or not 0 < friend < 1 << 48 or friend == who.mark or friend not in lot.friends and len(lot.friends) >= FRIENDS:
+        return False
+    friends = tuple(each for each in lot.friends if each != friend) if friend in lot.friends else (*lot.friends, friend)
+    who.do(Grant(replace(lot, friends=friends), lot))
+    return True
 
 
 def held_up(who: Person, x: int, y: int, z: int) -> bool:
@@ -601,7 +650,7 @@ def raise_totem(who: Person, which: int, east: int, north: int) -> bool:
     far = max(isqrt(east * east + north * north), LOOK // 8)
     x, y, _ = home(body.x + east * 3 * STEPS_PER_M // (2 * far), body.y + north * 3 * STEPS_PER_M // (2 * far))
     z = who.ground.footing(x, y, body.z + STEPS_PER_M // 2)
-    if abs(z - body.z) > 2 * STEPS_PER_M or who.ground.solid(x, y, z + STEPS_PER_M) or who.ground.shared(x, y) and not who.admin:
+    if abs(z - body.z) > 2 * STEPS_PER_M or who.ground.solid(x, y, z + STEPS_PER_M) or why_not_here(who, x, y):
         return False
     number, had = numbered(which, x, y, z, who.tick), who.ground.works.all.get(life.totem)
     if number in who.ground.works.all:
@@ -721,7 +770,7 @@ def pour(who: Person, east: int, north: int, up: int) -> bool:
         if who.ground.solid(nx, ny, nz):
             break
         x, y, z = nx, ny, nz
-    if who.ground.shared(x, y) and not who.admin:
+    if not who.admin and (who.ground.shared(x, y) or _not_mine(who, x, y)):
         return False
     life.mana -= POUR_MANA
     life.learn("magics", POUR_MANA // 2)
@@ -735,7 +784,7 @@ def pour(who: Person, east: int, north: int, up: int) -> bool:
 def scoop(who: Person, x: int, y: int, z: int) -> bool:
     """Take a cell's fill of magma into a crucible. Whether there is that much, only the server knows."""
     bag = who.life.bag
-    if not _idle(who) or max(abs(x), abs(y), abs(z)) > 1 << 48 or not _reaches(who, x, y, z):
+    if not _idle(who) or max(abs(x), abs(y), abs(z)) > 1 << 48 or not _reaches(who, x, y, z) or not may_change(who, x, y, z):
         return False
     if count(bag, MOLTEN) >= HOLDS * count(bag, CRUCIBLE):
         return False
@@ -776,4 +825,4 @@ def claim(who: Person, which: int) -> bool:
     return True
 
 
-__all__ = ["GRID", "become", "claim", "batter", "bring", "craft", "discard", "drink", "gather", "inlay", "keep", "lock", "mend", "outline", "pour", "prefer", "rob", "scoop", "shear", "unlock", "unplan", "use", "wear"]
+__all__ = ["GRID", "become", "claim", "batter", "bring", "craft", "discard", "drink", "gather", "inlay", "welcome_in", "keep", "lock", "mend", "outline", "pour", "prefer", "rob", "scoop", "shear", "unlock", "unplan", "use", "wear"]

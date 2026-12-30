@@ -48,7 +48,11 @@ while time.time() < end:
     except OSError: orders = []
     for order in orders:
         if order: print("heard", order, flush=True)
-        if order == "stop" and mode != "deaf": (here / "alive").unlink(); sys.exit()
+        if order == "stop" and mode != "deaf":
+            for _ in range(100):  # as `gone` in host.py: the keeper may be reading it
+                try: (here / "alive").unlink(missing_ok=True); break
+                except OSError: time.sleep(0.02)
+            sys.exit()
         if order == "crash": os._exit(3)
         if order == "hang": moves = False
     time.sleep(0.03)
@@ -248,6 +252,20 @@ def test_a_stop_that_was_said_in_the_server_holds(home, go):
     until(lambda: state(home) == "stopped")
     time.sleep(0.4)
     assert len(begun(home)) == 1
+
+
+def test_a_server_can_end_while_its_file_is_being_read(tmp_path):
+    from world_base.host import gone
+    file = tmp_path / "alive"
+    file.write_text("{}")
+    reads = file.open()
+    threading.Timer(0.2, reads.close).start()
+    gone(file)
+    assert not file.exists()
+    gone(file)  # and once more is no trouble
+    file.write_text("{}")
+    with file.open():
+        gone(file, 0.1)  # nor is one that never lets go
 
 
 def test_wishes_from_yesterday_are_not_heard(home, go):

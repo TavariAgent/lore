@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Final
 
 import numpy as np
 
-from . import grass, terrain, veins
+from . import grass, lots, terrain, veins
 from .air import LAKES_KEEP_ICE, mean
 from .biomes import COLD_BITS, name_at, pack
 from .cells import CELL_BITS
@@ -22,7 +22,7 @@ from .planet import apart, home
 from .ring import LOCAL_BITS, QUAD_BITS, QUADS_PER_TILE, STEPS_PER_M
 from .runner import Runner, job
 from .terrain import FROZEN, SEA_LEVEL
-from .works import Deed, Mark, Rest, Taken, Work, Works
+from .works import Deed, Grant, Lot, Mark, Rest, Taken, Work, Works
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -90,6 +90,7 @@ class Ground:
         self.changes = 0  # deeds done, for whoever draws them
         self.resting: dict[int, Rest] = {}  # whose walls are tougher just now, by mark
         self.commons: tuple[tuple[int, int], ...] = ()  # where newcomers arrive, on a server for others. Nobody digs or builds there
+        self.lots = lots.Lots()  # and who has which land round those
 
     def twin(self) -> "Ground":
         """The same land and caves with its own digging. Nature is worked out once for both."""
@@ -117,6 +118,28 @@ class Ground:
     def haven(self, x: int, y: int) -> bool:
         """Is this near enough to a start to be safe? Both sides know the starts, so they agree on it."""
         return any(max(map(abs, apart(*each, x, y))) < HAVEN for each in self.commons)
+
+    def furnish(self, lot: Lot) -> None:
+        """Put up what a home begins with, but for what somebody changed or took away."""
+        pieces = self.lots.put_up[lot.key] = lots.begun(self, lot)
+        for number, work in pieces.items():
+            if number not in self.lots.gone and number not in self.works.all:
+                self.works.put(number, work)
+        self.changes += 1
+
+    def furnish_near(self, x: int, y: int) -> None:
+        """The same for every home round here where that was not done yet. A server knows them all, and a player only what they can get to."""
+        if len(self.lots.put_up) < len(self.lots.all):
+            for lot in lots.near(self, x, y):
+                self.furnish(lot)
+
+    def _grant(self, now: Lot | None, was: Lot | None) -> None:
+        """Land changes hands. A home that nobody has any more goes, as far as it is as it was."""
+        if was is not None and (now is None or now.key != was.key):
+            for number, work in self.lots.put_up.pop(was.key, {}).items():
+                if self.works.all.get(number) == work:
+                    self.works.put(number, None)
+        self.lots.put(now, was)
 
     def height(self, x: int, y: int) -> int:
         """Ground height in steps, at a position in steps. The seabed counts as ground."""
@@ -216,6 +239,8 @@ class Ground:
         """Is it still there? It may be taken, or have had the ground dug from under it."""
         if plant.root is not None:
             return plant.name not in self.taken and not self.field.gone(*plant.root)
+        if self.lots.all and self.lots.yard(plant.x, plant.y):
+            return False
         return plant.name not in self.taken and not (
             self.broken(plant.x, plant.y) and self.field.gone(plant.x, plant.y, plant.z - STEPS_PER_M // 4))
 
@@ -253,7 +278,7 @@ class Ground:
 
     def meddled(self, plant: Plant) -> bool:
         """Was it taken, or was anything dug in its column? If not, it stands or hangs as it always did."""
-        return plant.name in self.taken or self.field.dug(*(plant.root or (plant.x, plant.y))[:2])
+        return plant.name in self.taken or bool(self.lots.all) and self.lots.yard(plant.x, plant.y) or self.field.dug(*(plant.root or (plant.x, plant.y))[:2])
 
     def veins_near(self, x: int, y: int, z: int, reach: int) -> list[Plant]:
         """Those within reach of somebody underground."""
@@ -275,6 +300,10 @@ class Ground:
     def apply(self, deed: Deed) -> None:
         if isinstance(deed, Mark):
             self.works.put(deed.number, deed.now)
+            if deed.now is None and len(self.lots.put_up) < len(self.lots.all):  # it may be of a home that is not put up here
+                self.lots.gone.add(deed.number)
+        elif isinstance(deed, Grant):
+            self._grant(deed.now, deed.was)
         elif isinstance(deed, Rest):
             self.resting.pop(deed.owner, None)
             if deed.percent:
@@ -297,6 +326,11 @@ class Ground:
         if isinstance(deed, Mark):
             if self.works.all.get(deed.number) == deed.now:
                 self.works.put(deed.number, deed.was)
+                if deed.was is not None:
+                    self.lots.gone.discard(deed.number)
+        elif isinstance(deed, Grant):
+            if deed.now is None or self.lots.all.get(deed.now.key) == deed.now:
+                self._grant(deed.was, deed.now)
         elif isinstance(deed, Taken) and not deed.back:
             self.taken.discard((deed.x, deed.y, deed.place))
         self.changes += 1

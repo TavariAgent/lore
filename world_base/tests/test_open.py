@@ -31,7 +31,7 @@ LAND = Ground(2026)
 
 def running(**options):
     """A host in a thread, as in test_net."""
-    made = open_host(bind="127.0.0.1", port=0, **{"password": "", "admins": ("Joe",), "most": 4, "keep": False, **options})
+    made = open_host(bind="127.0.0.1", port=0, **{"password": "", "admins": ("Joe",), "most": 4, "keep": False, "homes": False, **options})
     made.said = []
     made.log = made.said.append
     old = made._store._db
@@ -312,7 +312,7 @@ def test_the_door_follows_pia(tmp_path):
     for _ in range(2):
         with socket.create_server(("127.0.0.1", 0)) as free:
             ports.append(free.getsockname()[1])
-    host = open_host(bind="127.0.0.1", port=0, password="", admins=(), most=2, keep=False)
+    host = open_host(bind="127.0.0.1", port=0, password="", admins=(), most=2, keep=False, homes=False)
     host.log = lambda _: None
     post = tmp_path / "servers.txt"
     post.write_text("# mine\n1.2.3.4:5  # a friend\n")
@@ -460,7 +460,7 @@ def test_nobody_walls_in_the_start(host):
 
 
 def test_a_much_dug_world_arrives_whole(monkeypatch):
-    host = open_host(bind="127.0.0.1", port=0, password="", admins=(), most=2, keep=False)
+    host = open_host(bind="127.0.0.1", port=0, password="", admins=(), most=2, keep=False, homes=False)
     host.log = lambda _: None
     holes = [Removal(1 << 34, number << 11, -(number % 900), 1500) for number in range(net.CHUNK * 2 + 77)]
     host.server.news += holes
@@ -524,3 +524,15 @@ def test_the_key_of_a_server_lasts(tmp_path):
     first.forget_keys()  # with another key all names are to be had again: what they were kept with came from it
     assert first.key("Anna") is None
     assert not Store(1, None).known_as() and Store(1, None).identity() != Store(1, None).identity()
+
+
+def test_two_who_come_over_the_line_each_have_a_home():
+    host, end = running(homes=True)
+    try:
+        (a, first), (b, _) = come(host, "Ada"), come(host, "Bo")
+        assert until(lambda: (first.listen(), a.ground.lots.of(b.mark))[1])
+        for who in (a, b):
+            lot = who.ground.lots.of(who.mark)
+            assert who.ground.lots.at(who.body.x, who.body.y) == lot == host.server._ground.lots.of(who.mark) and who.ground.works.all.keys() >= host.server._ground.lots.put_up[lot.key].keys()
+    finally:
+        end()

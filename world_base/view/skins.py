@@ -19,7 +19,7 @@ type Dots = npt.NDArray[np.float64]
 type Bytes = npt.NDArray[np.uint8]
 
 # Name: red, green, blue; how rough; grain: "" none, "v" upright, "h" level, "o" lumps, "l" leaves with holes between
-# them, "p" planks, "b" bricks, "m" metal, "r" plates with rivets; and a second colour for its flecks, with how many of 100 dots have it.
+# them, "p" planks, "w" wood along its grain and "u" the same upright, "b" bricks, "m" metal, "r" plates with rivets; and a second colour for its flecks, with how many of 100 dots have it.
 SKINS: Final[dict[str, tuple[tuple[int, int, int], float, str, tuple[int, int, int], int]]] = {
     "bark": ((118, 90, 64), 0.30, "v", (72, 53, 38), 22), "leaf": ((74, 124, 48), 0.30, "l", (122, 168, 70), 14),
     "jungle": ((40, 104, 46), 0.34, "l", (96, 158, 60), 12), "moss": ((86, 106, 52), 0.30, "l", (128, 134, 78), 18),
@@ -44,6 +44,7 @@ SKINS: Final[dict[str, tuple[tuple[int, int, int], float, str, tuple[int, int, i
     "coral": ((224, 92, 104), 0.20, "o", (255, 176, 160), 18), "sun coral": ((236, 158, 62), 0.20, "o", (255, 222, 140), 18),
     "sea fan": ((138, 82, 176), 0.20, "o", (206, 160, 232), 18),
     "cotton": ((238, 236, 226), 0.10, "o", (255, 255, 252), 20),
+    "grain": ((146, 104, 62), 0.10, "w", (112, 76, 42), 10), "grain up": ((146, 104, 62), 0.10, "u", (112, 76, 42), 10), "paint": ((240, 228, 200), 0.05, "", (240, 228, 200), 0),
     "marked": ((255, 196, 72), 0.05, "g", (255, 236, 170), 0), "held": ((214, 246, 255), 0.05, "g", (255, 255, 255), 0),
 }
 METALS: Final = "metal", "iron plate", "steel plate"  # these ring
@@ -61,7 +62,7 @@ class Form(NamedTuple):
 _ORE: Final = Form(0.05, 0.8)
 FORMS: Final[dict[str, Form]] = {
     "bark": Form(0.06), "stalk": Form(0.02), "cactus": Form(0.03, 0.3), "mushroom": Form(0.01, 0.35), "berry": Form(0.01, 0.5), "stone": Form(0.055, 0.25), "coal": _ORE, "copper": _ORE,
-    "tin": _ORE, "iron": _ORE, "mithril": Form(0.05, 0.9, 0.05), "wood": Form(0.015, 0.2), "brick": Form(0.045, 0.25), "thatch": Form(0.05),
+    "tin": _ORE, "iron": _ORE, "mithril": Form(0.05, 0.9, 0.05), "wood": Form(0.015, 0.2), "grain": Form(0.012, 0.2), "grain up": Form(0.012, 0.2), "brick": Form(0.045, 0.25), "thatch": Form(0.05),
     "metal": Form(0.008, 0.85), "earth": Form(0.04), "basalt": Form(0.05, 0.35), "diamond": Form(0.01, 1.0, 0.22), "ruby": Form(0.01, 1.0, 0.30),
     "sapphire": Form(0.01, 1.0, 0.30), "emerald": Form(0.01, 1.0, 0.26), "lamp": Form(0.0, 0.0, 0.55), "sulfur": Form(0.05, 0.5, 0.04),
     "amber": Form(0.05, 1.0, 0.10), "quartz": Form(0.01, 1.0, 0.16), "iron plate": Form(0.02, 0.6), "steel plate": Form(0.02, 0.9),
@@ -79,6 +80,23 @@ def _smooth(dice: np.random.Generator, across: int, along: int) -> Dots:
     for axis, size in ((0, along), (1, across)):
         whole = np.mean([np.roll(whole, step, axis) for step in range(-(size // 2), size // 2 + 1)], axis=0)
     return np.asarray(whole)
+
+
+def _grown(dice: np.random.Generator) -> Dots:
+    """Sawn wood, of 1: long lines that waver, and bend round two knots."""
+    steps: Dots = np.arange(SIDE, dtype=np.float64)
+    rows, columns = steps[:, None], steps[None, :]
+    line: Dots = rows + 1.3 * np.sin(columns * 2 * np.pi / SIDE) + 0.6 * np.sin(columns * 4 * np.pi / SIDE + 1.0)
+    knots: Dots = np.zeros((SIDE, SIDE))
+    for row, column in ((8, 7), (23, 21)):
+        down, along = ((each + SIDE / 2) % SIDE - SIDE / 2 for each in (rows - row, columns - column))
+        line += np.sign(down) * 2.2 * np.exp(-((down / 4) ** 2 + (along / 6) ** 2))
+        knots = np.maximum(knots, np.exp(-((down / 1.5) ** 2 + (along / 2.4) ** 2)))
+    years: Dots = dice.random(SIDE)
+    low = np.floor(line).astype(np.int64)
+    part = line - low
+    shade: Dots = years[low % SIDE] * (1 - part) + years[(low + 1) % SIDE] * part
+    return np.asarray(np.clip(shade * (1 - 0.9 * knots), 0, 1))
 
 
 def _painted(name: str) -> tuple[Bytes, Dots, npt.NDArray[np.bool_]]:
@@ -102,6 +120,11 @@ def _painted(name: str) -> tuple[Bytes, Dots, npt.NDArray[np.bool_]]:
             joints |= rows % 8 == 0
             light *= np.where(joints, 0.62, 1.0) * (0.9 + 0.2 * dice.random(SIDE // 8)[rows // 8])
             lumps = _smooth(dice, 16, 2)
+        case "w" | "u":
+            lumps = _grown(np.random.default_rng(23))
+            light *= 0.72 + 0.44 * lumps
+            if grain == "u":
+                lumps, light = lumps.T, light.T
         case "b":
             rows, columns = np.mgrid[:SIDE, :SIDE]
             joints = (rows % 8 == 0) | ((columns + rows // 8 * 8) % 16 == 0)

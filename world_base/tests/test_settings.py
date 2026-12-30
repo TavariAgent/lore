@@ -54,7 +54,7 @@ def test_a_fresh_file_says_what_is_so_anyway(where):
 
 
 def test_all_of_it_comes_back(where):
-    all_ = Settings(9, ("Joe O'Neil", "\u0141ukasz"), "a = b # c", 0, True, True, "The Long Night", "\u674e \U0001f600", "play.example.com", False, True, True, 1, "::1", False, "C:\\a b\\servers.txt",
+    all_ = Settings(9, ("Joe O'Neil", "\u0141ukasz"), "a = b # c", 0, True, True, False, "The Long Night", "\u674e \U0001f600", "play.example.com", False, True, True, 1, "::1", False, "C:\\a b\\servers.txt",
                     "run \"it\" --now=1", True)
     change(where, all_of(all_))
     assert read(where) == (all_of(all_), [])

@@ -52,7 +52,7 @@ OURS: Final = "# where this server is now"  # ends our line on a signpost
 
 
 def open_host(seed: int = SEED, bind: str = "", port: int = PORT, password: str = "", admins: tuple[str, ...] = (), most: int = 32,
-              keep: bool = True, dev: bool = False, survival: bool = False, pvp: bool = True, warp: bool = False) -> Host:
+              keep: bool = True, dev: bool = False, survival: bool = False, pvp: bool = True, warp: bool = False, homes: bool = True) -> Host:
     store = Store(seed, SAVES / ("hosted-survival" if survival else "hosted") if keep else None)
     land = Ground(seed)
     places = starts(seed, SAVES)
@@ -64,8 +64,9 @@ def open_host(seed: int = SEED, bind: str = "", port: int = PORT, password: str 
         east, north = (n * 37 % 17 - 8) * STEPS_PER_M, (n * 53 % 17 - 8) * STEPS_PER_M
         return Body(x + east, y + north, land.height(x + east, y + north))
 
-    server = Server(land, store=store, wild=Wild(land, scouts=SisterRunner[Cell]("scout")), dev=dev, admins=admins, survival=survival, pvp=pvp, stepper=quickest(warp))
-    server.haven = land.commons = tuple((each.x, each.y) for each in places)
+    round_about = tuple((each.x, each.y) for each in places)
+    server = Server(land, store=store, wild=Wild(land, scouts=SisterRunner[Cell]("scout")), dev=dev, admins=admins, survival=survival, pvp=pvp, stepper=quickest(warp), homes=round_about if homes else ())
+    server.haven = land.commons = round_about
     host = Host(server, store, bind, port, password, most, start)
     host.about = replace(host.about, survival=survival, pvp=pvp)
     return host
@@ -134,6 +135,19 @@ def aloud() -> None:
             each.reconfigure(encoding="utf-8", errors="replace")
 
 
+def gone(file: Path, patience: float = 3.0) -> None:
+    """Take a file away. Windows refuses while somebody reads it, and whoever looks after this server reads `alive` often:
+    then it looked as if the server broke when it was told to stop, and it was begun again."""
+    end = time.monotonic() + patience
+    while True:
+        try:
+            return file.unlink(missing_ok=True)
+        except OSError:
+            if time.monotonic() > end:
+                return  # it ended as it should all the same
+            time.sleep(0.02)
+
+
 def beat(where: Path, host: Host, since: float) -> None:
     """Say in `alive` that the world still moves, and in which release. Whoever looks after this server reads it: service.py, and a launcher.
     The loop that moves the world has to call this. A thread of its own would go on saying it while the world hangs."""
@@ -198,7 +212,7 @@ def main() -> None:
     known_as = f"wss://{now.web}" if now.web else ""
     try:
         host = open_host(bind=now.bind or ("127.0.0.1" if known_as else ""), port=now.port, password=now.password, admins=now.admin, most=now.players,
-                         keep=not options.throwaway, survival=now.survival, pvp=not now.peaceful, warp=now.warp)
+                         keep=not options.throwaway, survival=now.survival, pvp=not now.peaceful, warp=now.warp, homes=now.homes)
     except (Unsafe, TooNew) as why:
         sys.exit(f"[lore] {why}")
     if where and not where.exists() and not flags:
@@ -298,7 +312,7 @@ def main() -> None:
         host.close()
         host.server.close()
         if options.by_file and meant:  # if it broke, `alive` stays. That is how one can tell
-            (beside / "alive").unlink(missing_ok=True)
+            gone(beside / "alive")
         print("[lore] Everything is written down. Goodbye")
 
 

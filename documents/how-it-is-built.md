@@ -683,6 +683,7 @@ In `world_base/world`, which never needs a GPU (`world_base/view` does):
 | `things.py` | materials, gear, recipes, bags |
 | `crafts.py` | gathering, crafting, building, locks, pouring |
 | `works.py` | the pieces people build |
+| `lots.py` | everybody's own land, and the home that stands on it at first |
 | `wagons.py` | wagons, and what things weigh |
 | `orbs.py` | navigation orbs: how far, how long, and the way they fly |
 | `sleepers.py` | those who are not playing |
@@ -829,6 +830,20 @@ second `creatures.py` asks a runner beside the server to work out what they will
 
 - **The law.** `charge` never goes above `reach(orb)`, and every tick takes at least the steps flown, or `IDLE`. So time and distance can only turn out less than the tier says.
 - **While its owner sleeps** the server flies it: tick by tick if somebody could see it, and otherwise once a second in one long step (`far_on`), with the same bill. A thousand blimps on their way cost next to nothing.
+
+### A home for everybody
+
+`lots.py`. Round each start lies a board of 17 x 17 squares. `Lots.square` says which one a place is in and how far from its edge, by `apart` from the start, so there is no list of borders anywhere. `Lots.at` is whose land it is, and `Lots.bars` which lot keeps a player from changing something. Both sides have the same `Lots`, so every rule (`actions._strike`, `crafts._find`, `gather`, `mow`, `may_build`, `pour`) can ask, and a server refuses a packet that did not. What is nobody's action, a blast or fire, the server asks by itself: `_spared`, `_run_charges`.
+
+**What a home begins with is never sent and never saved.** `lots.begun` works out all 140 pieces from where the yard is and how the ground lies, on both sides alike. That keeps 200 homes from being a megabyte for each newcomer. `Welcome` has the lots, those pieces that are *not* as they began (`works`), and the numbers of those that are gone (`razed`). The save has the same two. So **changing `begun` changes homes that already stand:** what somebody took away or changed is known by its number, and that is made of its kind and place. After a release it needs a new version beside the old one, and a lot that says which it has.
+
+A server puts up every home. A player's machine does so for those within 3 km, and at once within 1.2 km (`Ground.furnish_near`, from `Link.listen`). A piece that is changed before its home is put up is in `works` or in `Lots.gone` by then, and is left alone.
+
+`lots.spot` looks at a square every 8 m for a yard of 64 m that is dry and even, rather in the middle, and then makes sure of it: no lake, no ruin, no hole. It takes 0.1 to 0.5 s, once for each newcomer. `Ground.stands` knows that nothing grows in a yard. A change of land is a `Grant`, a deed like any other, so letting a friend in can be refused and taken back.
+
+**When two pieces share a face,** both are as near to the eye, and the screen would show now the one and now the other. So `homes.rank` gives every piece a number from its kind and place, and the shader draws it that many tenths of a millimetre nearer. Pieces beside each other hardly ever have the same number (`test_no_two_pieces_of_a_home_flicker`). Nothing has to be cut away for it, and it holds for whatever players build into each other.
+
+A piece with `says` has words on both sides, as thin boxes (`homes._letters`). What is `grain` gets its picture along each of its parts, so that a post has its lines upright.
 
 ### Those who sleep
 
