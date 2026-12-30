@@ -35,3 +35,17 @@ def ip_of(what: str) -> str:
         return str(ipaddress.ip_address(what)) if "%" not in what else ""  # after a % anything at all could stand
     except ValueError:
         return ""
+
+
+def lines_of(place: str) -> tuple[str, ...]:
+    """Whose line an address is on. With IPv4 that is the address. With IPv6 one line has 2 ** 64 of them and changes them at will, and some have thousands of such blocks:
+    so it is the block of 64 bits, and then the one of 48 it lies in. Inside a home every machine is its own."""
+    try:
+        at = ipaddress.ip_address(place)
+    except ValueError:
+        return (place,)
+    if isinstance(at, ipaddress.IPv4Address):
+        return (place,)
+    if at.ipv4_mapped:
+        return (str(at.ipv4_mapped),)
+    return tuple(str(ipaddress.ip_network((int(at), bits), strict=False)) for bits in (64, 48)) if at.is_global else (place,)

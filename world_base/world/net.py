@@ -44,7 +44,7 @@ from .life import SPECIES, Life
 from .magic import Burst
 from .spirits import Deal, Harmony
 from .store import Store
-from .text import NAMES, fair_name, new_name, words
+from .text import NAMES, fair_name, lines_of, new_name, words
 from .surface import GENERATOR_VERSION
 from .clouds import Mist
 from .fluids import Wet
@@ -62,7 +62,8 @@ FROM_SERVERS: Final = 64 * 1024 * 1024  # and a client
 _SELECTS: Final = 500  # sockets that select can wait on at once on Windows, where it stops at 512
 BEHIND: Final = 8 * 1024 * 1024  # bytes one may be behind by before we let go, once they have all of the world
 FRAMES: Final = 120  # a second, and twice that at once
-PER_PLACE: Final = 6  # connections from one address at once
+PER_PLACE: Final = 6  # connections from one address at once. With IPv6 a whole line counts as one: see `lines_of`
+WIDER: Final = 4  # and the block that several lines lie in may have this many times as much
 CALLS: Final = 40  # and how often in a minute it may come knocking
 PAGES: Final = 300  # pages and files it may ask for in a minute
 NEW_NAMES: Final = 5  # and names it may begin in a day
@@ -302,6 +303,10 @@ class Visitor:
     number: int = 0  # as a player, once they are one
     settled: bool = False  # they have had the whole world once
     over: bool = False  # they have had their answer, and go as soon as it is out
+    lines: tuple[str, ...] = ()  # and whose line that is on
+
+    def __post_init__(self) -> None:
+        self.lines = lines_of(self.place)
 
 
 class Host:
@@ -397,6 +402,17 @@ class Host:
         times.append(now)
         return len(times) > most and now - times[0] < within
 
+    def _all_too_often(self, book: dict[str, deque[float]], lines: tuple[str, ...], most: int, within: float) -> bool:
+        """The same for the line, and then for what is round it. What a line is refused does not count there, or one alone could shut out its neighbours."""
+        return any(self._too_often(book, line, most * WIDER ** wide, within) for wide, line in enumerate(lines))
+
+    def _crowded(self, lines: tuple[str, ...]) -> bool:
+        """Are as many here from that line as may be?"""
+        return any(sum(line in each.lines for each in self.visitors) >= self.per_place * WIDER ** wide for wide, line in enumerate(lines))
+
+    def _is_banned(self, place: str) -> bool:
+        return not self.banned.isdisjoint((place, *lines_of(place)))
+
     def _let_in_by(self, door: socket.socket) -> None:
         for _ in range(16):
             try:
@@ -404,13 +420,13 @@ class Host:
             except OSError:
                 return
             place, now = str(where[0]).removeprefix("::ffff:"), time.monotonic()
-            if place in self.banned:
+            if self._is_banned(place):
                 wire.close()
                 continue
-            if self.per_place and place not in _HOME and (
-                    self._too_often(self._called, place, CALLS, 60.0) or sum(each.place == place for each in self.visitors) >= self.per_place):
-                if place not in self._told:
-                    self._told.add(place)
+            lines = lines_of(place)
+            if self.per_place and place not in _HOME and (self._all_too_often(self._called, lines, CALLS, 60.0) or self._crowded(lines)):
+                if lines[0] not in self._told:
+                    self._told.add(lines[0])
                     self.log(f"[lore] Too many at once from {place}. If a VPN or router shows everyone by that address, start with --per-address 0")
                 wire.close()
                 continue
@@ -479,12 +495,13 @@ class Host:
                 return
             place = web.who(asked, each.place)
             if place != each.place:  # they came through something that stands on this machine, so nobody has looked at them yet
-                if place in self.banned or self.per_place and self._too_often(self._called if asked.upgrades else self._read, place, CALLS if asked.upgrades else PAGES, 60.0) or (
-                        asked.upgrades and self.per_place and sum(other.place == place for other in self.visitors) >= self.per_place):
+                lines = lines_of(place)
+                if self._is_banned(place) or self.per_place and (
+                        self._all_too_often(self._called if asked.upgrades else self._read, lines, CALLS if asked.upgrades else PAGES, 60.0) or asked.upgrades and self._crowded(lines)):
                     each.pipe.out += web.answer("429 Too Many Requests", b"Not so fast. Come back in a minute.")
                     each.over = True
                     return
-                each.place = place
+                each.place, each.lines = place, lines
             if asked.upgrades:
                 each.pipe.out += web.welcome(asked)
                 each.pipe.talk(web.Talk(False, 1 << 18))
@@ -552,7 +569,7 @@ class Host:
             return self._refuse(each, f"{each.name} is already playing")
         if len(self.server.guests) >= self._most:
             return self._refuse(each, "The server is full")
-        if new and self.per_place and each.place not in _HOME and self._too_often(self._began, each.place, NEW_NAMES, 86400.0):
+        if new and self.per_place and each.place not in _HOME and self._all_too_often(self._began, each.lines, NEW_NAMES, 86400.0):
             return self._refuse(each, "Too many new names from where you are. Come back with one you have, or tomorrow")
         self._store.lock(each.name, key)
         welcome = self.server.join(each.name, self._start(claim.place), claim.species if 0 <= claim.species < len(SPECIES) else 0)
@@ -602,10 +619,10 @@ class Host:
             self.list.shun(address, off)
 
     def kick(self, name: str, ban: bool = False) -> bool:
-        """Send someone away. Banned, neither the name nor the address comes back."""
+        """Send someone away. Banned, neither the name nor anybody on that line comes back."""
         found = next((each for each in self.visitors if each.name.lower() == name.lower()), None)
         if ban:
-            self.banned |= {name.lower()} | ({found.place} if found and self.per_place and found.place not in _HOME else set())  # not the one that everyone comes from
+            self.banned |= {name.lower()} | ({found.lines[0]} if found and self.per_place and found.place not in _HOME else set())  # not the one that everyone comes from
             self._store.settle("banned", "\n".join(sorted(self.banned)))
         if found:
             self._refuse(found, "You are banned here" if ban else "You were sent away")
@@ -613,8 +630,9 @@ class Host:
 
     def unban(self, what: str) -> bool:
         """A name or an address may come back."""
-        there = what.lower() in self.banned
-        self.banned -= {what.lower()}
+        meant = {what.lower(), lines_of(what.lower())[0]}
+        there = not self.banned.isdisjoint(meant)
+        self.banned -= meant
         self._store.settle("banned", "\n".join(sorted(self.banned)))
         return there
 

@@ -310,6 +310,54 @@ def test_a_home_that_nobody_ever_touched_goes_to_the_next(tmp_path):
     store.close()
 
 
+def test_a_home_does_not_wait_long_for_whoever_only_looked_in(tmp_path):
+    """Or else names that nobody plays could take all the land there is."""
+    store = Store(SEED, tmp_path)
+    world = World(store)
+    a, b = world.comes("Ada"), world.comes("Bo")
+    first, second = a.ground.lots.of(a.mark), b.ground.lots.of(b.mark)
+    world.theirs(b).life.lived = lots.VISIT  # and Bo has really played
+    for who in (a, b):
+        world.server.leave(who.number)
+
+    def ago(seconds):
+        with store._db:
+            store._db.execute("UPDATE people SET left = ?", (time.time() - seconds,))
+
+    ago(lots.AFTER_VISIT - 60)
+    c = world.comes("Cy")
+    assert c.ground.lots.of(c.mark).key not in (first.key, second.key)
+    ago(lots.AFTER_VISIT + 60)
+    d = world.comes("Di")
+    held = world.server._ground.lots
+    assert d.ground.lots.of(d.mark).key == first.key and held.of(b.mark) == second and held.of(a.mark) is None
+    a = world.comes("Ada")  # she comes back after all, and begins at another home, not in the garden of the one who has hers now
+    mine = a.ground.lots.of(a.mark)
+    bed = lots.bed(begun(a.ground, mine))
+    assert mine.key not in (first.key, second.key)
+    assert (a.body.x, a.body.y) == lots.doorstep(a.ground, mine)[:2] and (a.life.bed_x, a.life.bed_y) == (bed.x, bed.y)
+    world.goes_on(a, d)
+    assert a.ground.lots.all == held.all
+    store.close()
+
+
+def test_whoever_only_looked_in_keeps_a_home_they_changed(tmp_path):
+    store = Store(SEED, tmp_path)
+    world = World(store)
+    a = world.comes("Ada")
+    lot = a.ground.lots.of(a.mark)
+    bench = piece(a.ground, lot, "bench")
+    moved(world, a, bench.x, bench.y - M)
+    assert batter(a, bench.number)
+    world.goes_on(a)
+    world.server.leave(a.number)
+    with store._db:
+        store._db.execute("UPDATE people SET left = ?", (time.time() - lots.AFTER_VISIT - 60,))
+    world.comes("Bo")
+    assert world.server._ground.lots.of(a.mark) == lot
+    store.close()
+
+
 def test_no_player_hurts_another_on_anybodys_land_nor_from_it(world):
     a, b = world.comes("Ada"), world.comes("Bo")
     lot = a.ground.lots.of(a.mark)

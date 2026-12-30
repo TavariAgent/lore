@@ -130,7 +130,7 @@ In Python: `from world_base.world.lists import look; look("address", 4477)`.
 - **Nobody can pretend to be your server** to people who found it on a list. The game knows its key from there.
 - **The admin's name** can only be used for the first time from the machine the server runs on.
 - **A changed game gains little.** The server works out everything itself. But every game knows the whole planet, so a changed one can see through walls.
-- **Limits:** connections, new names and messages from one address, sizes, silence. Names whose letters only look like others are refused.
+- **Limits:** connections, new names and messages from one address, sizes, silence. With IPv6 one line has more addresses than anybody can count, so all of a line's count as one, and a ban holds for all of them. **A home that nobody touched** is free again a day after somebody left who had played for less than ten minutes, so names that nobody plays do not use up the land. Names whose letters only look like others are refused.
 - **The six starts belong to everyone.** Nobody but an admin digs, builds or pours within 40 m of one, so newcomers cannot be walled in. Nobody can be hurt within 100 m.
 - **Who has been away for two weeks** no longer lies asleep in the world. They are all there again when they come back.
 
@@ -172,7 +172,7 @@ Each setting is also a flag of the same name. What is yes or no is only named, a
 | `--no-site` | show browsers no pages, neither the game nor the one about it |
 | `--pia` | find out the port PIA forwards, and follow it |
 | `--signpost FILE`, `--moved COMMAND` | write down the address when it changes, and run something then |
-| `--per-address 6` | connections from one address at once. 0 lifts all limits on addresses |
+| `--per-address 6` | connections from one address, or one IPv6 line, at once. 0 lifts all limits on addresses |
 | `--throwaway` | keep nothing |
 | `--settings` | take the file too |
 | `--check` | only say whether the settings are right. It ends with 0 if they are |

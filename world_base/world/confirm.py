@@ -656,21 +656,25 @@ class Server:
         """Let a player in: where and who they last were, or here and new."""
         number, had_land = self.asleep.of(name), self._ground.lots.of(mark(name)) is not None
         was = self.asleep.all.pop(number, None)
+        known = True
         if was is not None:
             body, life = was.person.body, Life(**{each: getattr(was.person.life, each) for each in KEPT})
-            self._land_for(name, body)
+            lot = self._land_for(name, body)
         else:
             old = self._store.find(name) if self._store else None
             lot = self._land_for(name, body)
             body, found = old or (Body(*lots.doorstep(self._ground, lot)) if lot else body, None)
-            life = found or born(species, (body.x, body.y, body.z), self._survival)
-            if lot and not found:
-                bed = lots.bed(self._ground.lots.put_up[lot.key])
-                life.bed_x, life.bed_y, life.bed_z = bed.x, bed.y, bed.z + STEPS_PER_M // 2
+            life, known = found or born(species, (body.x, body.y, body.z), self._survival), found is not None
             if life.riding == rides.ABOARD:  # numbers of another day
                 life.riding = life.host = life.seat = 0
             self.arrived += 1
             number = self.arrived
+        if lot and known and not had_land and life.lived < lots.VISIT:  # they only looked in, and their home has gone to somebody else since: they begin at the new one
+            body, known = Body(*lots.doorstep(self._ground, lot)), False
+            life.riding = life.host = life.seat = 0
+        if lot and not known:
+            bed = lots.bed(self._ground.lots.put_up[lot.key])
+            life.bed_x, life.bed_y, life.bed_z = bed.x, bed.y, bed.z + STEPS_PER_M // 2
         life.survival, life.camped, life.shield = int(self._survival), 0, 0
         if life.riding == rides.ABOARD and self._person(life.host) is None:
             life.riding = life.host = life.seat = 0
@@ -716,12 +720,15 @@ class Server:
         return None
 
     def _take_back(self) -> None:
-        """A home goes to somebody else once its owner has been away for long, if they never changed a thing on it."""
+        """A home goes to somebody else once its owner has been away for long, if they never changed a thing on it. Sooner if they only ever looked in."""
         ground = self._ground
         here = {mark(guest.name) for guest in self.guests.values()}
+        dozing = {each.name.lower(): each.person.life for each in self.asleep.all.values()}
         for lot in list(ground.lots.all.values()):
             gone = self._store.gone_since(lot.name) if self._store else 0
-            if lot.owner in here or not 0 < gone < time.time() - lots.AWAY or lot.friends:
+            if lot.owner in here or lot.friends or not 0 < gone < time.time() - lots.AFTER_VISIT:
+                continue
+            if gone >= time.time() - lots.AWAY and not self._looked_in(lot.name, dozing.get(lot.name.lower())):
                 continue
             pieces = ground.lots.put_up[lot.key]
             if any((now := ground.works.all.get(number)) is None or replace(now, open=False) != work for number, work in pieces.items()):
@@ -731,6 +738,12 @@ class Server:
             made = Grant(None, lot)
             ground.apply(made)
             self._pass_on(0, [made])
+
+    def _looked_in(self, name: str, life: Life | None) -> bool:
+        """Has this player, who is not here, hardly played at all? `life` is theirs if they lie asleep in the world."""
+        if life is None and self._store and (old := self._store.find(name)):
+            life = old[1]
+        return life is not None and life.lived < lots.VISIT
 
     @property
     def age(self) -> int:

@@ -2,6 +2,13 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.1, for servers
+
+Only the server's side changed: whoever has 0.4.0 plays on it as before, and nobody needs to download anything.
+
+- **The limits on addresses hold for IPv6 too.** One line there has more addresses than anybody can count, and each of them passed for somebody else. Now they count as one, for connections, for new names and for bans.
+- **Land is not used up by names that nobody plays.** A home that nobody touched is free again after a day, if whoever got it played for less than ten minutes. Come back later than that and you get another one, and begin there.
+
 ## 0.4.0, a home of your own
 
 The rules changed, so it does not play together with anything before it: a server and everybody on it need 0.4.0. The land is the same, and worlds of 0.3.5 and 0.3.6 carry over with everything in them. An older release no longer opens a world that 0.4.0 has played in.

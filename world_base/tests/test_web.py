@@ -15,6 +15,7 @@ from world_base.world import lists, net, web
 from world_base.world.actions import walk
 from world_base.world.lists import LISTED, REFUSED, Directory, Here, Heard, Row, clean, look, public, talk, web_name
 from world_base.world.net import NoEntry, visit
+from world_base.world.text import lines_of
 from world_base.world.web import Odd, Question, Site, Talk, accept, question, who
 
 
@@ -190,6 +191,45 @@ def test_limits_and_bans_hold_behind_a_tunnel(host):
     with pytest.raises(NoEntry):
         through(host, "Bob", "9.9.9.9")
     through(host, "Bob", "9.9.9.8")
+
+
+def test_one_ipv6_line_is_one_address(host, monkeypatch):
+    """Whoever has one has more addresses than anybody could count, so limits and bans hold for all of them together."""
+    monkeypatch.setattr(net, "NEW_NAMES", 2)
+    names = iter(f"Guest{n}" for n in range(99))
+
+    def comes(address):
+        link = through(host, next(names), address)
+        assert until(lambda: any(each.place == address for each in host.visitors))  # the whole of it is what the log and the lists are told
+        return link
+
+    comes("2600:1700:aa:1::1")
+    comes("2600:1700:aa:1::2")
+    with pytest.raises(NoEntry, match="new names"):
+        comes("2600:1700:aa:1:9:9:9:9")
+    comes("2600:1700:aa:2::1")  # next door
+    host.per_place = 3
+    assert not host._crowded(lines_of("2600:1700:aa:1::7"))
+    host.per_place = 2
+    assert host._crowded(lines_of("2600:1700:aa:1::7")) and not host._crowded(lines_of("2600:1700:aa:2::7"))
+    host.per_place = 6
+    last = next(each.name for each in host.visitors if each.place == "2600:1700:aa:1::2")
+    assert host.kick(last, ban=True) and "2600:1700:aa:1::/64" in host.banned
+    with pytest.raises(NoEntry):
+        through(host, "Bob", "2600:1700:aa:1:5::5")
+    comes("2600:1700:aa:2::3")
+    assert host.unban("2600:1700:aa:1::77") and "2600:1700:aa:1::/64" not in host.banned
+
+
+def test_many_lines_of_one_owner_are_not_without_end(host, monkeypatch):
+    """Some get thousands of such lines at once. Together those may do as much as a few."""
+    monkeypatch.setattr(net, "NEW_NAMES", 1)
+    tries = [host._all_too_often(host._began, lines_of("2600:1700:aa:0::1"), net.NEW_NAMES, 86400.0) for _ in range(50)]
+    assert tries == [False] + [True] * 49  # one alone does not use up what its neighbours may do
+    for n in range(1, net.WIDER):
+        assert not host._all_too_often(host._began, lines_of(f"2600:1700:aa:{n:x}::1"), net.NEW_NAMES, 86400.0)
+    assert host._all_too_often(host._began, lines_of("2600:1700:aa:ff::1"), net.NEW_NAMES, 86400.0)
+    assert not host._all_too_often(host._began, lines_of("2600:1700:bb:1::1"), net.NEW_NAMES, 86400.0)
 
 
 def test_a_page_of_somebody_else_cannot_play_here(host):

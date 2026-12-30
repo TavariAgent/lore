@@ -10,7 +10,7 @@ from world_base.tests.test_open import LAND, running
 from world_base.world import net
 from world_base.world.confirm import Facing, Packet, Say, Style
 from world_base.world.net import NoEntry, sane, visit
-from world_base.world.text import NAME_MOST, NAMES, fair_name, ip_of, new_name, words
+from world_base.world.text import NAME_MOST, NAMES, fair_name, ip_of, lines_of, new_name, words
 
 HIDDEN = "\n\r\0\x1b\x85\u200b\u202e\u2028\ufeff"  # line ends, orders to a terminal, nothing at all, and right to left
 
@@ -115,3 +115,13 @@ def test_how_many_fit_unless_one_says(monkeypatch, tmp_path):
         with pytest.raises(SystemExit):
             hosts.main()
         assert seen["most"] == most
+
+
+def test_whose_line_an_address_is_on():
+    one, other = "2600:1700:aa:1:2:3:4:5", "2600:1700:aa:1:ffff::9"
+    assert lines_of(one) == lines_of(other) == ("2600:1700:aa:1::/64", "2600:1700:aa::/48")
+    assert lines_of("2600:1700:aa:2::9")[0] != lines_of(one)[0] and lines_of("2600:1700:aa:2::9")[1] == lines_of(one)[1]
+    assert not set(lines_of("2600:1700:ab:1::9")) & set(lines_of(one))
+    assert lines_of("::ffff:8.8.8.8") == lines_of("8.8.8.8") == ("8.8.8.8",)
+    for home in ("127.0.0.1", "::1", "192.168.1.7", "fe80::1", "fe80::1%12", "fd00::7", "a tunnel", "through ::1", "2600:1700:aa:1::/64", ""):
+        assert lines_of(home) == (home,)  # inside a home every machine is its own, and what is no address stays what it is

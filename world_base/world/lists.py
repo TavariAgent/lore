@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from .store import SAVES
-from .text import words
+from .text import lines_of, words
 
 OURS: Final = Path(__file__).parents[2] / "servers.txt"  # comes with the game
 MINE: Final = SAVES / "servers.txt"  # and what a player added
@@ -207,7 +207,7 @@ class Directory:
         if known is None:
             if len(self._known) >= MOST and (dead := next((each for each, one in self._known.items() if one.state == UNREACHED), None)):
                 del self._known[dead]  # whoever can be reached goes before whoever cannot
-            if len(self._known) >= MOST or sum(each.place == place for each in self._known.values()) >= PER_PLACE:
+            if len(self._known) >= MOST or sum(lines_of(each.place)[0] == lines_of(place)[0] for each in self._known.values()) >= PER_PLACE:
                 return Heard(REFUSED, place, "there is no more room")
             known = self._known[where] = _Known(now, place)
         elif known.place != place and known.state == LISTED and self.unseen:
