@@ -37,6 +37,7 @@ The rules changed, so it does not play together with anything before it: a serve
 - **Robes.** Hood, robe, skirt and shoes of cloth, in the colour of your clothes. They stop less than leather, but each gives 5 % more mana and focus.
 - **Cotton and sheep.** Cotton grows wild in warm, open land. Sheep graze there in small flocks and let you come close: press E to shear one if you have a blade. The wool grows again.
 - **Fixed:** two skeletons fought each other and forgot about you, once an archer's arrow had hit the other.
+- **Water and magma lie on slopes** instead of hanging over them, and so does the rock, ice or wood they leave.
 - **What a quest brings waits for you.** It no longer drops into your bag, where a pile of ore could slow you to a crawl. Take it under Quests (Tab) whenever you like: it says there what it weighs.
 - **Long bars stop short of the weapons** at the bottom of the screen, and no longer run under them.
 - **The war hammer.** From a bench or an anvil, or key 9 a second time. It cuts nothing: all of it goes into bones and into the shove, metal stops only half as much of it, and skeletons break under it. Hold it back for three quarters of a second, or there is hardly any force in it. How fast you swipe does not matter.

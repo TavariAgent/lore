@@ -11,12 +11,14 @@ from typing import Final
 import numpy as np
 import numpy.typing as npt
 
+from ..world.fluids import CELL
 from ..world.ground import Ground
 from ..world.planet import apart
 from ..world.ring import STEPS_PER_M
 from ..world.works import PIECES
 from . import gl
 from .fire import Light, shine
+from .roots import Roots
 from .scene import aim
 from .shaders import GLASS_FRAGMENT, GLASS_VERTEX
 
@@ -41,7 +43,7 @@ def _box(low: tuple[float, ...], high: tuple[float, ...]) -> Rows:
 
 class Glass:
     def __init__(self, ctx: gl.Context, ground: Ground) -> None:
-        self._ctx, self._ground = ctx, ground
+        self._ctx, self._ground, self._roots = ctx, ground, Roots(ground)
         self.program = ctx.program(vertex_shader=GLASS_VERTEX, fragment_shader=GLASS_FRAGMENT)
         self._mesh: dict[int, tuple[gl.Buffer, int]] = {}
         for kind, piece in enumerate(PIECES):
@@ -64,8 +66,8 @@ class Glass:
         near = [work for work in self._ground.works.near(x, y, round(SEEN_M * STEPS_PER_M)) if work.stands and work.kind in self._mesh]
         self._base = near[0].z if near else 0
         for kind, (mesh, corners) in self._mesh.items():
-            rows = [(*(part / STEPS_PER_M for part in apart(x, y, work.x, work.y)), (work.z - self._base) / STEPS_PER_M, work.turn)
-                    for work in near if work.kind == kind]
+            rows = [(*(part / STEPS_PER_M for part in apart(x, y, work.x, work.y)), (work.z - n * CELL - self._base) / STEPS_PER_M, work.turn)
+                    for work in near if work.kind == kind for n in range(self._roots.of(work)[1] + 1)]
             if rows:
                 buffer = self._ctx.buffer(np.array(rows, dtype=np.float32).tobytes())
                 vao = self._ctx.vertex_array(self.program, [(mesh, "3f 3f 3f 3f", "in_place", "in_normal", "in_low", "in_high"),

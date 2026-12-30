@@ -1051,6 +1051,10 @@ Then it slowly becomes as warm as the air. Steam is counted in grains, 1,024 to 
 **Ice.** Water that has given off all its heat goes on giving, into a store of its own (`Basin.frost`), always from the top cell down. When that comes to `FROST` for each unit in a cell, the cell becomes a piece, `ice`, like any block somebody
 built, so it carries, breaks and is drawn with what was there. In mild air it goes back the same way. Lakes do not go through this: they are frozen where it is usually cold enough, on both sides alike.
 
+**On a slope.** Cells are level and the land is not, so whatever lies on the ground is drawn down to it: `flood.surface` gets the height of the ground at the corners of
+the lowest cells (`Flood._bed` keeps what it asked), and the thinner the film, the more its top lies along the slope. Two cells that are a step apart on a slope share an edge. What has set gets
+roots, more of the same just below it (`view/roots.py`). Only the picture knows of this.
+
 **Pictures.** The packet of a basin has how hot each cell is, in 16 steps. For magma that sets how far its plates of rock have closed and what colour shows between them, and its light falls with the fourth
 power of its heat. For water it is how near it is to boiling: from about 80 degrees it seethes.
 

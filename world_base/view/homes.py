@@ -4,12 +4,14 @@ from typing import Final
 
 import numpy as np
 
+from ..world.fluids import CELL
 from ..world.ground import Ground
 from ..world.planet import apart
 from ..world.ring import STEPS_PER_M
 from ..world.works import PIECES, Work
 from . import gl
 from .fire import Light, shine
+from .roots import SETS, Roots
 from .scene import aim
 from .skins import LAYER
 from .woods import Rows, Woods, bevelled, plain_boxes
@@ -41,6 +43,7 @@ def _rows(kind: int, how: int) -> Rows:
 class Homes:
     def __init__(self, ctx: gl.Context, ground: Ground, woods: Woods) -> None:
         self._ctx, self._ground, self._woods = ctx, ground, woods
+        self._roots = Roots(ground)
         rows: list[Rows] = []
         self._part = np.zeros((len(PIECES) * _HOWS, 2), dtype=np.int64)
         total = 0
@@ -71,7 +74,7 @@ class Homes:
         self.fires = [((work.x, work.y, work.z + work.piece.boxes[-1][5] * STEPS_PER_M // 8), work.piece.glow / 10)
                       for work in near if work.stands and work.piece.glow]
         lit = {marked: MARKED} | dict.fromkeys(going, BARRED)
-        found = [self._drawn(work, x, y, lit) for work in near if not work.moves]  # bodies and wagons are drawn as what they are: see cast.py and carts.py
+        found = [each for work in near if not work.moves for each in self._drawn(work, x, y, lit)]  # bodies and wagons are drawn as what they are: see cast.py and carts.py
         if plan is not None:
             found.append((plan[0] * _HOWS + (HELD if good else BARRED), *apart(x, y, *plan[1:3]), plan[3], plan[4]))
         if not found:
@@ -91,10 +94,12 @@ class Homes:
         self._vao.orders(orders)
         self._count = len(orders)
 
-    def _drawn(self, work: Work, x: int, y: int, lit: dict[int, int]) -> tuple[int, int, int, int, int]:
+    def _drawn(self, work: Work, x: int, y: int, lit: dict[int, int]) -> list[tuple[int, int, int, int, int]]:
         dx, dy = apart(x, y, work.x, work.y)
         how = lit.get(work.number, PLAN) if not work.stands else OPEN if work.open and work.piece.opens else NEAR if max(abs(dx), abs(dy)) < NEAR_M * STEPS_PER_M else FAR
-        return work.kind * _HOWS + how, dx, dy, work.z, work.turn
+        lift, many = self._roots.of(work)
+        return [(work.kind * _HOWS + how, dx, dy, work.z + lift, work.turn),
+                *((SETS[work.kind] * _HOWS + how, dx, dy, work.z - (n + 1) * CELL, work.turn) for n in range(many))]
 
     def draw(self, target: gl.Framebuffer, eye: tuple[int, int, int], yaw: float, pitch: float, time: float, lantern: float,
              lights: list[Light]) -> None:

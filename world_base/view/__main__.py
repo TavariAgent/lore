@@ -200,7 +200,7 @@ class Game:
             print("[lore] No world_assets/hoakit.bin, so it plays with our own sounds and ground.")
         self.hud, self.moves = Hud(self.ctx, self.kit), Moves()
         self.sound, self.sprites, self.water = Sound(self.kit), Sprites(self.ctx, self.kit), Water(self.ctx)
-        self.flood = Flood(self.ctx)
+        self.flood = Flood(self.ctx, self.ground)
         self.mists = Mists(self.ctx, self.ground)
         self.grass = Grass(self.ctx, self.ground)
         self.rain = Rain(self.ctx, self.ground)

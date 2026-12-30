@@ -179,6 +179,10 @@ class Ground:
         floor, water = self.footing(x, y, z), self.water(x, y)
         return floor if floor > water else water if z >= water - STEP_UP and self.frozen(x, y) else None
 
+    def soil(self, x: int, y: int, z: int, dug: bool) -> int:
+        """The top of the ground alone at this spot: the simple surface, or if somebody dug here, the floor below z. For whoever draws."""
+        return self._floor(x, y, z) if dug else self.height(x, y)
+
     def _under(self, x: int, y: int, z: int) -> int:
         """The same, of ground alone."""
         if not self.broken(x, y):

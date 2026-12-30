@@ -40,11 +40,11 @@ since, moves = time.time(), True
 end = since + 60  # whatever goes wrong with a test, it does not stay
 while time.time() < end:
     if moves:
-        (here / "new").write_text(json.dumps({"release": "somebody else" if mode == "liar" else name, "pid": os.getpid(), "port": 1, "since": round(since), "players": 0, "most": 4}))
-        try: (here / "new").replace(here / "alive")
+        (here / "alive.new").write_text(json.dumps({"release": "somebody else" if mode == "liar" else name, "pid": os.getpid(), "port": 1, "since": round(since), "players": 0, "most": 4}))
+        try: (here / "alive.new").replace(here / "alive")
         except OSError: pass
     try:
-        (here / "orders.txt").replace(here / "taken"); orders = (here / "taken").read_text().split("\\n")
+        (here / "orders.txt").replace(here / "orders.taken"); orders = (here / "orders.taken").read_text().split("\\n")
     except OSError: orders = []
     for order in orders:
         if order: print("heard", order, flush=True)
