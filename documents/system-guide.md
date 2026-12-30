@@ -40,6 +40,7 @@ All of these can be changed on the Settings page (Tab).
 | **E** | hold it on what grows to take it, on an outline to bring what it needs, on water to drink, on bare ground to dig. Doors, chests, beds and work places open |
 | **Q** | take what lies in an outline. On a body or a wagon: pull it, or let go |
 | **B** | build. **R** turns a piece, the wheel lifts it |
+| **R** | when you are not building: set up a totem. Choose which on the page *Yourself* |
 | **Backtick** | under Esc. While you build: pieces join what is there, or go anywhere |
 | **X, held** | take a piece down. While you build: press it to take away the golden outline, hold it for all of yours near by |
 | **Z** | lock a piece, or say a lock its row. On a body: look through it |
@@ -364,6 +365,16 @@ half a minute.
 - Fire goes on burning for two seconds. It shrinks slimes instead of splitting them.
 - **Slide the mouse while it gathers** and it bends the same way, then comes back to what you aim at
   when you let go. A flick curves it round a corner. A circle makes it loop.
+
+## Totems
+
+Once you have **Wisdom**, **R** sets one up a step ahead of you, when you are not building. It costs 30 mana and stands for ten minutes. You have one at a time, it helps everyone within 8 m, and anyone can break it. Not on the shared ground at a start.
+
+| | |
+|---|---|
+| **Ward** | takes a fifth off every blow. If you leave at rest beside yours, your shield is half as large again, and it stays for a day |
+| **Hearth** | gives back 1 health and 2 stamina a second |
+| **Watch** | gives light, and what hunts notices you only from half as far |
 
 ## Meditation
 
@@ -884,9 +895,17 @@ A **cauldron** is built like a furnace: 8 iron, 4 stone and 4 charcoal. In it, w
 
 **Your body stays in the world.** Wherever you quit, you lie there asleep, with all you have, until you are back, or for two weeks. After that you are only written down. Other players can fell you and take what you drop. So sleep behind a door that locks.
 
+**Leave at rest, and you are much safer.** That is: in meditation, once you have sat for ten seconds, or right beside a bed. Either way without a wound in the last half minute. The page with *Leave the game* says beforehand whether it counts. Then, until you are back:
+
+- **A shield lies round you** and takes every blow first, until it is used up. It is as strong as a fifth of your health, and a hundredth more for each level of Meditation, up to three quarters.
+- **What hunts finds you a quarter as often.**
+- **What you built within 40 m takes half as much again to break,** and with Meditation up to twice as much. Fire and blasts do less to it too.
+
+Being knocked out ends all of it. If the server stops while you rest, that counts as leaving at rest.
+
 - **Nobody touches you** within 100 m of a start, or on a server that is `--peaceful`. Nor does any monster, near a start.
 - **Monsters come in the night,** to whoever lies in the open: about every other night in a meadow, more often in hard country, and at the poles all the time. **Walls all round keep them out,** and so does a fire or a torch within 24 m. The first visit rarely is the end of you, but nothing heals while you sleep.
-- **Your guardians stay awake.** They stand round your bed, take every blow for you as long as they live, go for whatever comes near, and are whole again after ten minutes. One of the third rank ends what comes to a meadow by itself.
+- **Your guardians stay awake.** They stand round your bed, take every blow for you as long as they live, go for whatever comes near, a player who strikes you too, and are whole again after ten minutes. One of the third rank ends what comes to a meadow by itself.
 - **You hear about it.** When you are back, the chat tells you what happened.
 - **You need nothing** meanwhile: no hunger, no thirst, no cold.
 - **In a ride** you stay in your seat. If its owner goes somewhere, you wake up there.
@@ -928,7 +947,7 @@ You learn by doing. Each level costs more than the last.
 | Magics | throw flames, or feed a spirit fire | 5% more fire damage |
 | Meditation | sit while something comes back, or touch spirits | 5% faster, and 20 more focus |
 
-**Levels go to 50 for now.** Past that a level takes twice as much learning, and more of them come with more to do in the world. Health, Endurance, Meditation and Wisdom are never slowed down, only the bars grow by less and less past 50: level 100 counts as 84 there.
+**Levels go to 50 for now.** You can learn on without end, only each level past that takes a little more than it would have: what would have made you 100 makes you 84. When the 50 rises, you keep every level and get some on top. Health, Endurance, Meditation and Wisdom are never slowed down. There the bars follow that curve instead: level 100 counts as 84.
 
 **Three things raise a skill further.** Tab, *Yourself* shows them as "12 +6":
 

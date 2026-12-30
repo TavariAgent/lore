@@ -300,7 +300,7 @@ def live(wild: Wild, c: Creature, people: Mapping[int, Person]) -> tuple[int, Th
         if other is not None:
             _go_for(wild, c, kind, *other)
             return None
-    if person is None or far > kind.wary * (3 if c.elite else 2) // 2:
+    if person is None or far > kind.wary * (3 if c.elite else 2) // (4 if number in wild.hidden and c.mood != Mood.HUNT else 2):
         c.feel(Mood.GRAZE)
         _idle(wild, c, kind)
         return None
@@ -344,7 +344,7 @@ def _other(wild: Wild, c: Creature, kind: Kind, far: float) -> tuple[int, Body |
     elif far > kind.close + 3 * M:
         return foe.number, foe
     near, number, person = min(((far_from(person.body, c), number, person) for number, person in wild.abed.items()), key=lambda each: each[0], default=(math.inf, 0, None))
-    if person is None or near > min(kind.wary, far * 0.7) or abs(person.body.z - c.z) > 12 * M:
+    if person is None or near > min(kind.wary // (3 if number in wild.hidden else 1), far * 0.7) or abs(person.body.z - c.z) > 12 * M:
         return None
     return -number, person.body
 

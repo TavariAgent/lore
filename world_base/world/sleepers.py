@@ -6,7 +6,11 @@ worth having, and so is a bed near one of the starts, where nobody can be hurt. 
 **What hunts finds them too,** as it finds anyone. If somebody awake is near, it all happens as it would: a ghoul has to get to the bed. If nobody is, one would have to run a world for each
 sleeper to know. So then `nights` asks now and then whether something came by in the dark, whether it could get in (`sheltered`), and what became of it. Fire and light keep it off, and so do walls.
 
-**Their guardians stay awake.** They take every blow upon themselves for as long as they live, go for whatever comes near, and heal slowly.
+**Whoever leaves at rest sleeps better** (`rests`): in meditation, once they have sat for ten seconds, or beside a bed, and either way with no wound in the last half minute. A
+`shield` lies round them that takes every blow first, until it is used up. What hunts finds them a quarter as often. And what they built themselves within `BASE` of
+there takes half as much again to break, or more with Meditation, for as long as they are away (`toughness`). Being knocked out ends all three.
+
+**Their guardians stay awake.** They take every blow upon themselves for as long as they live, go for whatever comes near, a player who strikes them too, and heal slowly.
 
 Whoever sleeps in a ride goes on sitting in it. A blimp with an orb that has somewhere to go keeps going (orbs.py), and takes everyone aboard with it.
 
@@ -19,7 +23,8 @@ from dataclasses import dataclass, field
 from random import Random
 from typing import TYPE_CHECKING, Final
 
-from . import elites, fiends, guardians, heavens, mods, orbs, rides
+from . import elites, fiends, guardians, heavens, mods, orbs, rides, totems
+from .body import TICKS
 from .creatures import BEATS, KINDS, Wild
 from .planet import apart, home
 from .ring import STEPS_PER_M
@@ -28,6 +33,7 @@ from .terrain import FROZEN
 if TYPE_CHECKING:
     from .confirm import Person
     from .ground import Ground
+    from .life import Life
 
 M: Final = STEPS_PER_M
 SEEN_FROM: Final = 6000 * M  # somebody this near sees a blimp move, so it moves as it would
@@ -39,7 +45,34 @@ ASKS: Final = 20 * BEATS  # so often it is asked whether something came by
 A_NIGHT: Final = heavens.DAY * 45 // 100  # beats that are dark enough, about
 REACH: Final = 8 * M  # whoever gets this far from a bed on foot could have come that way, too
 WATCHES: Final = 9 * M  # how near something may come before their guardians go for it
+STILL: Final = 10 * TICKS  # so long one has to have sat
+CALM: Final = 30 * TICKS  # and so long without a wound
+IN_MEDITATION, BY_A_BED = 1, 2  # `Life.camped`
+HIDDEN: Final = 4  # so many times as seldom they are found
 HEALS: Final = 60  # breaths until a guardian is whole again, with one every ten seconds
+
+
+def rests(who: "Person") -> int:
+    """How they would leave the game now: at rest in meditation, at rest by a bed, or 0."""
+    life, body = who.life, who.body
+    if life.riding or life.down or life.hurt > 0 and who.tick - life.hurt < CALM:
+        return 0
+    if life.sitting and who.tick - life.sitting >= STILL:
+        return IN_MEDITATION
+    beds = (work for work in who.ground.works.near(body.x, body.y, 2 * M) if work.stands and work.piece.name == "bed")
+    return BY_A_BED if any(abs(work.z - body.z) < 2 * M for work in beds) else 0
+
+
+def shield(who: "Person") -> int:
+    """What it takes before they do: a fifth of their health, and with Meditation up to three quarters. Half as much again by a ward."""
+    life = who.life
+    much = life.most_vigour * min(20 + life.able("meditation"), 75) // 100
+    return much * 3 // 2 if totems.near(who.ground, who.body, totems.WARD) else much
+
+
+def toughness(life: "Life") -> int:
+    """Percent more that their walls take: half as much again, and a percent for each level of Meditation up to twice as much."""
+    return 50 + min(life.able("meditation"), 50)
 
 
 @dataclass(slots=True)
@@ -51,6 +84,7 @@ class Sleeper:
     colours: tuple[int, ...] = ()
     heading: int = 0
     since: float = 0.0  # when they left, by the clock on the wall
+    bit: int = -99  # the beat their guardians last went for a player
     tale: list[str] = field(default_factory=list[str])  # what happened meanwhile, to be told when they wake
 
 
@@ -127,6 +161,8 @@ def visitor(wild: Wild, each: Sleeper, beat: int, number: int, dice: Random) -> 
     if not polar and not fiends.dark(wild, body.x, body.y):
         return 0
     likely = 3.0 if polar else 0.6 + 0.1 * elites.danger(ground, body.x, body.y)  # of them in a night
+    if life.camped or totems.near(ground, body, totems.WATCH):
+        likely /= HIDDEN
     if dice.random() > likely * ASKS / A_NIGHT or fiends.lit_up(wild, body.x, body.y) or sheltered(ground, body.x, body.y, body.z):
         return 0
     return dice.choice([kind for kind, own in enumerate(KINDS) for _ in range(own.nightly)])

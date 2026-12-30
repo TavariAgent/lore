@@ -11,7 +11,7 @@ from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
-from ..world import charges, creatures, energy, gems, heavens, injuries, mods, needs, runes, skills, things, tonics, wagons, wards
+from ..world import charges, creatures, energy, gems, heavens, injuries, mods, needs, runes, skills, sleepers, things, tonics, totems, wagons, wards
 from ..world.actions import to_hand, wield
 from ..world.air import DEGREE
 from ..world.bars import BARS
@@ -29,6 +29,7 @@ from ..world.rides import bind, board, charge, launch, set_orb, unbind
 from .chart import around
 from ..world.store import SAVES
 from ..world.things import ARMOUR, GEAR, GUARD, RECIPES, STUFF, WORTH, an, broken, called, count, family_of, known, lasts, make_of, pairs, tier_of, unworn
+from ..world.ground import BASE
 from ..world.works import LOCK, PIECES, Work
 from .board import BAD, FAINT, GOLD, GOOD, INK, Board, Column, Entry, Ink, Tab
 from .hud import sheet_lines
@@ -136,6 +137,9 @@ class Menu:
             hands.append(Entry(f"{sharp.base / 1000:.2f} % from the weapon, {sharp.increased} % increased, {sharp.more - 100} % more", ink=FAINT, size=13))
         if power := mods.power(life):
             hands.append(Entry("Power", f"+{power} %", ink=GOLD))
+        if skills.awake(life, skills.WISDOM):
+            hands += [Entry(""), Entry(f"{KEYS.spell('turn')}: a totem", ink=GOLD), *(Entry(PIECES[each].name.capitalize(), do=partial(self._choose_totem, each), on=each == self.game.totem) for each in totems.TOTEMS),
+                      Entry(PIECES[self.game.totem].about, ink=FAINT, size=13)]
         learned: list[Entry] = []
         for name in ATTRIBUTES:
             level, had = life.level(name), getattr(life, name) // POINT
@@ -157,9 +161,25 @@ class Menu:
                 Column("Spirits", 1.3, tuple(Entry(words, ink=ink, size=min(size, 16)) for words, size, ink in lines[after:]) or
                        (Entry("None have taken to you yet. Sit still long enough and they come.", ink=FAINT, size=14),)))
 
+    def _choose_totem(self, which: int) -> None:
+        self.game.totem = which
+        self.game.sound.play("wield", 0.6)
+
     def _hold(self, which: int) -> None:
         if wield(self.game.me, which):
             self.game.sound.play("wield", 0.6)
+
+    def _at_rest(self) -> bool:
+        return bool(sleepers.rests(self.game.me))
+
+    def _farewell(self) -> tuple[str, ...]:
+        """What would become of them if they left now."""
+        me = self.game.me
+        if self._at_rest():
+            return (f"You are at rest. A shield of {sleepers.shield(me) // POINT} lies round your body while you are away, and what hunts seldom finds it.",
+                    f"What you built within {BASE // STEPS_PER_M} m is {sleepers.toughness(me.life)} % harder to break until you are back.")
+        return ("Your body stays where it is, asleep. So lie down behind a door that locks.",
+                "Leave while you meditate, after ten seconds, or beside a bed, and you are safer: a shield, seldom found, and tougher walls.")
 
     # ---- how the body does
 
@@ -744,7 +764,7 @@ class Menu:
                  ("Build", f"{spell('build')} puts down outlines, which join what is there, and {spell('unbuild')} takes them away again. {spell('use')} brings them what they need."),
                  ("Pour", f"With a staff in hand, hold {spell('pour')}. Tide gives water, ember gives magma, which burns wood until its heat is spent and then is volcanic rock. Moss gives sap, which sets into wood."),
                  ("With others", f"{spell('talk')} to say something. Other players can hurt you, but not near home.")]
-        leave = (Entry("Leave the game", do=self.game.leave, ink=GOLD), Entry("Your body stays where it is, asleep. So lie down behind a door that locks.", ink=FAINT, size=13))
+        leave = (Entry("Leave the game", do=self.game.leave, ink=GOLD), *(Entry(line, ink=GOOD if self._at_rest() else FAINT, size=13) for line in self._farewell()))
         return (Column("How to live here", 2.0, tuple(each for title, words in parts for each in (Entry(title, ink=GOLD, size=17), Entry(words), Entry("", size=6)))),
                 Column("", 1.0, leave))
 

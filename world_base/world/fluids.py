@@ -98,6 +98,17 @@ class Basin:
     still: int = 0  # beats without a change
     seen: int = -1  # the version of what is built when the walls were put together
 
+    def kept(self) -> bytes:
+        """What is in it, to be written down. Its walls are looked up again."""
+        at = np.flatnonzero(self.mass)
+        rows = [at, *(each.ravel()[at] for each in (self.mass, self.heat, self.kind, self.owed, self.frost))]
+        return zlib.compress(np.stack([row.astype("<i4") for row in rows]).tobytes(), 1)
+
+    def filled(self, cells: bytes) -> None:
+        """And back."""
+        at, *rows = np.frombuffer(zlib.decompress(cells), "<i4").reshape(6, -1)
+        self.mass.ravel()[at], self.heat.ravel()[at], self.kind.ravel()[at], self.owed.ravel()[at], self.frost.ravel()[at] = rows
+
     def spot(self, i: int, j: int, k: int) -> Cell:
         """The middle of a cell's floor, in steps."""
         x, y, z = self.corner
@@ -193,6 +204,12 @@ class Fluids:
                         left -= much
         basin.version += left < amount
         return amount - left
+
+    def restore(self, number: int, corner: Cell, owner: int, still: int, cells: bytes) -> None:
+        """One that was written down when the server last stopped."""
+        basin = self.basins[number] = Basin(number, corner, owner, still=still)
+        basin.filled(cells)
+        self._born = max(self._born, number)
 
     def _basin(self, at: Cell) -> Basin | None:
         """The one this cell lies well inside of, or a new one round it."""
@@ -536,7 +553,7 @@ class Fluids:
                         drawn, at = drawn + got, spot if got else at
                 if drawn:
                     self.fires.append((*at, 2 * STEPS_PER_M))
-                    hurt = work.hurt + drawn // WOOD
+                    hurt = work.hurt + self._ground.withstood(work, drawn // WOOD)
                     now: Work | None = replace(work, hurt=hurt)
                     if hurt >= work.piece.hale * 10:  # its outline is left, and in it whatever was kept there
                         now = None if work.poured or work.kind == BY_NAME["ice"] else replace(work, stands=False, open=False, hurt=0)

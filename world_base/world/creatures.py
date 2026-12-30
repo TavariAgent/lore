@@ -302,6 +302,7 @@ class Wild:
     keen: list[Keen] = field(default_factory=list[Keen])  # critical hits, to be told
     freed: list[int] = field(default_factory=list[int])  # bodies whose guardian was beaten
     slain: list[tuple[int, Elite]] = field(default_factory=list[tuple[int, Elite]])  # players, and which of those did it
+    hidden: frozenset[int] = frozenset()  # who is hard to find just now, asleep or awake, by number: see sleepers.py and totems.py
     abed: dict[int, Person] = field(default_factory=lambda: dict[int, "Person"]())  # who sleeps near somebody awake, for whatever hunts to find
     mauled: list[Mauled] = field(default_factory=lambda: list["Mauled"]())  # and what it did to them this beat
     dwellers: dict[int, Elite] = field(default_factory=dict[int, Elite])  # those awake at a pole. Nobody has to write them down: see fiends.py
@@ -921,7 +922,7 @@ class Wild:
         near = [(far_from(person.body, c) * 0.8, number, person.body) for number, person in people.items() if not self.leaves(c, number)]
         near += [(far_from(other, c), -number, other) for number, other in self.creatures.items()
                  if not KINDS[other.kind].hunts and KINDS[other.kind].manner in ("", "roams") and other.mood != Mood.DOWN]
-        near += [(far_from(person.body, c), ASLEEP + number, person.body) for number, person in self.abed.items()]
+        near += [(far_from(person.body, c) * (3 if number in self.hidden else 1), ASLEEP + number, person.body) for number, person in self.abed.items()]
         near = [each for each in near if abs(each[2].z - c.z) < 8 * M]  # not through a hill
         if c.horde and c.along < len(c.way):  # still in its cave: only what it can jump on, or the walls would hold it
             near = [each for each in near if each[0] < kind.close and abs(each[2].z - c.z) < 3 * M]

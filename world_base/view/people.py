@@ -118,7 +118,7 @@ class People:
             right, up, ahead = rows @ np.array((place[0], place[1], place[2] + 2.15))
             who = self._link.known.get(number)
             if who and 0.5 < ahead < NAMED_M:
-                self.tags.append(Tag(who.name, "asleep" if who.asleep else who.title, who.icon, size[0] / 2 + right / ahead * focal * size[1] / 2,
+                self.tags.append(Tag(who.name, ("at rest" if now.doing & SITS else "asleep") if who.asleep else who.title, who.icon, size[0] / 2 + right / ahead * focal * size[1] / 2,
                                      size[1] / 2 + up / ahead * focal * size[1] / 2, min(1.0, 9 / ahead) * 0.55 + 0.45, now.health / 256))
         beasts: list[Tag] = []
         for famed in self._cast.famed:
@@ -167,16 +167,19 @@ class People:
                             poses.HOLDS[1] if pulls else None)
         east, north, turn = self._cast.from_eye(x, y, eye)
         place = east, north, (z - eye[2]) / M
-        if now.doing & SLEEPS and not now.host and not now.doing & (SAILS | DRIVES | HANGS):  # on their back, breathing
+        if now.doing & SLEEPS and not now.host and not now.doing & (SAILS | DRIVES | HANGS):  # on their back, breathing, or still sitting there
             limp = {"arm_left": Turn(roll=16), "arm_right": Turn(roll=-16), "head": Turn(yaw=14 * math.sin(time * 0.07 + now.number))}
-            self._cast.bodies.draw(figure, limp, standing(figure, east + math.sin(heading + turn) * 0.9, north + math.cos(heading + turn) * 0.9, place[2] + 0.14 + 0.01 * math.sin(time * 1.4),
-                                                          heading + turn, tilt=-math.pi / 2), actor.light)
+            if sits:
+                self._cast.bodies.draw(figure, pose, standing(figure, *place, heading + turn), actor.light)
+            else:
+                self._cast.bodies.draw(figure, limp, standing(figure, east + math.sin(heading + turn) * 0.9, north + math.cos(heading + turn) * 0.9, place[2] + 0.14 + 0.01 * math.sin(time * 1.4),
+                                                              heading + turn, tilt=-math.pi / 2), actor.light)
             for i, which in enumerate(now.beasts):  # they stand round the bed, and look out
                 beast, way = BEASTS[(which - 1) // 4][(which - 1) % 4], heading + (0.8, 2.6, -1.4, 3.9)[i % 4]
                 far, floats = 1.6 + beast.tall, 0.0 if beast.gait == Gait.WALKS else 0.55 + 0.1 * math.sin(time * 2 + i)
                 self._cast.bodies.draw(beast.figure, posed(beast, 0.0, 0.0, time + i * 3, (which - 1) // 4, i), standing(
                     beast.figure, east + math.sin(way + turn) * far, north + math.cos(way + turn) * far, place[2] + floats, way + turn), (1.0, 0.0), flash=-0.95)
-            return east, north, place[2] - 1.4
+            return east, north, place[2] - (0.9 if sits else 1.4)
         self._cast.bodies.draw(figure, pose, standing(figure, *place, heading + turn), actor.light)
         if self.wings is not None:
             self.wings.see(now.number, bool(now.doing & WINGS), (east, north, place[2] + 1.35), z / M, heading + turn, time)

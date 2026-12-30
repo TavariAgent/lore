@@ -22,7 +22,7 @@ from .planet import apart, home
 from .ring import LOCAL_BITS, QUAD_BITS, QUADS_PER_TILE, STEPS_PER_M
 from .runner import Runner, job
 from .terrain import FROZEN, SEA_LEVEL
-from .works import Deed, Mark, Work, Works
+from .works import Deed, Mark, Rest, Taken, Work, Works
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -33,6 +33,7 @@ _SIDE: Final = QUADS_PER_TILE + 1
 
 COMMONS: Final = 40 * STEPS_PER_M  # round each place where newcomers arrive
 HAVEN: Final = 100 * STEPS_PER_M  # and this near them nobody is hurt by another, nothing new comes for anyone, and whoever falls keeps their things
+BASE: Final = 40 * STEPS_PER_M  # how far round a sleeper what they built counts as their home
 STEP_UP: Final = 6 * STEPS_PER_M // 10  # a walker climbs a broken cell this tall
 TALL: Final = 18 * STEPS_PER_M // 10
 _GIRTH: Final = 4 * STEPS_PER_M // 10
@@ -87,6 +88,7 @@ class Ground:
         self.works = Works()
         self.taken: set[Name] = set()  # what grew here and does not any more
         self.changes = 0  # deeds done, for whoever draws them
+        self.resting: dict[int, Rest] = {}  # whose walls are tougher just now, by mark
         self.commons: tuple[tuple[int, int], ...] = ()  # where newcomers arrive, on a server for others. Nobody digs or builds there
 
     def twin(self) -> "Ground":
@@ -269,18 +271,29 @@ class Ground:
     def apply(self, deed: Deed) -> None:
         if isinstance(deed, Mark):
             self.works.put(deed.number, deed.now)
+        elif isinstance(deed, Rest):
+            self.resting.pop(deed.owner, None)
+            if deed.percent:
+                self.resting[deed.owner] = deed
         elif deed.back:
             self.taken.discard((deed.x, deed.y, deed.place))
         else:
             self.taken.add((deed.x, deed.y, deed.place))
         self.changes += 1
 
+    def withstood(self, work: Work, harm: int) -> int:
+        """How much harm a piece takes of some: less while its builder is at rest beside it. See sleepers.py."""
+        rest = self.resting.get(work.owner)
+        if rest is None or max(map(abs, apart(rest.x, rest.y, work.x, work.y))) > BASE:
+            return harm
+        return max(harm * 100 // (100 + rest.percent), 1)
+
     def undo(self, deed: Deed) -> None:
         """Take a deed back, unless something else has happened there since."""
         if isinstance(deed, Mark):
             if self.works.all.get(deed.number) == deed.now:
                 self.works.put(deed.number, deed.was)
-        elif not deed.back:
+        elif isinstance(deed, Taken) and not deed.back:
             self.taken.discard((deed.x, deed.y, deed.place))
         self.changes += 1
 

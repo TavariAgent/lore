@@ -17,7 +17,7 @@ from math import isqrt
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 from .body import TICKS
-from . import bars, guardians, injuries, mods, runes, skills, spirits, wards
+from . import bars, guardians, injuries, mods, runes, skills, spirits, totems, wards
 from .guardians import Oath
 from .life import POINT, Life
 from .runes import Sheet
@@ -479,6 +479,8 @@ def _wound(who: Person, damage: int, kind: int = FORCE, braced: bool = False) ->
     damage = lands(life, kind, damage, braced) * (100 - min(keeps, mods.MOST_KEPT)) // (500 if braced else 100)
     damage = damage * (100 - min(mods.unique(life, "less"), mods.MOST_KEPT)) // 100
     damage = mods.capped(life, INFINITE[kind], damage)
+    if totems.near(who.ground, who.body, totems.WARD):
+        damage = damage * (100 - totems.WARDS) // 100
     for thing in life.worn:
         use_up(who, thing)
     damage, lost = guardians.stand_between(life, spirits.shelter(life, damage), whole=who.asleep)

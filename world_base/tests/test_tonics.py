@@ -17,13 +17,16 @@ from world_base.world.things import COAT, HAMMER, HELM, LEGGINGS, MYTHIC, PICK, 
 NAMES = (*ATTRIBUTES, *(skill.name for skill in skills.SKILLS))
 
 
-def test_a_level_past_the_stage_costs_twice_as_much_but_not_for_the_bars():
+def test_levels_past_the_stage_follow_the_curve_of_the_bars_but_not_the_skills_behind_them():
     for name in NAMES:
         for level in (1, 2, STAGE - 1, STAGE, STAGE + 1, 100, 1000):
             assert Life(**{name: asks(name, level) * POINT}).level(name) == level
             assert Life(**{name: asks(name, level) * POINT - 1}).level(name) == level - 1
     assert asks("attacking", 50) == asks("health", 50) == 50_000
-    assert (asks("attacking", 100), asks("health", 100)) == (350_000, 200_000) and set(ENDLESS) <= set(NAMES)
+    assert (asks("attacking", 100), asks("health", 100)) == (317_500, 200_000) and set(ENDLESS) <= set(NAMES)
+    costs = [asks("attacking", level + 1) - asks("attacking", level) for level in range(1, 400)]
+    assert all(after > before for before, after in zip(costs, costs[1:], strict=False))  # never a step back, and none that stands out where the stage ends
+    assert costs[STAGE] < costs[STAGE - 2] * 3 // 2
 
 
 def test_a_bar_grows_slower_past_the_stage_and_never_stops():

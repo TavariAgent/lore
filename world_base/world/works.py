@@ -118,11 +118,14 @@ PIECES: Final = (
           holds=True, rolls=3, slots=10, bears=400, drags=20),
     Piece("cauldron", "For whoever bottles what others run from", ((IRON, 8), (STONE, 4), (CHARCOAL, 4)), ((-4, -4, 2, 4, 4, 8), (-5, -5, 8, 5, 5, 9), (-3, -3, 0, -2, -2, 2), (2, -3, 0, 3, -2, 2),
           (-3, 2, 0, -2, 3, 2), (2, 2, 0, 3, 3, 2)), "metal", 160, station="cauldron", glow=5),
+    Piece("ward totem", "It takes a fifth off every blow near it", (), ((-2, -2, 0, 2, 2, 1), (-1, -1, 1, 1, 1, 5), (-2, -1, 5, 2, 1, 6), (-3, -1, 6, 3, 1, 12), (-2, -1, 12, 2, 1, 13)), "stone", 30, wild=True),
+    Piece("hearth totem", "Health and stamina come back near it, slowly", (), ((-2, -2, 0, 2, 2, 1), (-1, -1, 1, 1, 1, 10), (-2, -2, 10, 2, 2, 13)), "brick", 30, glow=5, wild=True),
+    Piece("watch totem", "It gives light, and what hunts does not notice whoever is near", (), ((-2, -2, 0, 2, 2, 1), (-1, -1, 1, 1, 1, 15), (-2, -1, 13, 2, 1, 17)), "metal", 30, glow=9, wild=True),
 )
 BY_NAME: Final = {piece.name: i for i, piece in enumerate(PIECES)}
 GHOST: Final = BY_NAME["ghost step"]
 SLAB: Final = BY_NAME["ghost slab"]
-PASSING: Final = (GHOST, SLAB)  # these do not stay
+PASSING: Final = (GHOST, SLAB, *(BY_NAME[name] for name in ("ward totem", "hearth totem", "watch totem")))  # these do not stay
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,7 +185,17 @@ class Taken:
     back: bool = False
 
 
-type Deed = Mark | Taken
+@dataclass(frozen=True, slots=True)
+class Rest:
+    """Somebody left the game at rest, and what they built round here is tougher for it, by so many percent. 0 once they are back."""
+
+    owner: int  # their mark
+    x: int
+    y: int
+    percent: int
+
+
+type Deed = Mark | Taken | Rest
 
 
 def mark(name: str) -> int:

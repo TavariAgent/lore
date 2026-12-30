@@ -400,13 +400,13 @@ Attributes grow by doing. A level costs more each time: 20, 80, 180 points learn
 3. for Wisdom, a clear head: up to half as much again, by how full Focus is
 4. later, last of all and once, what multiplies everything
 
-`STAGE` is how far levels go for now: 50. Past it each one costs twice as much, except for what the bars grow with (`ENDLESS`). It rises with what there is to do.
+`STAGE` is how far levels go for now: 50. Past it levels follow `eased`, except for what the bars grow with (`ENDLESS`): S x (L / S) ^ 3/4, where L is the level it would have been. The curve has no step in it and no end, and when `STAGE` rises nobody loses a level. `asks` is the way back, exact to the point.
 
 ### Bars
 
 `bars.py`. Health, stamina, mana and focus follow two laws, and so will rage and any other:
 
-- **No ceiling.** How much there can be comes from levels, and levels have no end. Past `STAGE` it grows slower (`life.easing`): twice the level is 1.68 times the bar.
+- **No ceiling.** How much there can be comes from levels, and levels have no end. Past `STAGE` it grows slower, by the same curve (`life.easing`): twice the level is 1.68 times the bar.
 - **Nothing comes back by itself.** Only sitting in meditation fills them: 8 stamina, 3 mana and 2
   health a second to begin with. A counter that lands gives 3 stamina more than it cost. Being
   knocked out leaves you with a quarter of your health, so it is not a way to get well.
@@ -684,6 +684,8 @@ In `world_base/world`, which never needs a GPU (`world_base/view` does):
 | `wagons.py` | wagons, and what things weigh |
 | `orbs.py` | navigation orbs: how far, how long, and the way they fly |
 | `sleepers.py` | those who are not playing |
+| `totems.py` | what somebody sets up for whoever is near |
+| `tallies.py` | what everyone has done, and deeds |
 | `charges.py` | what is thrown and goes off |
 | `rides.py`, `winds.py` | boats, engines, blimps and who sits in them, and the air they hang in |
 | `heavens.py`, `weather.py` | the hour, the sun, two moons and the stars; clouds, rain, snow and toxic rain |
@@ -826,6 +828,16 @@ second `creatures.py` asks a runner beside the server to work out what they will
 `sleepers.py`. After `FADES`, two weeks, a sleeper is no longer there, only in the save (`_fade`). Whoever leaves is taken out of `guests` and becomes a `Sleeper` with the same `Person` and number. On a start of the server everyone in the save is put to bed (`_put_to_bed`). `join` picks them up again. They are sent to others like any `Passer`, with the bit `SLEEPS`, and blows on them are judged by the server alone, since nobody is there to counter.
 
 **What finds them.** Near somebody awake, `Wild.abed` holds the sleepers and everything that hunts sees them. Elsewhere nothing lives, and a world for each sleeper would be too much, so `visitor` asks every twenty seconds for each: is it dark, is there no light, is there a way in (`sheltered`, a walk outward from the bed in half metres), and does the die say so? Then `fight` works it out in one go. That costs microseconds for each, and the way in is only looked for when something would come.
+
+**Leaving at rest.** `rests` says how somebody would leave now, and `leave` and `close` write that to `Life.camped`, with a `shield` that `_hit_asleep` uses up first. Both are saved, so they outlast a restart, and `join` clears them. Tougher walls have to be known to both sides, as `batter` runs on both. So the server tells everyone a `Rest` (whose, where, how many percent), which goes the way of a `Mark`, and `Ground.withstood` divides harm by it: a tool's, a fire's and a blast's.
+
+**Striking back.** `_strike_back` sends a player who hits a sleeper a `Threat` like any other, so they can counter it.
+
+`totems.py`. A totem is a piece that passes, like a ghost step. `raise_totem` runs on both sides and `Life.totem` remembers the one that is out. The server takes it away (`_date`), unless `_watched`.
+
+### What is counted
+
+`tallies.py`. The server alone counts, from what a packet changed (`_count`), so nothing of it is in a `Life` or on the wire. The sums are in `/status.json` under `world`, without names. Deeds, for others and against them, are counted too, once a day for each two. `karma` is one less the other, and nothing asks for it yet.
 
 ## Wagons, and weight
 
@@ -992,6 +1004,7 @@ the last unit. With 64 x 64 x 32 cells both take about 15 ms on two processor co
 
 - **Kinds** do not mix. Magma and sap move sideways only every third step, and need a steeper slope before they do, so they heap up.
 - **Basins** are 32 m blocks round where something was poured. Only the wet part is worked on, and one that lies still rests.
+  Every twenty seconds and at the end the save gets those that changed (`Basin.kept`). Walls and ground are looked up again. Steam is not kept.
 - **Where it goes.** A film dries, water soaks away after four minutes at rest, sap sets into blocks of wood, and the sea takes whatever reaches
   it. Magma goes by its heat.
 

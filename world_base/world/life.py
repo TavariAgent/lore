@@ -41,8 +41,7 @@ SPECIES: Final = (
 )
 
 HOUR: Final = 3600  # seconds
-STAGE: Final = 50  # how far levels go for now. It rises with what there is to do in the world: 100 next, and 1,000 one day
-BEYOND: Final = 2  # and how many times as much each one past it costs
+STAGE: Final = 50  # how far levels go for now. It rises with what there is to do in the world: 100 next, and 1,000 one day. See `eased`
 ENDLESS: Final = ("health", "endurance", "meditation", "wisdom")  # what the bars grow with. Nothing slows these
 ATTRIBUTES: Final = ("attacking", "defending", "health", "endurance", "trapping", "magics", "meditation", "ranging", "gathering", "woodcutting", "mining", "crafting", "smithing",
                        "fletching", "building", "alchemy")
@@ -50,14 +49,26 @@ ATTRIBUTES: Final = ("attacking", "defending", "health", "endurance", "trapping"
 
 def asks(attribute: str, level: int) -> int:
     """How many points a level takes, all together: 20 for the first, 50,000 for 50."""
-    past = level * level - STAGE * STAGE
-    return 20 * (level * level if past <= 0 or attribute in ENDLESS else STAGE * STAGE + past * BEYOND)
+    steps = level * level
+    if level > STAGE and attribute not in ENDLESS:  # the least that `eased` makes this level of
+        steps = round((level ** 8 / STAGE ** 2) ** (1 / 3))
+        while eased(steps) >= level:
+            steps -= 1
+        while eased(steps) < level:
+            steps += 1
+    return 20 * steps
 
 
 def easing(level: int) -> int:
-    """What a level is worth to the size of a bar. As much as it says up to `STAGE`, and from there each time it doubles the bar becomes 1.68 times as large
-    and not twice: 84 for level 100, 141 for 200, 472 for 1,000. So it never stops, and never runs away."""
-    return level if level <= STAGE else isqrt(isqrt(level ** 3 * STAGE))
+    """What a level is worth to the size of a bar: see `eased`."""
+    return level if level <= STAGE else eased(level * level)
+
+
+def eased(square: int) -> int:
+    """One curve for all that slows down past `STAGE`, from the square of what it would be without: each time that doubles, this becomes 1.68 times as large and not
+    twice. 100 becomes 84, 200 becomes 141 and 1,000 becomes 472. It never stops and never runs away, it begins without a step, and when the stage rises nobody has
+    less than before."""
+    return isqrt(isqrt(isqrt(square ** 3 * STAGE * STAGE)))
 
 
 @dataclass(slots=True)
@@ -198,6 +209,9 @@ class Life:
     numb: int = 0  # seconds the cold has been in their legs
     tonic: int = 0  # the last draught that raises skills, see tonics.py
     tonic_to: int = 0  # and the second of `lived` it wears off
+    camped: int = 0  # how they left the game: 1 in meditation, 2 by a bed. See sleepers.py for these two
+    shield: int = 0  # and what is left of what that put round them
+    totem: int = 0  # the one they have set up, by its number: see totems.py
 
     guarding: int = 0  # from here on, only what is going on this moment
     sitting: int = 0  # the tick meditation began, or 0
@@ -313,8 +327,8 @@ class Life:
     def level(self, attribute: str) -> int:
         """1 at 20 points learned, 2 at 80, 3 at 180: each costs more than the last."""
         learned: int = getattr(self, attribute)
-        steps = learned // POINT // 20
-        return isqrt(steps if steps <= STAGE * STAGE or attribute in ENDLESS else STAGE * STAGE + (steps - STAGE * STAGE) // BEYOND)
+        steps = learned // POINT // 20  # the square of the level, for whatever is not slowed
+        return isqrt(steps) if steps <= STAGE * STAGE or attribute in ENDLESS else eased(steps)
 
     def able(self, attribute: str) -> int:
         """What a level *does* asks for this: the learned one, with what they wear, hold and drank on top. What a level *allows*, a recipe or a quest, asks

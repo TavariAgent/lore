@@ -18,7 +18,7 @@ DOES: Final[dict[str, tuple[str, int]]] = {
     "counter": ("Counter", glfw.KEY_C), "use": ("Gather, open, bring, dig, drink", glfw.KEY_E), "take": ("Take what lies in an outline, or drag a body", glfw.KEY_Q),
     "menu": ("Yourself, and every other page", glfw.KEY_TAB), "bag": ("Your bag", glfw.KEY_I), "craft": ("Craft and forge", glfw.KEY_K),
     "condition": ("Your condition: food, water, air", glfw.KEY_U),
-    "build": ("Build", glfw.KEY_B), "turn": ("Turn a piece", glfw.KEY_R), "unbuild": ("Take a piece down, or an outline away", glfw.KEY_X),
+    "build": ("Build", glfw.KEY_B), "turn": ("Turn a piece, or set up a totem", glfw.KEY_R), "unbuild": ("Take a piece down, or an outline away", glfw.KEY_X),
     "snap": ("Building: pieces join what is there, or not", glfw.KEY_GRAVE_ACCENT),
     "lock": ("Lock, or pick a lock", glfw.KEY_Z), "meditate": ("Sit and meditate", glfw.KEY_M), "legend": ("Call a legend", glfw.KEY_G),
     "view": ("See yourself", glfw.KEY_V), "lantern": ("Lantern", glfw.KEY_T), "sound": ("Sound on or off", glfw.KEY_N),

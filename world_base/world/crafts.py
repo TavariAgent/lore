@@ -8,7 +8,7 @@ from dataclasses import replace
 from math import isqrt
 from typing import Final
 
-from . import gems, grass, mods, ruins, runes, things, tonics, wagons, wards
+from . import gems, grass, mods, ruins, runes, skills, things, tonics, totems, wagons, wards
 from .blade import LOOK, is_look
 from .body import EYE, TICKS
 from .combat import DAGGERS, EMBER_STAFF, GREATSWORD, SWORDS, MOSS_STAFF, TIDE_STAFF, Rite, use_up
@@ -574,6 +574,31 @@ def drag(who: Person, number: int) -> bool:
 
 
 @confirm
+def raise_totem(who: Person, which: int, east: int, north: int) -> bool:
+    """Set one up, a step and a half ahead. The one they had is gone."""
+    life, body = who.life, who.body
+    if which not in totems.TOTEMS or not _idle(who) or life.riding or not is_look((east, north, 0)) or life.mana < totems.MANA or not skills.awake(life, skills.WISDOM):
+        return False
+    far = max(isqrt(east * east + north * north), LOOK // 8)
+    x, y, _ = home(body.x + east * 3 * STEPS_PER_M // (2 * far), body.y + north * 3 * STEPS_PER_M // (2 * far))
+    z = who.ground.footing(x, y, body.z + STEPS_PER_M // 2)
+    if abs(z - body.z) > 2 * STEPS_PER_M or who.ground.solid(x, y, z + STEPS_PER_M) or who.ground.shared(x, y) and not who.admin:
+        return False
+    number, had = numbered(which, x, y, z, who.tick), who.ground.works.all.get(life.totem)
+    if number in who.ground.works.all:
+        return False
+    if had is not None and had.owner == who.mark:
+        who.do(Mark(had.number, None, had))
+    who.do(Mark(number, Work(number, which, x, y, z, int(abs(east) > abs(north)), who.mark, stands=True, poured=True), None))
+    life.totem = number
+    life.mana -= mods.saved(life, totems.MANA)
+    life.learn("magics", totems.MANA // 2)
+    life.sitting, life.cocked = 0, -1
+    who.ready = who.tick + TICKS // 2
+    return True
+
+
+@confirm
 def ghost_stairs(who: Person, east: int, north: int, up: int) -> bool:
     """What some staves can do: steps out of nothing, the way one looks, up, down or straight across."""
     life, body = who.life, who.body
@@ -649,7 +674,7 @@ def batter(who: Person, number: int) -> bool:
     if not work.stands and not (own or allowed(who, work)):
         return False
     tool = max(chosen(life, AXE), chosen(life, PICK), key=lambda each: tier_of(each) if each else -1)
-    hurt = work.hurt + 10 + 6 * (tier_of(tool) + 1 if tool else 0)
+    hurt = work.hurt + who.ground.withstood(work, 10 + 6 * (tier_of(tool) + 1 if tool else 0))
     if work.stands and not own and hurt < work.piece.hale * 10:
         life.spend(POINT // 2)
         use_up(who, tool)

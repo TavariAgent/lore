@@ -51,7 +51,7 @@ from .fluids import Wet
 from .weather import Omen
 from .runes import Sheet
 from .safe import Line, Lock, Ours, Theirs, Unsafe, proof
-from .works import Mark, Taken, Work
+from .works import Mark, Rest, Taken, Work
 from .wire import Garbled, carry, pack, unpack
 
 PORT: Final = 4477
@@ -117,7 +117,7 @@ class Pulse:
 
 carry(Hello, Refused, Ask, Listing, Row, Here, Heard)  # these keep their places
 carry(Riddle, Proof, Pulse, Dug, Packet, Facing, Say, Style, Verdict, News, Sight, Welcome, Intro, Gone, Said, Passer, Removal, Body,
-      Life, Glimpse, Threat, Lesson, Calm, Harmony, Oath, Deal, Burst, Key, Work, Mark, Taken, Wet, Gift, Mist, Turned, Reading, Clock, Omen, Sheet, Keen)
+      Life, Glimpse, Threat, Lesson, Calm, Harmony, Oath, Deal, Burst, Key, Work, Mark, Taken, Wet, Gift, Mist, Turned, Reading, Clock, Omen, Sheet, Keen, Rest)
 PLAYERS_SAY: Final = frozenset((Hello, Proof, Pulse, Packet, Facing, Say, Style, Ask, Here, Row))
 _HOLE: Final = struct.Struct("<qqii")
 
@@ -494,7 +494,7 @@ class Host:
             raise Garbled(str(why)) from why
         row = self.row()
         news = {"name": row.name, "about": row.about, "players": row.players, "most": row.most, "survival": row.survival, "pvp": row.pvp, "locked": row.locked, "version": row.version,
-                "key": row.key, "release": self.release}
+                "key": row.key, "release": self.release, "world": self.server.sums()}
         each.pipe.out += self.site.tell(asked, news) if self.site else web.answer("404 Not Found", b"A server of lore. It has no pages.")
         each.over, each.since = True, now + 5 * PATIENCE  # some lines are slow
 

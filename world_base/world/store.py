@@ -12,7 +12,8 @@ import json
 import os
 import sqlite3
 import time
-from collections.abc import Collection, Mapping
+from collections import Counter
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import asdict
 from pathlib import Path
 from hashlib import blake2b
@@ -66,6 +67,9 @@ CREATE TABLE IF NOT EXISTS taken (across INTEGER NOT NULL, along INTEGER NOT NUL
 CREATE TABLE IF NOT EXISTS keys (name TEXT PRIMARY KEY COLLATE NOCASE, key BLOB NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS styles (name TEXT PRIMARY KEY COLLATE NOCASE, title TEXT NOT NULL, icon TEXT NOT NULL, colours TEXT NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS elites (number INTEGER PRIMARY KEY, what TEXT NOT NULL) STRICT;
+CREATE TABLE IF NOT EXISTS tallies (name TEXT NOT NULL, what TEXT NOT NULL, much INTEGER NOT NULL, PRIMARY KEY (name, what)) STRICT;
+CREATE TABLE IF NOT EXISTS basins (number INTEGER PRIMARY KEY, x INTEGER NOT NULL, y INTEGER NOT NULL, z INTEGER NOT NULL, owner TEXT NOT NULL,
+    still INTEGER NOT NULL, cells BLOB NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS facts (name TEXT PRIMARY KEY, what TEXT NOT NULL) STRICT;
 """
 
@@ -250,6 +254,27 @@ class Store:
                 self._db.execute("DELETE FROM codes WHERE number = ?", (number,))
             else:
                 self._db.execute("INSERT OR REPLACE INTO works VALUES (?, ?)", (number, json.dumps(asdict(work))))
+
+    def basins(self) -> list[tuple[int, tuple[int, int, int], int, int, bytes]]:
+        """Everything that was poured and lies there yet: number, corner, whose it is, how long it was still, and what `Basin.kept` made of it."""
+        return [(row[0], (row[1], row[2], row[3]), int(row[4]), row[5], row[6]) for row in self._db.execute("SELECT * FROM basins ORDER BY number")]
+
+    def wet(self, rows: Iterable[tuple[int, tuple[int, int, int], int, int, bytes]], dry: Iterable[int]) -> None:
+        """Write some of them down, and forget those that are gone."""
+        with self._db:
+            self._db.executemany("INSERT OR REPLACE INTO basins VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                 [(number, *corner, str(owner), still, cells) for number, corner, owner, still, cells in rows])
+            self._db.executemany("DELETE FROM basins WHERE number = ?", [(number,) for number in dry])
+
+    def tallies(self) -> dict[str, Counter[str]]:
+        found: dict[str, Counter[str]] = {}
+        for name, what, much in self._db.execute("SELECT name, what, much FROM tallies"):
+            found.setdefault(name, Counter())[what] = much
+        return found
+
+    def tally(self, rows: Iterable[tuple[str, Counter[str]]]) -> None:
+        with self._db:
+            self._db.executemany("INSERT OR REPLACE INTO tallies VALUES (?, ?, ?)", [(name, what, much) for name, counted in rows for what, much in counted.items()])
 
     def codes(self) -> dict[int, int]:
         return dict(self._db.execute("SELECT number, code FROM codes").fetchall())

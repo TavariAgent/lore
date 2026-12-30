@@ -20,7 +20,7 @@ counts yet. They are there for whatever is to build on them.
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from . import bars, injuries, mods
+from . import bars, injuries, mods, totems
 from .air import DEGREE
 from .clouds import GASES
 from .combat import Event, Felt, Reading, harm
@@ -182,6 +182,9 @@ def live(who: Person, under: bool = False) -> None:
         life.toxin = life.chill = 0
         injuries.healed(life)
         return
+    if who.tick % 64 == 0 and not life.down and totems.near(who.ground, who.body, totems.HEARTH):
+        bars.fill(life, bars.HEALTH, totems.WARMS)
+        bars.fill(life, bars.STAMINA, 2 * totems.WARMS)
     hurt = 0
     if who.tick % 64 == 0:
         _use(life)

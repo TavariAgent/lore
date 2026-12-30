@@ -32,7 +32,7 @@ from engine_tools.type_sis.cleanup import cleanup
 
 from ..world.actions import (BALM_MANA, BLAST_MOST, DIG, FIRE_FOCUS, FIRE_MANA, balm, blast, counter, dig, flame_blast, hold_back, kindle, loom, meeting,
                              sit, spirit_fire, still_water, strike, summon, swing, to_hand, touch, walk, wield)
-from ..world import admin, heavens, injuries, mods, needs, orbs, skills, spirits, wagons
+from ..world import admin, heavens, injuries, mods, needs, orbs, skills, spirits, totems, wagons
 from ..world.bars import BARS, FOCUS, HEALTH, MANA, SPIRIT, STAMINA
 from ..world.biomes import Biome, nearest
 from ..world.blade import LOOK, STAB, SWEEP, Arc, dot, length, throw
@@ -41,7 +41,7 @@ from ..world.body import EYE, TICKS, UNIT, Body
 from ..world.beasts import spirit
 from ..world.combat import BEADS, BOW, CASTERS, IN_HAND, MELEE, MOSS_STAFF, WAND, Event, aim_of, gone, window
 from ..world.caves import Caves, Find
-from ..world.crafts import ARMS, POUR_MANA, POURS, STAIR_MANA, MOST_PLANS, batter, bring, crowded, gather, mow, drag, ghost_stairs, outline, pour, rob, scoop, strip, unmoved, use
+from ..world.crafts import ARMS, POUR_MANA, POURS, STAIR_MANA, MOST_PLANS, batter, bring, crowded, gather, mow, drag, ghost_stairs, outline, pour, raise_totem, rob, scoop, strip, unmoved, use
 from ..world.figures import BODIES, Colour
 from ..world.confirm import Facing, Link, Person, Say, Server, Style, enter
 from ..world.net import NoEntry, own_key, visit
@@ -66,6 +66,7 @@ from ..world.store import SAVES, Store, TooNew, put_aside
 from ..world.stream import Streamer
 from ..world.surface import U64, Patch
 from ..world.wards import PILE, near_heaps
+from ..world.works import PIECES
 from ..world.winds import wind
 from ..world import terrain, things, weather
 from .bedrock import Bedrock
@@ -256,6 +257,7 @@ class Game:
         self.ghosts = {bar.name: 0.0 for bar in BARS}  # how full each was a moment ago
         self.fire = Fire(self.ctx)
         self.bomb = 0  # which kind of charge the hand goes for
+        self.totem = totems.WARD  # and which totem
         self.starts = starts(SEED, SAVES)
         self.stuns = 0  # how often that was explained
         self.warned: set[str] = set()  # and what else was, once
@@ -383,6 +385,8 @@ class Game:
                 self._open("Build")
         elif does == "ride":
             self._ride()
+        elif does == "turn" and self.piece < 0:
+            self._totem()
         elif does == "turn":
             self.turned = self.plans.turn(self.me, self.plan_at[0] if self.plan_at else None, self.turned)
         elif does == "snap" and self.piece >= 0:
@@ -563,6 +567,19 @@ class Game:
             self.say("Nothing to throw", "Charges come out of a cauldron.", passing=True)
         elif hurl(self.me, self.bomb if self.bomb in have else have[0], *self.look):
             self.sound.play("throw", 0.7)
+
+    def _totem(self) -> None:
+        """Set up the one that was chosen, a step ahead."""
+        life, turn = self.me.life, math.radians(self.yaw)
+        if not skills.awake(life, skills.WISDOM):
+            self.say("Totems ask for Wisdom", "Sit in meditation, and go on sitting once you are rested.", passing=True)
+        elif raise_totem(self.me, self.totem, round(math.sin(turn) * LOOK), round(math.cos(turn) * LOOK)):
+            self.sound.play("sworn", 0.6)
+            self.say(PIECES[self.totem].name.capitalize(), "It stands for ten minutes." if self.totem != totems.WARD else "It stands for ten minutes, or for a day if you leave at rest beside it.", passing=True)
+        elif self.me.tick >= self.me.ready:
+            self.sound.play("no", 0.5)
+            shared = not self.me.admin and self.ground.shared(self.me.body.x, self.me.body.y)
+            self.say("This ground is everyone's. Go a little further out" if shared else "No mana" if life.mana < totems.MANA else "No room for it", passing=True)
 
     def _art(self) -> None:
         """What a unique piece can do, if we hold one that has to be asked."""
