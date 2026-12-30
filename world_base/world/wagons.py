@@ -55,7 +55,7 @@ def weight(bag: Bag) -> int:
 
 def carries(life: Life) -> int:
     """What somebody has on them with ease."""
-    return (EASILY + STRONGER * life.level("endurance")) * (100 + life.brawn) // 100
+    return (EASILY + STRONGER * life.able("endurance")) * (100 + life.brawn) // 100
 
 
 def burden(life: Life) -> int:

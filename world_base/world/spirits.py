@@ -218,7 +218,7 @@ def drift(who: Person, full: bool) -> bool:
             life.leaning = life.streak = life.hops = life.loom = life.left = life.round = life.rings = 0
             life.rate, life.haste = (life.rate + 256) // 2, 256  # they remember, half of it
         return False
-    if life.wants or tick < life.calls or not (tick < life.joined or (full and skills.level(life, skills.WISDOM))):
+    if life.wants or tick < life.calls or not (tick < life.joined or (full and skills.awake(life, skills.WISDOM))):
         return False
     life.wants = 1
     return True

@@ -95,7 +95,7 @@ def guardians(life: Life) -> list[Guardian]:
 
 def most(life: Life, rank: int) -> int:
     """The health of a guardian, which grows with the one it follows."""
-    return VIGOUR[rank] * POINT * (20 + life.level("meditation")) // 20
+    return VIGOUR[rank] * POINT * (20 + life.able("meditation")) // 20
 
 
 def gift(life: Life, kind: int) -> int:

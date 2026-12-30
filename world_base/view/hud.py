@@ -161,7 +161,7 @@ def sheet_lines(life: Life) -> tuple[Line, ...]:
     lines: list[Line] = [(life.kind.name, 19, GOLD), (life.kind.about, 14, FAINT)]
     lines += [(f"{bar.name}  {getattr(life, bar.field) // POINT} of {bar.most(life) // POINT}", 15, INK)
               for bar in BARS if bar.most(life)]
-    lines += [(f"{name.capitalize()}  {life.level(name)}", 15, INK) for name in ATTRIBUTES]
+    lines += [(f"{name.capitalize()}  {life.level(name)}" + (f" +{more}" if (more := life.able(name) - life.level(name)) else ""), 15, INK) for name in ATTRIBUTES]
     lines += [(f"[counter] with {IN_HAND[life.held]}", 15, GOLD), (COUNTERS[life.held].about, 14, FAINT)]
     walking = guardians(life)
     if walking:
@@ -178,7 +178,7 @@ def sheet_lines(life: Life) -> tuple[Line, ...]:
         lines.append(("Drawn to you", 19, GOLD))
     for each_kind in drawn:
         lines += [(f"{KINDS[each_kind].name}  {pull(life, each_kind):,}", 15, _ink(each_kind)), (_legend(life, each_kind), 14, FAINT)]
-    awake = [(skill, skills.level(life, skill)) for skill in skills.SKILLS]
+    awake = [(skill, skills.level(life, skill)) for skill in skills.SKILLS]  # with all that raises them
     if any(level for _, level in awake):
         lines.append(("World skills", 19, GOLD))
     for skill, level in awake:

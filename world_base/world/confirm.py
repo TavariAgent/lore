@@ -1260,7 +1260,7 @@ class Server:
         body = victim.person.body
         if self._in_haven(body.x, body.y):
             return
-        threat = Threat(-by, victim.person.tick + PVP_WINDUP, *where, damage, attacker.person.life.level("defending"), PVP_LEAP, PVP_WINDUP,
+        threat = Threat(-by, victim.person.tick + PVP_WINDUP, *where, damage, attacker.person.life.able("defending"), PVP_LEAP, PVP_WINDUP,
                         3 * STEPS_PER_M // 2, energy=energy)
         victim.person.warn(len(victim.told) + 1, threat)
         victim.hear(threat)

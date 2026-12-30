@@ -17,7 +17,7 @@ from .confirm import Person, confirm
 from .creatures import KINDS as CREATURES
 from .guardians import LEGEND, TOP, Oath
 from .kinds import KINDS, PULLS
-from .life import ATTRIBUTES, NAMES, POINT, SPECIES, Life, born
+from .life import ATTRIBUTES, NAMES, POINT, SPECIES, Life, born, asks
 from .planet import home
 from .skills import SKILLS
 from .things import MOST, real, receive
@@ -38,7 +38,7 @@ def _level(who: Person, which: int, level: int, _: int) -> bool:
     if which >= len(ATTRIBUTES):  # a skill sleeps until its quest is done, and its first level is having it
         _wake(who.life, LEARNED[which])
         level = max(level - 1, 0)
-    setattr(who.life, LEARNED[which], 20 * level * level * POINT)
+    setattr(who.life, LEARNED[which], asks(LEARNED[which], level) * POINT)
     return True
 
 
@@ -55,7 +55,7 @@ def _unlock(who: Person, _: int, __: int, ___: int) -> bool:
 
 def _fill(who: Person, _: int, __: int, ___: int) -> bool:
     who.life.winded = 0
-    for bar in bars.BARS:
+    for bar in reversed(bars.BARS):  # focus before mana, since a clear head holds more of it
         if not bar.open:
             setattr(who.life, bar.field, bar.most(who.life))
     return True

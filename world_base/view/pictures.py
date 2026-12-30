@@ -32,6 +32,7 @@ LOOKS: Final[dict[str, tuple[str, Rgb]]] = {
     "wing crystal": ("shard", (150, 110, 190)), "deep crystal": ("shard", (24, 96, 128)), "slime crystal": ("shard", (72, 190, 160)), "horn crystal": ("shard", (206, 170, 92)),
     "amber": ("jewel", (240, 156, 32)), "quartz": ("jewel", (232, 222, 236)),
     "spectral hide": ("sheet", (120, 110, 226)), "frost hide": ("sheet", (188, 218, 240)), "infernal hide": ("sheet", (214, 84, 30)), "greens": ("leaf", (126, 190, 62)), "bandage": ("roll", (232, 224, 204)), "splint": ("splint", (168, 128, 82)),
+    "war draught": ("vial", (196, 60, 60)), "hunt draught": ("vial", (150, 190, 70)), "mind draught": ("vial", (150, 110, 230)), "work draught": ("vial", (210, 160, 80)), "forge draught": ("vial", (240, 120, 50)),
     "bottled sprite": ("vial", (120, 180, 255)), "bottled sulfuric sprite": ("vial", (232, 232, 70)), "bottled calcite sprite": ("vial", (226, 236, 250)), "bottled thermite sprite": ("vial", (255, 120, 40)),
     "blasting charge": ("bomb", (150, 60, 44)), "frost bomb": ("bomb", (120, 196, 236)), "thermite charge": ("bomb", (236, 130, 48)), "storm jar": ("bomb", (130, 120, 240))}
 

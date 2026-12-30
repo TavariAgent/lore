@@ -758,7 +758,7 @@ Of each of the three only your strongest counts, so two of the same are one too 
 
 A piece that takes a unique rune is unique from then on, or stays what it was if that is better. There is room for one such thing in it, and for two in a mythic piece. If it is full, the Smithy says so before anything is lost.
 
-**Armour** goes on in your bag (I). **Draughts** fill all of a bar at once.
+**Armour** goes on in your bag (I). **Draughts** fill all of a bar at once, and those from the cauldron raise skills for a while: see [Attributes](#attributes).
 
 ## Building
 
@@ -927,6 +927,24 @@ You learn by doing. Each level costs more than the last.
 | Trapping | corner something | corners from farther away |
 | Magics | throw flames, or feed a spirit fire | 5% more fire damage |
 | Meditation | sit while something comes back, or touch spirits | 5% faster, and 20 more focus |
+
+**Levels go to 50 for now.** Past that a level takes twice as much learning, and more of them come with more to do in the world. Health, Endurance, Meditation and Wisdom are never slowed down, only the bars grow by less and less past 50: level 100 counts as 84 there.
+
+**Three things raise a skill further.** Tab, *Yourself* shows them as "12 +6":
+
+- **Gear.** Pieces can have levels in them, such as Attacking on blades and helms, Defending on shields and coats, Mining on picks, Smithing on hammers. A mythic one may raise every skill.
+- **Draughts,** brewed at a cauldron. Six levels for 15 minutes, and only the last one you drank works.
+- **A clear head.** The fuller your Focus, the more Wisdom, up to half as much again. It is gone once you spend it.
+
+| Draught | Raises | Of |
+|---|---|---|
+| War | Attacking, Defending | 4 mushrooms, 3 bones, 3 herbs |
+| Hunt | Ranging, Trapping | 6 berries, 3 greens, 3 herbs |
+| Mind | Magics, Meditation | 6 herbs, 4 jelly, Alchemy 1 |
+| Work | Gathering, Woodcutting, Mining | 5 berries, 4 mushrooms |
+| Forge | Smithing, Crafting | 3 charcoal, 1 sulfur, 3 herbs, Alchemy 1 |
+
+Each also takes a full water flask and makes two. Recipes and quests only ask for what you have learned yourself.
 
 ### Physique
 

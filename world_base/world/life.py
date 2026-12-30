@@ -41,8 +41,23 @@ SPECIES: Final = (
 )
 
 HOUR: Final = 3600  # seconds
+STAGE: Final = 50  # how far levels go for now. It rises with what there is to do in the world: 100 next, and 1,000 one day
+BEYOND: Final = 2  # and how many times as much each one past it costs
+ENDLESS: Final = ("health", "endurance", "meditation", "wisdom")  # what the bars grow with. Nothing slows these
 ATTRIBUTES: Final = ("attacking", "defending", "health", "endurance", "trapping", "magics", "meditation", "ranging", "gathering", "woodcutting", "mining", "crafting", "smithing",
                        "fletching", "building", "alchemy")
+
+
+def asks(attribute: str, level: int) -> int:
+    """How many points a level takes, all together: 20 for the first, 50,000 for 50."""
+    past = level * level - STAGE * STAGE
+    return 20 * (level * level if past <= 0 or attribute in ENDLESS else STAGE * STAGE + past * BEYOND)
+
+
+def easing(level: int) -> int:
+    """What a level is worth to the size of a bar. As much as it says up to `STAGE`, and from there each time it doubles the bar becomes 1.68 times as large
+    and not twice: 84 for level 100, 141 for 200, 472 for 1,000. So it never stops, and never runs away."""
+    return level if level <= STAGE else isqrt(isqrt(level ** 3 * STAGE))
 
 
 @dataclass(slots=True)
@@ -181,6 +196,8 @@ class Life:
     bleeding: int = 0  # seconds it still goes on: see injuries.py for these three
     sprain: int = 0  # and until that has healed
     numb: int = 0  # seconds the cold has been in their legs
+    tonic: int = 0  # the last draught that raises skills, see tonics.py
+    tonic_to: int = 0  # and the second of `lived` it wears off
 
     guarding: int = 0  # from here on, only what is going on this moment
     sitting: int = 0  # the tick meditation began, or 0
@@ -296,7 +313,15 @@ class Life:
     def level(self, attribute: str) -> int:
         """1 at 20 points learned, 2 at 80, 3 at 180: each costs more than the last."""
         learned: int = getattr(self, attribute)
-        return isqrt(learned // POINT // 20)
+        steps = learned // POINT // 20
+        return isqrt(steps if steps <= STAGE * STAGE or attribute in ENDLESS else STAGE * STAGE + (steps - STAGE * STAGE) // BEYOND)
+
+    def able(self, attribute: str) -> int:
+        """What a level *does* asks for this: the learned one, with what they wear, hold and drank on top. What a level *allows*, a recipe or a quest, asks
+        for `level`. Whatever multiplies all of a skill, such as a Power, goes last of all in here, and reads nothing it has made itself."""
+        from . import mods, tonics
+        whole = self.level(attribute) + mods.levels(self, attribute) + tonics.gives(self, attribute)
+        return whole * (100 + tonics.clarity(self)) // 100 if attribute == "wisdom" else whole
 
     def learn(self, attribute: str, amount: int) -> None:
         from . import mods  # which reads bags, and those are part of a life
@@ -305,12 +330,12 @@ class Life:
     @property
     def most_vigour(self) -> int:
         from . import mods
-        return mods.total(self, "health").of((100 + 5 * self.level("health")) * self.kind.health * POINT // 100, _TENTH)
+        return mods.total(self, "health").of((100 + 5 * easing(self.able("health"))) * self.kind.health * POINT // 100, _TENTH)
 
     @property
     def most_stamina(self) -> int:
         from . import mods
-        return mods.total(self, "stamina").of((100 + 5 * self.level("endurance")) * self.kind.stamina * POINT // 100, _TENTH)
+        return mods.total(self, "stamina").of((100 + 5 * easing(self.able("endurance"))) * self.kind.stamina * POINT // 100, _TENTH)
 
     @property
     def nourished(self) -> int:

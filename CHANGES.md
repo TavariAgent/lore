@@ -14,6 +14,10 @@ The rules changed, so it does not play together with anything before it: a serve
 - **Safe starts.** On a server, nothing new comes to hunt you within 100 m of a start, and if you fall there you keep all you carry.
 - **Wolves come in real packs,** from three to fifteen, and spread out.
 - **A day lasts half an hour** and not an hour, so nights are shorter and come more often. Hunger, thirst and rot go as fast as they did, by your own clock. The hour in your world will be another one, once.
+- **Gear raises your skills.** Pieces you find or infuse can give levels: Attacking on blades and helms, Defending on shields and coats, Mining on picks, and so on for thirteen skills. A mythic one may raise every skill. *Yourself* (Tab) shows what you have learned and what comes on top. Recipes and quests still ask for what you have learned.
+- **Five new draughts** from the cauldron raise skills by 6 levels for 15 minutes: for war, the hunt, the mind, work and the forge. Only the last one you drank works.
+- **A clear head makes wise.** The fuller your Focus, the more Wisdom you have, up to half as much again, until you spend it. So sit down with the spirits before a hard place.
+- **Levels go to 50 for now.** You can learn on past that, only it takes twice as long. Health, Endurance, Meditation and Wisdom go on as before, but past 50 the bars grow slower and slower. More levels come with more to do.
 - **Toxic rain** is rarer, and over sooner.
 - **Ore is in the caves now.** In the open there were hundreds of pieces wherever rock showed. Now it is one in 200 places there and by lakes, and the walls of caves have several times as much as they had, narrow ones in ravines most of all. So find a cave, bring light, and set up beside it. The sea bed is as it was.
 - **Coming back to a server no longer makes you untouchable.** Whoever left and came back could not be struck by anything for as long as they had been there before.

@@ -274,7 +274,7 @@ def _stoke(who: Person, burning: bool) -> None:
     """Whoever sits at the helm feeds it. And if there is nothing left to burn, light the next lamp."""
     life = who.life
     if life.sitting:
-        given = HELM + 2 * life.level("meditation") + (CHAIN * min(life.harmony, 20) if who.tick < life.joined else 0)
+        given = HELM + 2 * life.able("meditation") + (CHAIN * min(life.harmony, 20) if who.tick < life.joined else 0)
         life.steam = max(min(life.steam + given * M // TICKS, SPIRIT_FAR), life.steam)
         if life.riding == IN_BLIMP and (orb := orbs.set_in(life)):
             life.charge = min(life.charge + given * M * orbs.SITS // TICKS, orbs.reach(orb))

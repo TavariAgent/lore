@@ -61,6 +61,8 @@ def test_levels_and_skills():
     me, _ = Table().sit()
     say(me, "level attacking 12")
     assert me.life.level("attacking") == 12 and skills.level(me.life, skills.WISDOM) == 0
+    say(me, "level attacking 250")
+    assert me.life.level("attacking") == 250  # past the stage, where each costs more
     say(me, "level wis 7")  # the first letters are enough
     assert skills.level(me.life, skills.WISDOM) == 7 and bars.MANA.most(me.life) > 0
     say(me, "unlock")

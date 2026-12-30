@@ -266,7 +266,7 @@ class Game:
         self.passing = False  # nothing lost if the word now showing is cut short
         self.known_levels = {name: self.me.life.level(name) for name in ATTRIBUTES}
         # A skill that has learned nothing yet is news, even to someone who comes back with it.
-        self.known_skills = {skill.name: skills.level(self.me.life, skill) if getattr(self.me.life, skill.name) else 0
+        self.known_skills = {skill.name: skills.learned(self.me.life, skill) if getattr(self.me.life, skill.name) else 0
                              for skill in skills.SKILLS}
         self.known_quests = {quest.name for quest in QUESTS if quest.done(self.me.life)}
         self.before = (self.body.x, self.body.y, self.body.z)
@@ -1454,7 +1454,7 @@ class Game:
                 fresh = any(each.opens(life) and not each.done(life) for each in QUESTS)
                 self.say(quest.name, "Done. There is something new to try." if fresh else "Done.")
         for skill in skills.SKILLS:
-            level = skills.level(life, skill)
+            level = skills.learned(life, skill)
             if level > self.known_skills[skill.name]:
                 woke = not self.known_skills[skill.name]
                 self.known_skills[skill.name] = level

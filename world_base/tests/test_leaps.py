@@ -13,7 +13,7 @@ from world_base.world.body import TICKS
 from world_base.world.combat import Blow, Threat, turned_back
 from world_base.world.crafts import why_not_infuse
 from world_base.world.energy import BLAST, FORCE, HEAT
-from world_base.world.life import POINT, Life
+from world_base.world.life import POINT, Life, asks
 from world_base.world.mods import FLAT, INCREASED, MODS, MORE, MYTHICAL, SINGULAR, SUFFIX, Mod
 from world_base.world.ring import STEPS_PER_M as M
 from world_base.world.things import (AMBER, BEADS, BOOTS, BOW, COAT, DAGGERS, FISTS, GREATSWORD, HELM, LEGGINGS, MAGICAL, MOSS_STAFF, MYTHIC, QUARTZ, RARE, RUNE, SHIELD, SWORD, TIDE_STAFF, UNIQUE, WAND,
@@ -28,7 +28,7 @@ def with_rune(family, word, roll=64, quality=UNIQUE, tier=3):
 
 
 def skilled(life, level, name="attacking"):
-    setattr(life, name, 20 * level * level * POINT)
+    setattr(life, name, asks(name, level) * POINT)
     return life
 
 

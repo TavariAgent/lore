@@ -51,11 +51,13 @@ def throw(table, me, pitch=-20.0, held=GATHER, yaw=90.0, trail=()):
 
 
 def test_every_bar_grows_without_end():
-    small, large = born(HUMAN, (0, 0, 0)), born(HUMAN, (0, 0, 0))
-    for life, much in ((small, 30), (large, 10**9)):
+    lives = [born(HUMAN, (0, 0, 0)) for _ in range(5)]
+    for life, level in zip(lives, (1, 50, 1000, 2000, 4000), strict=True):
         life.stillness = 30 * 64
-        life.health = life.endurance = life.wisdom = life.meditation = much * POINT
-    assert all(bar.most(large) > 100 * bar.most(small) > 0 for bar in BARS if not bar.open)
+        life.health = life.endurance = life.wisdom = life.meditation = 20 * level * level * POINT
+    for bar in (bar for bar in BARS if not bar.open):
+        first, fifty, *far = [bar.most(life) for life in lives]
+        assert 0 < first < fifty < far[0] and all(1.6 < b / a < 1.72 for a, b in zip(far, far[1:], strict=False)), bar.name  # never twice as much for twice the level
     assert MANA.most(Life()) == FOCUS.most(Life()) == 0  # they wake together
     assert all(species.mana for species in SPECIES)
 

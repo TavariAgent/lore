@@ -391,11 +391,22 @@ Attributes grow by doing. A level costs more each time: 20, 80, 180 points learn
 | Magics | throwing flames, pouring | 5% damage |
 | Meditation | sitting while something comes back | 5% faster |
 
+### Levels, learned and raised
+
+`Life.level` is what somebody has learned. What a level **allows** asks for that: recipes, quests. `Life.able` is the same with everything on top, and what a level **does** asks for that one. A new rule takes one of the two. On top come, in this order:
+
+1. gear: the modifiers whose word ends in "level" (`mods.levels`). Tools add theirs only to their own work
+2. a draught (`tonics.RAISES`): 6 levels for 15 minutes, and only the last one counts
+3. for Wisdom, a clear head: up to half as much again, by how full Focus is
+4. later, last of all and once, what multiplies everything
+
+`STAGE` is how far levels go for now: 50. Past it each one costs twice as much, except for what the bars grow with (`ENDLESS`). It rises with what there is to do.
+
 ### Bars
 
 `bars.py`. Health, stamina, mana and focus follow two laws, and so will rage and any other:
 
-- **No ceiling.** How much there can be comes from levels, and levels have no end.
+- **No ceiling.** How much there can be comes from levels, and levels have no end. Past `STAGE` it grows slower (`life.easing`): twice the level is 1.68 times the bar.
 - **Nothing comes back by itself.** Only sitting in meditation fills them: 8 stamina, 3 mana and 2
   health a second to begin with. A counter that lands gives 3 stamina more than it cost. Being
   knocked out leaves you with a quarter of your health, so it is not a way to get well.

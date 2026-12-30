@@ -27,7 +27,8 @@ MATERIALS: Final = (
     "ember crystal", "frost crystal", "bone crystal", "blood crystal", "wing crystal", "deep crystal", "slime crystal", "horn crystal",
     "amber", "quartz",
     "bottled sprite", "bottled sulfuric sprite", "bottled calcite sprite", "bottled thermite sprite", "blasting charge", "frost bomb", "thermite charge", "storm jar",
-    "spectral hide", "frost hide", "infernal hide", "greens", "bandage", "splint")  # new ones go last: a bag in a save knows them by number
+    "spectral hide", "frost hide", "infernal hide", "greens", "bandage", "splint",
+    "war draught", "hunt draught", "mind draught", "work draught", "forge draught")  # new ones go last: a bag in a save knows them by number
 (NOTHING, WOOD, STICK, FIBRE, STONE, FLINT, HERB, MUSHROOM, BERRIES, HIDE, BONE, JELLY, EARTH, COAL, COPPER_ORE, TIN_ORE, IRON_ORE,
  MITHRIL_ORE, PLANK, CORD, LEATHER, BRICK, CHARCOAL, COPPER, BRONZE, IRON, STEEL, MITHRIL, ARROW, RED, GREEN, BLUE, EMBER_GLASS,
  TIDE_GLASS, MOSS_GLASS, VOLCANIC, GLASS, CRUCIBLE, MOLTEN, BOAT, ENGINE, LAMP,
@@ -35,7 +36,8 @@ MATERIALS: Final = (
  EMBER_CRYSTAL, FROST_CRYSTAL, BONE_CRYSTAL, BLOOD_CRYSTAL, WING_CRYSTAL, DEEP_CRYSTAL, SLIME_CRYSTAL, HORN_CRYSTAL,
  AMBER, QUARTZ,
  STORM_FLUID, SULFUR_FLUID, CALCITE_FLUID, THERMITE_FLUID, BLASTING, FROST_BOMB, THERMITE, STORM_JAR,
- SPECTRAL_HIDE, FROST_HIDE, INFERNAL_HIDE, GREENS, BANDAGE, SPLINT) = range(len(MATERIALS))
+ SPECTRAL_HIDE, FROST_HIDE, INFERNAL_HIDE, GREENS, BANDAGE, SPLINT,
+ WAR_DRAUGHT, HUNT_DRAUGHT, MIND_DRAUGHT, WORK_DRAUGHT, FORGE_DRAUGHT) = range(len(MATERIALS))
 
 LININGS: Final = (SPECTRAL_HIDE, FROST_HIDE, INFERNAL_HIDE)  # what may be worked into a piece as it is made: see gems.forged
 
@@ -334,7 +336,12 @@ RECIPES: Final = (
     Recipe(THERMITE, 1, ((THERMITE_FLUID, 1), (IRON_ORE, 2), (CANVAS, 1)), "cauldron", "alchemy"), Recipe(STORM_JAR, 2, ((STORM_FLUID, 1), (GLASS, 1), (COPPER, 1)), "cauldron", "alchemy"),
     Recipe(gear(ORB, 0), 1, ((GLASS, 6), (SPIRIT_LAMP, 1), (COPPER, 4), (SAPPHIRE, 1)), "bench", "crafting", 4),
     Recipe(BLIMP, 1, ((CANVAS, 16), (CORD, 12), (PLANK, 10), (BRONZE, 4), (GLASS, 2)), "bench", "crafting", 4),
-    Recipe(BANDAGE, 1, ((FIBRE, 4),), "", "crafting"), Recipe(SPLINT, 1, ((STICK, 2), (CORD, 1)), "", "crafting"))
+    Recipe(BANDAGE, 1, ((FIBRE, 4),), "", "crafting"), Recipe(SPLINT, 1, ((STICK, 2), (CORD, 1)), "", "crafting"),
+    Recipe(WAR_DRAUGHT, 2, ((MUSHROOM, 4), (BONE, 3), (HERB, 3), (FULL_FLASK, 1)), "cauldron", "alchemy"),
+    Recipe(HUNT_DRAUGHT, 2, ((BERRIES, 6), (GREENS, 3), (HERB, 3), (FULL_FLASK, 1)), "cauldron", "alchemy"),
+    Recipe(MIND_DRAUGHT, 2, ((HERB, 6), (JELLY, 4), (FULL_FLASK, 1)), "cauldron", "alchemy", 1),
+    Recipe(WORK_DRAUGHT, 2, ((BERRIES, 5), (MUSHROOM, 4), (FULL_FLASK, 1)), "cauldron", "alchemy"),
+    Recipe(FORGE_DRAUGHT, 2, ((CHARCOAL, 3), (SULFUR, 1), (HERB, 3), (FULL_FLASK, 1)), "cauldron", "alchemy", 1))
 
 
 def known(life: Life, recipe: Recipe) -> bool:

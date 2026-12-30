@@ -25,6 +25,14 @@ SKILLS: Final = (FLEETING, PREDATION, WISDOM)
 
 
 def level(life: Life, skill: Skill) -> int:
-    """0 while it sleeps, then 1 and up."""
-    awake = any(quest.gives == skill.name and quest.done(life) for quest in QUESTS)
-    return 1 + life.level(skill.name) if awake else 0
+    """What it does for them now: 0 while it sleeps, then 1 and up, with everything that raises it."""
+    return 1 + life.able(skill.name) if awake(life, skill) else 0
+
+
+def learned(life: Life, skill: Skill) -> int:
+    """The same without that."""
+    return 1 + life.level(skill.name) if awake(life, skill) else 0
+
+
+def awake(life: Life, skill: Skill) -> bool:
+    return any(quest.gives == skill.name and quest.done(life) for quest in QUESTS)

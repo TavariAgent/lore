@@ -15,7 +15,7 @@ from typing import Final
 
 from . import mods, skills
 from .guardians import TIDE, gift, mend
-from .life import POINT, Life
+from .life import POINT, Life, easing
 
 EVERY: Final = 8  # ticks between one breath of meditation and the next
 SETTLE: Final = 64  # ticks of sitting before it does anything
@@ -33,12 +33,12 @@ class Bar:
 
 def most_mana(life: Life) -> int:
     """None without Wisdom, and more with every level of it."""
-    return mods.total(life, "mana").of(20 * (4 + wise) * life.kind.mana * POINT // 100, 6) if (wise := skills.level(life, skills.WISDOM)) else 0
+    return mods.total(life, "mana").of(20 * (4 + easing(wise)) * life.kind.mana * POINT // 100, 6) if (wise := skills.level(life, skills.WISDOM)) else 0
 
 
 def most_focus(life: Life) -> int:
     """It wakes together with mana, and grows with Meditation."""
-    return 20 * (5 + life.level("meditation")) * POINT if skills.level(life, skills.WISDOM) else 0
+    return 20 * (5 + easing(life.able("meditation"))) * POINT if skills.awake(life, skills.WISDOM) else 0
 
 
 HEALTH: Final = Bar("Health", "vigour", lambda life: life.most_vigour, 2, (0.80, 0.16, 0.14))
@@ -75,7 +75,7 @@ def meditate(life: Life, together: int = 0) -> bool:
     nothing; but someone who sits on past rest is on the way to something else."""
     given, eased = 0, mods.total(life, "rest")
     for bar in BARS:
-        got = fill(life, bar, eased.of(bar.sitting * POINT * EVERY * (20 + life.level("meditation"))
+        got = fill(life, bar, eased.of(bar.sitting * POINT * EVERY * (20 + life.able("meditation"))
                    * (4 + min(together, 12)) * (10 + gift(life, TIDE)) * life.nourished) // (20 * 64 * 4 * 10 * 100))
         given += got
         if bar is MANA:

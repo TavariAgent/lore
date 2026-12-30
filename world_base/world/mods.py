@@ -29,7 +29,7 @@ from random import Random
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 from .things import (AMBER, ARMOUR, AXE, BEADS, BLOOD_CRYSTAL, BONE, BONE_CRYSTAL, BOOTS, BOW, COAT, DAGGERS, DEEP_CRYSTAL, DIAMOND, EMBER_CRYSTAL, EMBER_GLASS, EMBER_STAFF, EMERALD, FISTS,
-                     FROST_CRYSTAL, GEAR, GREATSWORD, HAMMER, HERB, HIDE, HORN_CRYSTAL, ICE, JELLY, LEGENDARY, MAGICAL, MOSS_GLASS, MOSS_STAFF, MYTHIC, PICK, QUALITIES, QUARTZ, RARE, RUBY, RUNE,
+                     FROST_CRYSTAL, GEAR, GREATSWORD, HAMMER, HELM, HERB, HIDE, HORN_CRYSTAL, ICE, JELLY, LEGENDARY, LEGGINGS, MAGICAL, MOSS_GLASS, MOSS_STAFF, MYTHIC, PICK, QUALITIES, QUARTZ, RARE, RUBY, RUNE,
                      SAPPHIRE, SHIELD, SHOVEL, SLIME_CRYSTAL, SPECTRAL_HIDE, FROST_HIDE, INFERNAL_HIDE, STORM_FLUID, SULFUR, SWORD, TIDE_GLASS, TIDE_STAFF, UNIQUE, VOLCANIC, WAND, WING_CRYSTAL, Make, Mod, broken, chosen, family_of, make_of,
                      tier_of, unworn)
 
@@ -144,6 +144,21 @@ MODS: Final[tuple[Kind, ...]] = (
     Kind("Thundering", "shock", INCREASED, 55, "{}% increased lightning", WEAPONS, ("shock",), PREFIX),
     Kind("of the calm", "ward shock", FLAT, 24, "Takes {}% off lightning", (*WORN, SHIELD), ("shock",), SUFFIX),
     Kind("", "shock from force", FLAT, 26, "Gains {}% of its harm again, as lightning", (*BLADES, *BOWS), (), MYTHICAL),
+    # Levels. Each sits on two or three pieces at most, or a whole suit of one would be worth more than what somebody has learned.
+    Kind("Warlike", "attacking level", FLAT, 5, "+{} to Attacking", (*BLADES, HELM), ("force", "keen"), PREFIX),
+    Kind("Steadfast", "defending level", FLAT, 5, "+{} to Defending", (SHIELD, COAT), ("guard",), PREFIX),
+    Kind("Hunting", "ranging level", FLAT, 5, "+{} to Ranging", (*BOWS, HELM), ("keen", "speed"), PREFIX),
+    Kind("Arcane", "magics level", FLAT, 5, "+{} to Magics", (*SPELLS, COAT), ("mind", "fire", "cold", "shock"), PREFIX),
+    Kind("of silence", "meditation level", FLAT, 5, "+{} to Meditation", (*FAITH, HELM), ("mind",), SUFFIX),
+    Kind("of the snare", "trapping level", FLAT, 5, "+{} to Trapping", (BOOTS, LEGGINGS), ("craft", "speed"), SUFFIX),
+    Kind("of the ox", "health level", FLAT, 5, "+{} to Health", (LEGGINGS, SHIELD), ("blood",), SUFFIX),
+    Kind("of the long road", "endurance level", FLAT, 5, "+{} to Endurance", (BOOTS, LEGGINGS), ("speed", "blood"), SUFFIX),
+    Kind("of the harvest", "gathering level", FLAT, 6, "+{} to Gathering", (SHOVEL, BOOTS), ("craft",), SUFFIX),
+    Kind("of the woods", "woodcutting level", FLAT, 8, "+{} to Woodcutting", (AXE,), ("craft",), SUFFIX),
+    Kind("of the vein", "mining level", FLAT, 8, "+{} to Mining", (PICK,), ("craft",), SUFFIX),
+    Kind("of the forge", "smithing level", FLAT, 8, "+{} to Smithing", (HAMMER,), ("craft", "fire"), SUFFIX),
+    Kind("of the bench", "crafting level", FLAT, 8, "+{} to Crafting", (HAMMER,), ("craft",), SUFFIX),
+    Kind("", "every level", FLAT, 2, "+{} to every skill", (*WORN, SHIELD, *FAITH), (), MYTHICAL),
 )
 NUMBER: Final = {(kind.word, kind.how, kind.place): i + 1 for i, kind in enumerate(MODS)}
 
@@ -268,6 +283,11 @@ def total(life: "Life", word: str) -> Sums:
     return _added(tuple(unworn(thing) for thing in pieces if thing and not broken(thing))).get(word, NONE)
 
 
+def levels(life: "Life", skill: str) -> int:
+    """How many levels all that adds to one of their skills."""
+    return total(life, f"{skill} level").flat + total(life, "every level").flat
+
+
 def unique(life: "Life", word: str) -> int:
     """How much of something no number can say, or 0."""
     return total(life, word).flat
@@ -325,7 +345,7 @@ def critical(life: "Life") -> Keenness:
     tier = tier_of(mine) if mine else 0 if life.survival else 2  # the tutorial lends one of bronze
     base = by_itself(life.held, tier) + sums.flat * 10
     more = sums.more * total(life, "poise").more // 100
-    increased = life.level(PRACTISED[life.held]) + sums.increased + sum_of(life, "critical") + sum_of(life, "eye")
+    increased = life.able(PRACTISED[life.held]) + sums.increased + sum_of(life, "critical") + sum_of(life, "eye")
     return Keenness(base, increased, more, min(base * (100 + increased) * more // 10_000, SUREST),
                     100 + (RUIN + ruin.flat) * (100 + ruin.increased + sum_of(life, "ruin")) * ruin.more // 10_000)
 

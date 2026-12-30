@@ -169,7 +169,7 @@ def swing(who: Person, beat: int, east: int, north: int, up: int) -> bool:
     parts = mods.honed(life, weapon.damage * worth(life, life.held) // 100, FORCE)
     whole = max(sum(parts), 1)
     blow = whole * (192 if arc.stab else 128 + arc.force * 5 // 4) // 256
-    blow = (blow * (20 + life.level("attacking")) * (20 + skills.level(life, skills.PREDATION)) * (20 + 3 * flow)
+    blow = (blow * (20 + life.able("attacking")) * (20 + skills.level(life, skills.PREDATION)) * (20 + 3 * flow)
             * life.kind.strength // 800_000)
     met = meeting(who, beat, arc, weapon.reach)
     left = blow = spirits.lend(life, blow) if met else blow
@@ -347,7 +347,7 @@ def to_hand(life: Life) -> tuple[int, ...]:
     someone who has never followed five spirits in a row."""
     if life.survival:  # only what they made with their own hands, and the hands
         return (*(family for family in range(FISTS) if best(life, family) >= 0), FISTS)
-    wise = bool(skills.level(life, skills.WISDOM))
+    wise = skills.awake(life, skills.WISDOM)
     return tuple(sorted((SWORDS, *((WAND,) if wise else ()), *((BEADS,) if wise and life.best >= 5 else ()),
                          *((BOW, DAGGERS, GREATSWORD) if life.countered else ()),
                          *((EMBER_STAFF, TIDE_STAFF, MOSS_STAFF) if wise and life.casts >= 3 else ()))))
@@ -399,7 +399,7 @@ def kindle(who: Person, look: Way, far: int, trail: tuple[int, ...] = ()) -> Cas
         if lit is None:
             return None
         power, skill = lit, "magics"
-    hurt = (LEAST_HURT + (MOST_HURT - LEAST_HURT) * power // 256) * SHARE[kind] // 100 * (20 + life.level(skill)) // 20
+    hurt = (LEAST_HURT + (MOST_HURT - LEAST_HURT) * power // 256) * SHARE[kind] // 100 * (20 + life.able(skill)) // 20
     hurt = sum(mods.honed(life, hurt * worth(life, kind) // 100, ENERGY.get(kind, HEAT)))
     broad = 100 if kind == BOW else mods.total(life, "wide").of(100)
     return Cast(body.x, body.y, body.z + EYE - STEPS_PER_M // 5, look, power, hurt, far,
@@ -421,7 +421,7 @@ def balm(who: Person, east: int, north: int, up: int) -> bool:
     life.mana -= BALM_MANA
     life.learn("magics", BALM_MANA // 2)
     use_up(who, chosen(life, MOSS_STAFF))
-    strength = 30 * (20 + life.level("magics")) // 20 * worth(life, MOSS_STAFF) // 100 * (100 + sum_of(life, "heal")) // 100
+    strength = 30 * (20 + life.able("magics")) // 20 * worth(life, MOSS_STAFF) // 100 * (100 + sum_of(life, "heal")) // 100
     who.rites.append(Rite("balm", spirits.lend(life, 9000), strength, 0, (x, y, z)))
     life.sitting, life.cocked = 0, -1
     who.ready = who.tick + TICKS // 2

@@ -848,7 +848,7 @@ class Wild:
             return None
 
         # Someone who knows trapping cuts off more ways, from farther.
-        reach = kind.close + person.life.level("trapping") * M // 4
+        reach = kind.close + person.life.able("trapping") * M // 4
         way = self.way_out(c, [*hunters, *(each.body for each in people.values())])
         # Once out of breath it stays put until a third of it is back.
         spent = c.breath <= 0 or (c.mood == Mood.BAY and c.breath < kind.breath // 3)

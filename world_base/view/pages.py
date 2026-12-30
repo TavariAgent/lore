@@ -11,16 +11,16 @@ from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
-from ..world import charges, creatures, energy, gems, heavens, injuries, mods, needs, runes, skills, things, wagons, wards
+from ..world import charges, creatures, energy, gems, heavens, injuries, mods, needs, runes, skills, things, tonics, wagons, wards
 from ..world.actions import to_hand, wield
 from ..world.air import DEGREE
 from ..world.bars import BARS
 from ..world.combat import COUNTERS, IN_HAND, INFINITE, MELEE
 from ..world.confirm import ICONS, Style
-from ..world.crafts import (takes_a_lining, can_make, claim, craft, discard, drink, fresh, become, infuse, inlay, keep, lay, lock, mend, mends_at, prefer, station_near, unlock, wear,
+from ..world.crafts import (able_at, takes_a_lining, can_make, claim, craft, discard, drink, fresh, become, infuse, inlay, keep, lay, lock, mend, mends_at, prefer, station_near, unlock, wear,
                             why_not_forge, why_not_infuse)
 from ..world.kinds import KINDS as SPIRITS
-from ..world.life import ATTRIBUTES, POINT, SPECIES
+from ..world.life import ATTRIBUTES, POINT, SPECIES, asks
 from ..world.quests import QUESTS, current
 from ..world import orbs, rides as rides_
 from ..world.planet import home
@@ -139,14 +139,18 @@ class Menu:
         learned: list[Entry] = []
         for name in ATTRIBUTES:
             level, had = life.level(name), getattr(life, name) // POINT
-            low, high = 20 * level * level, 20 * (level + 1) ** 2
-            learned.append(Entry(name.capitalize(), str(level), part=(had - low) / (high - low)))
+            low, high = asks(name, level), asks(name, level + 1)
+            more = life.able(name) - level
+            learned.append(Entry(name.capitalize(), f"{level} +{more}" if more else str(level), part=min(max((had - low) / (high - low), 0.0), 1.0)))
         hours, strong = life.physique / 3600, 2 * wagons.weight(life.bag) > wagons.carries(life)
         learned.insert(0, Entry("Physique", f"+{life.brawn} %", ink=GOLD, part=hours % 1.0))
         learned.insert(1, Entry("Hunger is eating it up." if min(life.fed, life.watered) < needs.ENOUGH else "It grows while you carry this much." if strong and not life.riding
                                 else f"It grows while you are fed and carry more than {wagons.carries(life) // 20} kg.", ink=FAINT, size=12))
         learned.insert(0, Entry("All together", f"level {sum(life.level(name) for name in ATTRIBUTES)}", ink=GOLD))
-        awake = [Entry(skill.name.capitalize(), str(level)) for skill in skills.SKILLS if (level := skills.level(life, skill))]
+        awake = [Entry(skill.name.capitalize(), f"{level} +{more}" if (more := skills.level(life, skill) - level) else str(level))
+                 for skill in skills.SKILLS if (level := skills.learned(life, skill))]
+        if tonics.left(life):
+            learned.insert(1, Entry(called(life.tonic), f"{tonics.left(life) // 60 + 1} min more", ink=GOLD))
         lines = sheet_lines(life)
         after = next((i for i, line in enumerate(lines) if line[0] in ("Guardians", "Drawn to you", "World skills")), len(lines))
         return (Column("You", 1.0, tuple(who)), Column("In hand", 1.1, tuple(hands)), Column("Skills", 1.0, tuple([*learned, *awake])),
@@ -326,6 +330,9 @@ class Menu:
         elif thing in (things.RED, things.GREEN, things.BLUE):
             out.append(Entry("Fills all of your " + {things.RED: "health", things.GREEN: "stamina", things.BLUE: "mana"}[thing] + ".", ink=FAINT, size=14))
             out.append(Entry("Drink", do=partial(self._drink, thing)))
+        elif thing in tonics.RAISES:
+            out.append(Entry(f"+{tonics.MORE} to {' and '.join(tonics.RAISES[thing])} for {tonics.LASTS // 60} minutes. Only the last one you drank works.", ink=FAINT, size=14))
+            out.append(Entry("Drink", do=partial(self._drink, thing)))
         into = [recipe for recipe in RECIPES if known(life, recipe) and any(each == thing for each, _ in recipe.of) and recipe.makes < GEAR]
         if into:
             out.append(Entry("Becomes " + ", ".join(called(recipe.makes).lower() for recipe in into), ink=FAINT, size=14))
@@ -434,7 +441,7 @@ class Menu:
             right = [Entry(called(self.piece), ink=GOLD, size=18, thing=self.piece)]
             right += [Entry(KEYS.told(words), ink=PLACED[place], size=13) for place, words in mods.does(self.piece)]
             if much:
-                rare, legend, _, mythic = mods.odds(much, life.level("smithing"))
+                rare, legend, _, mythic = mods.odds(much, able_at(life, "smithing"))
                 right += [Entry(""), Entry("Chance of rare", f"{rare / 10:.0f}%", part=rare / 1000), Entry("Of legendary", f"{legend / 10:.0f}%", part=legend / 1000),
                           Entry("Of mythic", f"{mythic / 10:.1f}%", part=mythic / 1000), Entry("It never gets worse in quality. Where there is no room, the weakest modifier makes way for a better one.", ink=FAINT, size=13)]
         else:

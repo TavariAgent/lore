@@ -8,7 +8,7 @@ from dataclasses import replace
 from math import isqrt
 from typing import Final
 
-from . import gems, grass, mods, ruins, runes, things, wagons, wards
+from . import gems, grass, mods, ruins, runes, things, tonics, wagons, wards
 from .blade import LOOK, is_look
 from .body import EYE, TICKS
 from .combat import DAGGERS, EMBER_STAFF, GREATSWORD, SWORDS, MOSS_STAFF, TIDE_STAFF, Rite, use_up
@@ -20,7 +20,7 @@ from .plants import KINDS, Plant
 from .quests import QUESTS
 from .ring import STEPS_PER_M
 from .shapes import Dice
-from .things import (AXE, Bag, FIBRE, BLUE, CRUCIBLE, GEAR, GIVES, GREEN, HOLDS, LEATHER, MOLTEN, PICK, RECIPES, RED, STUFF, Recipe, chosen, count, exchange, family_of, known, make_of,
+from .things import (AXE, Bag, FIBRE, BLUE, CRUCIBLE, GEAR, GIVES, GREEN, HAMMER, HOLDS, LEATHER, MOLTEN, PICK, RECIPES, RED, STUFF, Recipe, chosen, count, exchange, family_of, known, make_of,
                      pairs, real, receive, tier_of, unworn, with_more, without, worth)
 from .works import GHOST, GRID, LOCK, PIECES, Mark, Taken, Work, numbered, opened, settled
 
@@ -63,7 +63,12 @@ def force(life: Life, plant: Plant) -> int:
     tier = tier_of(tool) if tool else -1
     if tier + 1 < kind.needs:
         return 0
-    return (10 + (0 if tier < 0 else 12 + 12 * tier)) * (20 + life.level(skill_for(plant))) * (100 + toil(tool)) // 2000
+    return (10 + (0 if tier < 0 else 12 + 12 * tier)) * (20 + life.able(skill_for(plant)) + mods.of_tool(tool, f"{skill_for(plant)} level").flat) * (100 + toil(tool)) // 2000
+
+
+def able_at(life: Life, skill: str) -> int:
+    """How good they are at an anvil or a bench, with the hammer they would take."""
+    return life.able(skill) + mods.of_tool(chosen(life, HAMMER), f"{skill} level").flat
 
 
 def toil(tool: int) -> int:
@@ -165,7 +170,7 @@ def craft(who: Person, which: int, lining: int = 0) -> bool:
     if recipe.makes < GEAR:
         life.found |= 1 << recipe.makes
     else:  # whether it comes out magical is not ours to say
-        who.rites.append(Rite("forge", life.level(recipe.skill), lining, 0, (recipe.makes, 0, 0)))
+        who.rites.append(Rite("forge", able_at(life, recipe.skill), lining, 0, (recipe.makes, 0, 0)))
     life.learn(recipe.skill, (4 + 3 * recipe.level + 2 * sum(many for _, many in recipe.of)) * POINT)
     life.sitting = 0
     who.ready = who.tick + TICKS // 4
@@ -264,7 +269,7 @@ def infuse(who: Person, thing: int, *row: int) -> bool:
         return False
     life.bag = paid
     life.learn("smithing", min(20 + mods.drawn(row)[1], 2000) * POINT // 2)
-    who.rites.append(Rite("infuse", life.level("smithing"), 0, 0, (unworn(thing), 0, 0), row))
+    who.rites.append(Rite("infuse", able_at(life, "smithing"), 0, 0, (unworn(thing), 0, 0), row))
     who.ready = who.tick + TICKS * 3 // 2
     return True
 
@@ -318,15 +323,17 @@ def prefer(who: Person, thing: int) -> bool:
 
 @confirm
 def drink(who: Person, thing: int) -> bool:
-    """All of a bar at once, or nothing: a draught does not do halves."""
+    """All of a bar at once, or nothing: a draught does not do halves. Or some skills for a while: see tonics.py."""
     life = who.life
-    left = with_more(life.bag, thing, -1) if thing in (RED, GREEN, BLUE) and _idle(who) else None
+    left = with_more(life.bag, thing, -1) if thing in (RED, GREEN, BLUE, *tonics.RAISES) and _idle(who) else None
     if left is None:
         return False
     if thing == RED:
         life.vigour = life.most_vigour
     elif thing == GREEN:
         life.stamina = life.most_stamina
+    elif thing in tonics.RAISES:
+        life.tonic, life.tonic_to = thing, life.lived + tonics.LASTS
     else:
         from .bars import MANA  # bars.py reads skills, which read lives
         life.mana = MANA.most(life)

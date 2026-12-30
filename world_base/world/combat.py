@@ -268,7 +268,7 @@ def gone(who: Person, threat: Threat) -> bool:
 
 def window(who: Person) -> int:
     """Ticks a counter stays up: longer with Defending."""
-    return COUNTERS[who.life.held].window + min(who.life.level("defending"), 16)
+    return COUNTERS[who.life.held].window + min(who.life.able("defending"), 16)
 
 
 def turned_back(who: Person, threat: Threat, early: int) -> int:
@@ -277,7 +277,7 @@ def turned_back(who: Person, threat: Threat, early: int) -> int:
     Half of what is above 50% is timing. The other half is defence against defence.
     """
     keen = 64 if early <= KEEN else 64 * (window(who) - early) // (window(who) - KEEN)
-    mine = who.life.level("defending") + 4
+    mine = who.life.able("defending") + 4
     steady = 64 * mine // (mine + threat.defence)
     return mods.mighty(who.life, (threat.damage * CRITICAL * (128 + keen + steady) >> 8) * COUNTERS[who.life.held].gives >> 8)
 
@@ -444,7 +444,7 @@ def _land(who: Person, threat: Threat) -> None:
         set_on(who, threat.creature)
         who.felt.append(Felt(Event.BLOCKED))
     else:
-        _wound(who, threat.damage * 50 // (50 + life.level("defending")), threat.energy)
+        _wound(who, threat.damage * 50 // (50 + life.able("defending")), threat.energy)
         if threat.stuns and who.tick >= life.steeled and not (life.safe or life.down):
             stun(who, threat.stuns)
         set_on(who, threat.creature)
@@ -575,7 +575,7 @@ def breathe(who: Person, running: bool, guarding: bool) -> None:
         spirits.leave(life)
     if life.safe:
         life.winded = 0
-        for bar in bars.BARS:
+        for bar in reversed(bars.BARS):  # focus before mana, which it makes room for
             if not bar.open:
                 setattr(life, bar.field, bar.most(life))
     spirits.fade(who)
