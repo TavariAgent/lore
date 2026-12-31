@@ -518,9 +518,10 @@ def _strike(who: Person, look: tuple[int, int, int], joules: int, reach: int, re
         x = body.x + look[0] * far // LOOK
         y = body.y + look[1] * far // LOOK
         z = body.z + EYE + look[2] * far // LOOK
-        if ground.solid(x, y, z) and not ground.earth(x, y, z):  # a wall is broken by hand: see crafts.batter
-            return False
-        if ground.earth(x, y, z):
+        if not ground.earth(x, y, z):
+            if ground.works.at(x, y, z, solid=True) is not None:  # a wall is broken by hand: see crafts.batter
+                return False
+        else:
             x, y, _ = home(x, y)
             if not who.admin and (ground.shared(x, y) or ground.lots.bars(who.mark, x, y, z)):
                 return False

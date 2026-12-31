@@ -29,13 +29,14 @@ import math
 import time
 from collections import deque
 from collections.abc import Callable, Sequence
-from dataclasses import astuple, dataclass, field, replace
+from dataclasses import astuple, dataclass, field, fields, replace
 from functools import partial, wraps
+from operator import attrgetter
 from hashlib import blake2b
 from itertools import islice
 from random import Random
 from secrets import randbelow, randbits
-from typing import Any, Concatenate, Final, Protocol
+from typing import Any, Concatenate, Final, NamedTuple, Protocol
 
 from .body import TICKS, Body
 from .blade import angles
@@ -54,7 +55,8 @@ from .nearby import Nearby
 from .planet import apart, home
 from .plants import GROWN
 from .pools import PoolSeen
-from .ring import STEPS_PER_M
+from .ring import FACE_STEPS, STEPS_PER_M
+from .runner import crew
 from .spirits import NEAR, Deal, Harmony, next_rate
 from .store import Store
 from . import blows, duelists, fiends, gems, guardians, herds, lots, mods, points, runes, tallies, things, totems, wards
@@ -74,14 +76,22 @@ LEAST_SLAB: Final = 2.0  # and a slab at least
 MOST: Final = 64  # calls a server will look at in one packet
 BANK: Final = 4 * TICKS  # time a player may be behind by and still catch up
 NOTED: Final = 5.0  # seconds between writing down where a player stands
+DOES: Final = frozenset(("dig", "outline", "unplan", "bring", "batter", "use", "gather", "mow"))  # these change the world. Whatever else does is found out by `Person.still`
+_SQUARE: Final = STEPS_PER_M.bit_length() + 5  # 64 m: two in squares that don't touch know nothing of what the other does with their hands
 NEARBY: Final = 128 * STEPS_PER_M  # a change this close can honestly upset a player's guess
 
 type Call = tuple[str, tuple[int, ...]]
 type State = tuple[Any, ...]  # whole numbers, and rows of them
 _TICK: Final = 6  # where the tick stands in a state
+_LIFE: Final = attrgetter(*(each.name for each in fields(Life)))  # all of a life in a row. `astuple` says the same, but goes looking for more inside of every number
+_BALL: Final = attrgetter(*(each.name for each in fields(Removal)))
 
 RULES: Final[dict[str, Callable[..., bool]]] = {}
 LYING: Final = ("walk", "order")  # what somebody who is down can still do
+
+
+class Loud(Exception):
+    """Somebody who was to change nothing but themselves was about to change the world."""
 
 
 @dataclass(slots=True)
@@ -118,21 +128,26 @@ class Person:
     felt: list[Felt] = field(default_factory=list[Felt])  # what just happened, for the screen to show
     link: "Link | None" = None  # where their calls go; the server's copy has none
     number: int = 0  # by which the others see them
+    still: bool = False  # others are judged at this moment who may be near, so nothing but this person may change: see `Server.confirm_all`
     asleep: bool = False  # they are not playing: see sleepers.py. Only ever so on the server, and no rule both sides run may ask
 
     def carve(self, hole: Removal) -> None:
+        if self.still:
+            raise Loud
         self.ground.field.remove(hole)
         self.made.append(hole)
 
     def do(self, deed: Deed) -> None:
         """Change something in the world other than the ground."""
+        if self.still:
+            raise Loud
         self.ground.apply(deed)
         self.deeds.append(deed)
 
     def state(self) -> State:
         """Everything about them that a seal covers."""
         b = self.body
-        return b.x, b.y, b.z, b.rise, int(b.grounded), b.turn, self.tick, self.ready, *astuple(self.life)
+        return b.x, b.y, b.z, b.rise, int(b.grounded), b.turn, self.tick, self.ready, *_LIFE(self.life)
 
     def restore(self, state: State, holes: Sequence[Removal], deeds: Sequence[Deed]) -> None:
         """Put them back, fill in what they dug since, and undo the rest."""
@@ -227,7 +242,7 @@ def confirm[**P](rule: Callable[Concatenate[Person, P], bool]) -> Callable[Conca
 def seal(after: int, calls: tuple[Call, ...], who: Person) -> int:
     """What was tried, and what came of it, in one number. It takes in the seal before it,
     so agreeing on this one is agreeing on everything since the player arrived."""
-    story = (after, calls, who.state(), [astuple(hole) for hole in who.made], who.blows, who.casts, who.rites, who.deeds)
+    story = (after, calls, who.state(), [_BALL(hole) for hole in who.made], who.blows, who.casts, who.rites, who.deeds)
     return int.from_bytes(blake2b(repr(story).encode(), digest_size=8).digest())
 
 
@@ -565,6 +580,18 @@ class Guest:
     def hear(self, what: Removal | Coming | Burst | Keen | Deed) -> None:
         self.told.append(News(len(self.told) + 1, what))
         self.post.append(self.told[-1])
+
+
+class Claim(NamedTuple):
+    """A packet that is being judged, and how things stood before."""
+
+    guest: Guest
+    packet: Packet
+    before: State
+    started: int  # their tick
+    stood: tuple[int, int, int]
+    had: tuple[int, int, int]  # falls, creatures felled, and what they rode
+    now: float
 
 
 class Server:
@@ -1034,20 +1061,107 @@ class Server:
 
     def confirm(self, packet: Packet) -> bool:
         """Did this happen? If so it now has. If not, nothing has changed."""
+        claim = self._claim(packet)
+        if claim is None:
+            return False
+        return self._settle_claim(claim, self._wrong(claim.guest, packet, claim.started))
+
+    def confirm_all(self, packets: Sequence[Packet]) -> list[bool | Exception]:
+        """The same for many, and what broke for those that broke something. Whoever sent several has them judged in that order.
+
+        Most of the work is to live through what each says. `crew` does that for many at once, for those who can't be in each other's way: see `_apart`.
+        After them come the others, one by one, and whoever was refused or broke something, once more: nobody shall lose anything because two threads met.
+        What comes of it all is done here, in that order too. So it is always as if the packets had come one after another, only not quite as they stand here.
+        """
+        answers: list[bool | Exception] = [False] * len(packets)
+        waiting = list(enumerate(packets))
+        while waiting:
+            first: dict[int, tuple[int, Packet]] = {}
+            waiting = [each for each in waiting if first.setdefault(each[1].who, each) is not each]
+            claims = [(at, claim) for at, packet in first.values() if (claim := self._claim(packet)) is not None]
+            in_turn: list[tuple[int, Claim]] = []
+            while claims:
+                together, claims = self._apart(claims)
+                if len(together) < 2:  # nobody is won by it
+                    in_turn += together + claims
+                    break
+                for (at, claim), good in zip(together, crew().each(self._try, [claim for _, claim in together]), strict=True):
+                    if not good:
+                        in_turn.append((at, claim))
+                        continue
+                    try:
+                        answers[at] = self._settle_claim(claim, None)
+                    except Exception as why:  # one player's packet must not stop everyone's world
+                        answers[at] = why
+            for at, claim in in_turn:
+                claim.guest.person.still = False
+                try:
+                    answers[at] = self._settle_claim(claim, self._wrong(claim.guest, claim.packet, claim.started))
+                except Exception as why:
+                    answers[at] = why
+        return answers
+
+    def _apart(self, claims: "list[tuple[int, Claim]]") -> "tuple[list[tuple[int, Claim]], list[tuple[int, Claim]]]":
+        """Which of these can be judged at once, and which have to wait for that: at first all who change nothing but themselves, and with them whoever digs or
+        builds with nobody near. Once only such are left, as many of them as are far enough from one another."""
+        together: list[tuple[int, Claim]] = []
+        others: list[tuple[int, Claim]] = []
+        filled: set[tuple[int, int]] = set()  # where somebody is
+        for each in claims:
+            person = each[1].guest.person
+            does = person.life.dragging or person.life.hitched or any(name in DOES for name, _ in each[1].packet.calls)  # what they pull along moves too
+            person.still = not does
+            if does:
+                others.append(each)
+            else:
+                together.append(each)
+                filled.add((person.body.x >> _SQUARE, person.body.y >> _SQUARE))
+        later: list[tuple[int, Claim]] = []
+        for each in others:
+            person = each[1].guest.person
+            body, across, along = person.body, person.body.x >> _SQUARE, person.body.y >> _SQUARE
+            # Squares do not fit over the edge of a face, and an admin's arm is long.
+            edge = min(body.x % (2 * FACE_STEPS), FACE_STEPS - body.x % (2 * FACE_STEPS), body.y, FACE_STEPS - body.y) < 3 << _SQUARE
+            if edge or person.admin or any((across + i, along + j) in filled for i in (-1, 0, 1) for j in (-1, 0, 1)):
+                later.append(each)
+            else:
+                together.append(each)
+                filled.add((across, along))
+        return together, later
+
+    def _try(self, claim: "Claim") -> bool:
+        """Runs beside others like it, on another thread. If it is not so, they are as they were."""
+        person = claim.guest.person
+        try:
+            if self._wrong(claim.guest, claim.packet, claim.started) is None:
+                return True
+        except Exception:  # it is looked at again, and then this comes out if it was not for the others
+            pass
+        finally:
+            person.still = False
+        person.restore(claim.before, person.made, list(person.deeds))
+        person.felt.clear()
+        person.lit.clear()
+        return False
+
+    def _claim(self, packet: Packet) -> "Claim | None":
+        """Somebody says that this happened. Nothing if that is not worth a look."""
         guest = self.guests.get(packet.who)
         # A packet that follows a refused one was sent before the player could know. It
         # never stood on anything, so there is nothing to answer.
         if guest is None or packet.after != guest.last:
-            return False
+            return None
         person = guest.person
-        before, started, falls = person.state(), person.tick, person.life.falls
-        stood, had = (person.body.x, person.body.y, person.body.z), (falls, person.life.felled, person.life.riding)
         now = self._clock()
         # One part in a hundred extra, or two honest clocks would drift apart.
         guest.time = min(guest.time + (now - guest.heard) * TICKS * 1.01, BANK)
         guest.heard = now
+        return Claim(guest, packet, person.state(), person.tick, (person.body.x, person.body.y, person.body.z), (person.life.falls, person.life.felled, person.life.riding), now)
 
-        wrong = self._wrong(guest, packet, started)
+    def _settle_claim(self, claim: "Claim", wrong: str | None) -> bool:
+        """They lived through it. Now the world hears what came of that, or else they are put back."""
+        guest, packet, before, started, stood, had, now = claim
+        person, falls = guest.person, had[0]
         if wrong is None:
             guest.last = packet.seal
             guest.time -= person.tick - started

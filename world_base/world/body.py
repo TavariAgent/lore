@@ -178,12 +178,14 @@ def _walk(body: Body, intent: Intent, ground: Ground) -> None:
     reach = max(abs(dx), abs(dy))  # climb no steeper than about 45 degrees
     # Blocked by a wall? Try sliding along it, one axis at a time.
     stuck = ground.barred(body.x, body.y, body.z) is not None  # grown or put into something: then anywhere is better
+    floor = None
     for x, y in _slides(body, dx, dy):
         if not stuck and ground.barred(x, y, body.z) is not None:
             continue
         climb = max(reach, STEP_UP) if ground.rough(x, y) else reach
-        if _footing(ground, x, y, body.z, treads) - body.z <= climb and ground.fits(x, y, body.z):
-            body.x, body.y = x, y
+        holds = _footing(ground, x, y, body.z, treads)
+        if holds - body.z <= climb and ground.fits(x, y, body.z):
+            body.x, body.y, floor = x, y, holds
             break
 
     was_grounded = body.grounded
@@ -195,7 +197,8 @@ def _walk(body: Body, intent: Intent, ground: Ground) -> None:
     z = body.z + body.rise // TICKS
     if body.rise > 0 and not ground.fits(body.x, body.y, z):
         z, body.rise = body.z, 0  # bumped a ceiling
-    floor = _footing(ground, body.x, body.y, body.z, treads)
+    if floor is None:
+        floor = _footing(ground, body.x, body.y, body.z, treads)
     body.z = z
     # Walking downhill stays on the hill instead of hopping off it.
     drop = max(reach, STEP_UP) if ground.rough(body.x, body.y) else reach

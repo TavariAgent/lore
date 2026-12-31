@@ -747,8 +747,9 @@ class Wild:
                 continue  # whoever flies past at this pace sees none of it, and finding out what is there takes long
             if not self.ground.known(body.x, body.y, 100 * M):
                 continue  # in a world of one's own this is the thread that draws. A server of its own always knows: see caves.py
+            seen = [c.kind for c in self.others(body.x, body.y) if far_from(body, c) < SEEN]
             for kind, each in enumerate(KINDS):
-                if sum(c.kind == kind and far_from(body, c) < SEEN for c in self.others(body.x, body.y)) >= each.crowd:
+                if seen.count(kind) >= each.crowd:
                     continue
                 turn, away = self.dice.random() * math.tau, self.dice.randint(35 * M, 80 * M)
                 x, y, _ = home(body.x + round(math.sin(turn) * away), body.y + round(math.cos(turn) * away))

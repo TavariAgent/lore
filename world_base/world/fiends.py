@@ -183,9 +183,10 @@ def guard(wild: Wild, work: Work, spirit: int, level: int) -> None:
 
 def _step_out(wild: Wild, body: Body, people: Mapping[int, Person]) -> None:
     """Those who guard a body are there when somebody comes near it, and only then."""
-    out = {c.body for c in wild.creatures.values() if c.body}
-    for work in wild.ground.works.near(body.x, body.y, WAKENS):
-        if work.ward and work.number not in out and (found := wards.guardian(work, wild.age)) and not _back(work, people):
+    warded = [work for work in wild.ground.works.near(body.x, body.y, WAKENS) if work.ward]
+    out = {c.body for c in wild.creatures.values() if c.body} if warded else set[int]()
+    for work in warded:
+        if work.number not in out and (found := wards.guardian(work, wild.age)) and not _back(work, people):
             guard(wild, work, *found)
 
 
@@ -199,7 +200,8 @@ def gather(wild: Wild, person: Person, people: Mapping[int, Person]) -> None:
     body, ground, dice = person.body, wild.ground, wild.dice
     level = ground.height(body.x, body.y)
     _step_out(wild, body, people)
-    awake, polar = {c.elite for c in wild.creatures.values()}, ground.cold(body.x, body.y) >= FROZEN
+    polar = ground.cold(body.x, body.y) >= FROZEN
+    awake = {c.elite for c in wild.creatures.values()} if polar or wild.elites else set[int]()
     for one in wild.elites.values():
         if one.number not in awake and _flat(body, one.x, one.y) < SEEN - 20 * M and (not KINDS[one.kind].nightly or polar or dark(wild, one.x, one.y)):
             wake(wild, one)

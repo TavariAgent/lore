@@ -17,7 +17,7 @@ from collections import Counter
 from functools import lru_cache
 
 from ...host import aloud, open_host
-from ...world import confirm, field, net, things
+from ...world import caves, confirm, creatures, field, ground, net, things
 from ...world.body import Body
 from ...world.confirm import News
 from ...world.ring import STEPS_PER_M
@@ -62,6 +62,11 @@ class Meter:
                 self.longest[visitor.number] = max(self.longest.get(visitor.number, 0.0), took)
         return timed
 
+    def main_only(self, name, rule):
+        """The same, but only what everybody has to wait for: what a pool does meanwhile is no loss."""
+        timed = self.clocked(name, rule)
+        return lambda *args, **more: (timed if threading.current_thread() is threading.main_thread() else rule)(*args, **more)
+
     def clocked(self, name, rule):
         spent, clock = self.spent, time.perf_counter
 
@@ -77,13 +82,15 @@ class Meter:
 def fitted(host) -> Meter:
     """Put a clock on everything we want to know the price of."""
     meter, server = Meter(), host.server
-    for where, names in ((host, {"_hear": "hear", "_let_in": "door"}), (server, {"confirm": "confirm", "live": "live", "join": "join", "_crowd": "crowd", "_run_sleepers": "sleepers", "_read_air": "air"}),
+    for where, names in ((host, {"_hear": "hear", "_let_in": "door", "_say_to": "say"}), (server, {"confirm_all": "confirm", "live": "live", "join": "join", "_crowd": "crowd", "_run_sleepers": "sleepers", "_read_air": "air"}),
                          (server.wild, {"step": "creatures", "near": "near"}), (host._watch, {"select": "idle"})):
         for name, called in names.items():
             try:
                 setattr(where, name, meter.clocked(called, getattr(where, name)))
             except AttributeError:
                 setattr(type(where), name, meter.clocked(called, getattr(type(where), name)))  # it has slots, so it has to be done to its kind
+    for where, name, called in ((caves.Caves, "_patch", "new caves"), (ground.Ground, "_read", "new land"), (ground, "plot", "new plants"), (creatures.Wild, "_settle", "newcomers"), (creatures, "survey", "new nests")):
+        setattr(where, name, meter.main_only(called, getattr(where, name)))
     for name in ("dig", "build", "take", "leave", "settle", "lock"):
         setattr(host._store, name, meter.clocked("save", getattr(host._store, name)))
     field.carve = lru_cache(maxsize=2048)(meter.clocked("carve", field.carve.__wrapped__))  # only what is not remembered already

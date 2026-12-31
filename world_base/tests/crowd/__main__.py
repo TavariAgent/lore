@@ -45,7 +45,7 @@ class Crowd:
         where.mkdir(parents=True)
         self.env = {**os.environ, "LORE_SAVES": str(where / "saves"), "PYTHONUNBUFFERED": "1"}
         self.log = open(where / "server.log", "w", encoding="utf-8")
-        self.server = self._begin("served", "--rows", str(where / "server.jsonl"), "--cores", "0", "4", "--port", str(options.port), "--wide", str(options.wide), *(("--homes",) if options.homes else ()), *(("--no-pauses",) if options.no_pauses else ()),
+        self.server = self._begin("served", "--rows", str(where / "server.jsonl"), "--cores", "0", str(options.cores), "--port", str(options.port), "--wide", str(options.wide), *(("--homes",) if options.homes else ()), *(("--no-pauses",) if options.no_pauses else ()),
                                   *(("--admin", options.admin) if options.admin else ()), *(("--profile", str(where / "server.prof")) if options.profile else ()), out=subprocess.PIPE)
         assert self.server.stdout is not None
         while not (line := self.server.stdout.readline()).startswith(b"{"):
@@ -74,7 +74,7 @@ class Crowd:
             many = walkers if n == hands else (self.many - walkers) // hands + (n < (self.many - walkers) % hands)
             file = self.where / f"bots{n}.jsonl"
             self.files.append(file)
-            self.bots.append(self._begin("bots", "--port", str(self.about["port"]), "--rows", str(file), "--names", "Bot", "--first", str(first), "--many", str(many), "--at-once", str(options.at_once), *wide,
+            self.bots.append(self._begin("bots", "--cores", str(options.cores), str(os.cpu_count() or 16), "--port", str(self.about["port"]), "--rows", str(file), "--names", "Bot", "--first", str(first), "--many", str(many), "--at-once", str(options.at_once), *wide,
                                          *(("--silent",) if options.silent else ()), *(("--role", "walker") if n == hands else ("--role", options.role) if options.role else ())))
             first += many
 
@@ -208,6 +208,7 @@ def main() -> None:
     asked.add_argument("--seconds", type=float, default=30, help="to measure for, once all are in")
     asked.add_argument("--wait", type=float, default=420, help="seconds for all to come in")
     asked.add_argument("--patience", type=float, default=60, help="seconds without anybody new, and we go on with those who are here")
+    asked.add_argument("--cores", type=int, default=8, help="logical processors for the server. The bots get the others")
     asked.add_argument("--hands", type=int, default=11, help="processes that play")
     asked.add_argument("--at-once", type=int, default=1, help="that each of those lets knock at the same time. The server lets 24 wait")
     asked.add_argument("--wide", type=int, default=150, help="metres round the start that a town fills")

@@ -12,6 +12,7 @@ A piece is never merged into the ground. It is one row, that both sides know by 
 from dataclasses import dataclass, replace
 from functools import cache
 from hashlib import blake2b
+from threading import Lock
 from typing import Final
 
 from .planet import apart, home
@@ -266,15 +267,24 @@ def solid_boxes(kind: int, turn: int, open_: bool) -> tuple[Box, ...]:
     return tuple((a * size, b * size, c * size, d * size, e * size, f * size) for a, b, c, d, e, f in (spun(box, turn) for box in (*piece.boxes, *piece.panes)))
 
 
+type Part = tuple[Work, int, int, int, int, int, int]  # a box of a piece, where it stands: from and to, east, north and up
+
+
 class Works:
     """Every piece of one world, and what they do to whoever walks there."""
 
     def __init__(self) -> None:
         self.all: dict[int, Work] = {}
+        self._writing = Lock()  # one change at a time. Whoever only looks never waits
         self._near: dict[tuple[int, int], set[int]] = {}
         self.version = 0  # goes up with every change, for whoever draws them
+        self._parts: dict[tuple[int, int, int, int], tuple[Part, ...]] = {}  # what stands in some squares, until anything changes
 
     def put(self, number: int, work: Work | None) -> None:
+        with self._writing:
+            self._put(number, work)
+
+    def _put(self, number: int, work: Work | None) -> None:
         old = self.all.pop(number, None)
         if old is not None:
             for square in self._squares(old):
@@ -283,6 +293,7 @@ class Works:
             self.all[number] = work
             for square in self._squares(work):
                 self._near.setdefault(square, set()).add(number)
+        self._parts = {}
         if not (old is not None and work is not None and old.moves and work.moves):  # what rolls or is dragged about is drawn by itself
             self.version += 1
 
@@ -309,13 +320,14 @@ class Works:
 
     def _boxes(self, x: int, y: int, girth: int) -> list[tuple[Work, int, int]]:
         """Standing pieces over or under a body here: which, and the bottom and top of that part of it."""
-        found: list[tuple[Work, int, int]] = []
-        for work in self.near(x, y, girth):
-            if work.stands and not work.aboard:
-                for x0, y0, z0, x1, y1, z1 in solid_boxes(work.kind, work.turn, work.open):
-                    if work.x + x0 - girth < x < work.x + x1 + girth and work.y + y0 - girth < y < work.y + y1 + girth:
-                        found.append((work, work.z + z0, work.z + z1))
-        return found
+        squares = x - girth >> _NEAR_BITS, x + girth >> _NEAR_BITS, y - girth >> _NEAR_BITS, y + girth >> _NEAR_BITS
+        parts = self._parts
+        here = parts.get(squares)
+        if here is None:
+            here = parts[squares] = tuple((work, work.x + x0, work.x + x1, work.y + y0, work.y + y1, work.z + z0, work.z + z1)
+                                          for work in self.near(x, y, girth) if work.stands and not work.aboard
+                                          for x0, y0, z0, x1, y1, z1 in solid_boxes(work.kind, work.turn, work.open))
+        return [(work, low, top) for work, west, east, south, north, low, top in here if west - girth < x < east + girth and south - girth < y < north + girth]
 
     def floor(self, x: int, y: int, z: int, step: int, girth: int) -> int | None:
         """The highest part a body at z could stand on here."""

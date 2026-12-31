@@ -6,6 +6,7 @@ without a GPU gets the same answer.
 """
 
 from functools import lru_cache, partial
+from threading import Lock
 from typing import TYPE_CHECKING, Final
 
 import numpy as np
@@ -37,6 +38,7 @@ BASE: Final = 40 * STEPS_PER_M  # how far round a sleeper what they built counts
 STEP_UP: Final = 6 * STEPS_PER_M // 10  # a walker climbs a broken cell this tall
 TALL: Final = 18 * STEPS_PER_M // 10
 _GIRTH: Final = 4 * STEPS_PER_M // 10
+_STOUT: Final = 5 * STEPS_PER_M  # no trunk or rock reaches farther than this from its foot
 
 _WARM_BELOW: Final = 300 * STEPS_PER_M  # no water this low is ever cold enough to freeze
 # From how high up water is frozen, by how humid the land is. The screen goes by this too.
@@ -85,9 +87,11 @@ class Ground:
         self._plot: Kept[tuple[int, int], Plot] = Kept(lambda at: plot(seed, *at), 1024)
         self._veins: Kept[tuple[int, int], Plot] = Kept(lambda at: veins.plot(seed, self.field, self.height, *at), 512)
         self._lush = lru_cache(maxsize=32768)(partial(grass.lush, self))
+        self._stems = lru_cache(maxsize=16384)(self._stout)
         self.works = Works()
         self.taken: set[Name] = set()  # what grew here and does not any more
         self.changes = 0  # deeds done, for whoever draws them
+        self._writing = Lock()  # one at a time
         self.resting: dict[int, Rest] = {}  # whose walls are tougher just now, by mark
         self.commons: tuple[tuple[int, int], ...] = ()  # where newcomers arrive, on a server for others. Nobody digs or builds there
         self.lots = lots.Lots()  # and who has which land round those
@@ -95,7 +99,7 @@ class Ground:
     def twin(self) -> "Ground":
         """The same land and caves with its own digging. Nature is worked out once for both."""
         other = Ground(self.seed, caves=self.field.caves)
-        other._tile, other._plot, other._veins, other._lush = self._tile, self._plot, self._veins, self._lush
+        other._tile, other._plot, other._veins, other._lush, other._stems = self._tile, self._plot, self._veins, self._lush, self._stems
         return other
 
     def __reduce__(self) -> "tuple[Callable[[int], Ground], tuple[int]]":
@@ -217,14 +221,10 @@ class Ground:
 
     def _floor(self, x: int, y: int, z: int) -> int:
         surface = self.height(x, y)
-        cell = min(z + STEP_UP, surface - 1) >> CELL_BITS
-        if self.field.gone(x, y, cell << CELL_BITS):
-            while self.field.gone(x, y, (cell - 1) << CELL_BITS):
-                cell -= 1
-            return min(cell << CELL_BITS, surface)
-        while (cell + 1) << CELL_BITS < surface and not self.field.gone(x, y, (cell + 1) << CELL_BITS):
-            cell += 1
-        return min((cell + 1) << CELL_BITS, surface)
+        most = surface - 1 >> CELL_BITS  # the highest cell with any ground in it
+        cell = min(z + STEP_UP >> CELL_BITS, most)
+        edge, gone = self.field.rim(x, y, cell, most)
+        return min((edge if gone else edge + 1) << CELL_BITS, surface)
 
     def fits(self, x: int, y: int, z: int) -> bool:
         """Is there room for a head here?"""
@@ -298,6 +298,10 @@ class Ground:
         return self.grown(across >> PLOT_BITS - PLANT_BITS, along >> PLOT_BITS - PLANT_BITS).get((across, along, place))
 
     def apply(self, deed: Deed) -> None:
+        with self._writing:
+            self._apply(deed)
+
+    def _apply(self, deed: Deed) -> None:
         if isinstance(deed, Mark):
             self.works.put(deed.number, deed.now)
             if deed.now is None and len(self.lots.put_up) < len(self.lots.all):  # it may be of a home that is not put up here
@@ -323,6 +327,10 @@ class Ground:
 
     def undo(self, deed: Deed) -> None:
         """Take a deed back, unless something else has happened there since."""
+        with self._writing:
+            self._undo(deed)
+
+    def _undo(self, deed: Deed) -> None:
         if isinstance(deed, Mark):
             if self.works.all.get(deed.number) == deed.now:
                 self.works.put(deed.number, deed.was)
@@ -369,11 +377,19 @@ class Ground:
         wall = self.works.bars(x, y, z, STEP_UP, TALL, girth) if self.works.all else None
         if wall is not None:
             return wall
-        for plant in self.plants_near(x, y, 5 * STEPS_PER_M):
+        at_x, at_y, _ = home(x, y)
+        for plant in self._stems(at_x - _STOUT >> PLANT_BITS, at_x + _STOUT >> PLANT_BITS, at_y - _STOUT >> PLANT_BITS, at_y + _STOUT >> PLANT_BITS):
             for east, north, half, tall in plant.stems:
-                if max(abs(plant.x + east - x), abs(plant.y + north - y)) < half + girth and plant.z - TALL < z < plant.z + tall:
+                if (max(abs(plant.x + east - x), abs(plant.y + north - y)) < half + girth and plant.z - TALL < z < plant.z + tall
+                        and max(abs(plant.x - at_x), abs(plant.y - at_y)) <= _STOUT and self.stands(plant)):
                     return plant
         return None
+
+    def _stout(self, west: int, east: int, south: int, north: int) -> tuple[Plant, ...]:
+        """What nature put into these cells that one can walk into, whatever became of it since."""
+        cells = ((i, j) for i in range(west, east + 1) for j in range(south, north + 1))
+        found = (self.grown(i >> PLOT_BITS - PLANT_BITS, j >> PLOT_BITS - PLANT_BITS).get((i, j, place)) for i, j in cells for place in range(3))
+        return tuple(plant for plant in found if plant and plant.stems)
 
     def lid(self, x: int, y: int) -> int:
         """Higher than anything that stands here, in steps, without working out what does."""

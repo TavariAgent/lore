@@ -2,6 +2,11 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.6
+
+- **A server uses more than one core.** It checked what everybody did one after another, and wrote to them one after another too. Now several threads of Type Sister do both at once, for all who can't be in each other's way, and it comes to exactly the same. 75 busy players, in one town or each at home, get nearly all of the sixteen pictures a second, and an answer in about a fiftieth of one. At 100 it is thirteen or fourteen pictures, and an answer in a tenth. That was measured on a processor with eight cores, of which the server had four.
+- **Checking costs little more than half of what it did,** also on a machine with few cores, and in your own world. Walking, digging and standing on what was built are worked out with less asking twice. The rules are the same, to the last step.
+
 ## 0.4.5
 
 - **More people can be at home at once.** Every animal and monster looked at every player and every other creature on the whole planet, sixteen times a second. Now it only looks at those around it, and does exactly what it did before. 35 busy players, each on their own land, get all sixteen pictures a second, where the server used to choke on them.

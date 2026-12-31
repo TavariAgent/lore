@@ -13,6 +13,7 @@ from collections import deque
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from functools import partial
+from threading import Lock
 from typing import Final
 
 import numpy as np
@@ -39,6 +40,8 @@ SOIL: Final = 2 * M  # deeper than this is rock
 QUADS_WIDE: Final = CHUNK >> QUAD_BITS  # surface quads along a column
 _EDGE: Final = QUADS_WIDE + 1  # spare quads sampled round a column, for its neighbours' shade
 _ROUGH: Final = M // 5  # how far walls are pushed off true, to look broken
+_CELLS: Final = CHUNK_BITS - CELL_BITS  # a chunk is 2**5 cells tall
+_EMPTY: Final = 2048  # chunks to remember that of
 _EXPLORE: Final = 10  # columns around a player whose caves are built: 160 m
 _OUTWARD: Final = sorted(((i, j) for i in range(-_EXPLORE, _EXPLORE + 1) for j in range(-_EXPLORE, _EXPLORE + 1)
                           if i * i + j * j <= _EXPLORE * _EXPLORE), key=lambda at: at[0] ** 2 + at[1] ** 2)
@@ -379,6 +382,7 @@ class Field:
     """
 
     def __init__(self, seed: int, walls: Runner[Job] | None = None, caves: Caves | None = None) -> None:
+        self._writing = Lock()  # one change at a time. Whoever only looks never waits
         self.digs = 0  # holes made or undone, for whoever draws what stood on them
         self.caves = caves or Caves(seed)
         self._seed = seed
@@ -396,6 +400,7 @@ class Field:
         self._next: Column | None = None  # the first of them, while its caves are still being worked out
         self._exploring: set[int] = set()
         self._saved: dict[Column, set[Column]] = {}  # columns of loaded holes, by bucket
+        self._empty: dict[Chunk, tuple[tuple[Removal, ...], Bools]] = {}  # what is gone of a chunk, and the holes that did it
         self._joined: dict[Chunk, tuple[tuple[Removal, ...], tuple[Removal, ...], tuple[Removal, ...]]] = {}  # caves, digging, and both in one
 
     def _touched(self, ball: Removal, reach: int) -> dict[Chunk, Removal]:
@@ -425,6 +430,10 @@ class Field:
 
     def remove(self, removal: Removal) -> None:
         """Take a ball of ground away. Collision knows at once; walls follow from `pump`."""
+        with self._writing:
+            self._remove(removal)
+
+    def _remove(self, removal: Removal) -> None:
         touched = self._touched(removal, removal.radius + CELL)
         self.digs += 1
         before = {chunk: self._removals.get(chunk, ()) for chunk in touched}
@@ -434,6 +443,10 @@ class Field:
 
     def restore(self, removal: Removal) -> None:
         """Undo one `remove`, leaving no trace that it ever happened."""
+        with self._writing:
+            self._restore(removal)
+
+    def _restore(self, removal: Removal) -> None:
         touched = self._touched(removal, removal.radius + CELL)
         self.digs += 1
         before = {chunk: self._removals[chunk] for chunk in touched}
@@ -621,13 +634,38 @@ class Field:
     def gone(self, x: int, y: int, z: int) -> bool:
         """Is the cell at this point part of a hole?"""
         x, y, _ = home(x, y)
-        chunk = x >> CHUNK_BITS, y >> CHUNK_BITS, z >> CHUNK_BITS
+        hollow = self._hollow((x >> CHUNK_BITS, y >> CHUNK_BITS, z >> CHUNK_BITS))
+        mask = SIDE - 1
+        return hollow is not None and bool(hollow[x >> CELL_BITS & mask, y >> CELL_BITS & mask, z >> CELL_BITS & mask])
+
+    def rim(self, x: int, y: int, cell: int, most: int) -> tuple[int, bool]:
+        """From this cell of a column down to the last one that is gone, if it is gone itself. Else up to the last that is whole, but no farther than `most`. And which it was."""
+        x, y, _ = home(x, y)
+        across, along, mask = x >> CHUNK_BITS, y >> CHUNK_BITS, SIDE - 1
+        i, j, level = x >> CELL_BITS & mask, y >> CELL_BITS & mask, cell >> _CELLS
+        hollow = self._hollow((across, along, level))
+        down = hollow is not None and bool(hollow[i, j, cell & mask])
+        while down or cell < most:
+            after = cell - 1 if down else cell + 1
+            if after >> _CELLS != level:
+                level = after >> _CELLS
+                hollow = self._hollow((across, along, level))
+            if (hollow is not None and bool(hollow[i, j, after & mask])) != down:
+                break
+            cell = after
+        return cell, down
+
+    def _hollow(self, chunk: Chunk) -> Bools | None:
+        """All that is gone of a chunk, cell by cell, or nothing if all of it is there."""
         removals = self._holes(chunk)
         if not removals:
-            return False
-        gone, _ = carve(self._seed, chunk, removals)
-        mask = SIDE - 1
-        return bool(gone[x >> CELL_BITS & mask, y >> CELL_BITS & mask, z >> CELL_BITS & mask])
+            return None
+        had = self._empty.get(chunk)
+        if had is None or had[0] is not removals:  # `carve` would know too, but only after going through all the holes
+            if len(self._empty) >= _EMPTY:
+                self._empty = {}
+            had = self._empty[chunk] = removals, carve(self._seed, chunk, removals)[0]
+        return had[1]
 
 
 def _nothing(column: Column) -> Cutout:

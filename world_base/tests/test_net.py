@@ -4,6 +4,7 @@ import random
 import socket
 import threading
 import time
+from dataclasses import replace
 
 import pytest
 
@@ -186,6 +187,21 @@ def test_nobody_acts_as_someone_else_or_from_another_version(host):
     pipe.flush()
     time.sleep(0.2)
     assert "This server runs" in pipe.read()[0].why
+
+
+def test_what_somebody_did_before_they_were_cut_off_still_counts(host):
+    a, la = join(host, "Anna")
+    assert until(lambda: la.confirmed > 0, (a, la))
+    dug, sent, pipe = len(host.server.news), [], la._post.pipe
+    la._post = type("Tap", (), {"send": lambda _, packet: sent.append(packet), "collect": lambda _: ()})()
+    assert until(lambda: dig(a, 0, 19661, -62517), (a, la))
+    live((a, la), seconds=0.2)
+    for packet in sent:
+        pipe.send(packet)
+    pipe.send(replace(sent[-1], who=99))  # all in one go, so it is heard in one step
+    pipe.flush()
+    assert until(lambda: not host.server.guests)
+    assert len(host.server.news) == dug + 1
 
 
 def test_a_flood_is_cut_off(host):

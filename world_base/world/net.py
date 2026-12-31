@@ -43,6 +43,7 @@ from .lists import Ask, Directory, Heard, Here, Listing, Row, split
 from .life import SPECIES, Life
 from .magic import Burst
 from .spirits import Deal, Harmony
+from .runner import crew
 from .store import Store
 from .text import NAMES, fair_name, lines_of, new_name, words
 from .surface import GENERATOR_VERSION
@@ -61,6 +62,7 @@ FROM_PLAYERS: Final = 16 * 1024  # bytes in the largest frame a server reads
 FROM_SERVERS: Final = 64 * 1024 * 1024  # and a client
 _SELECTS: Final = 500  # sockets that select can wait on at once on Windows, where it stops at 512
 BEHIND: Final = 8 * 1024 * 1024  # bytes one may be behind by before we let go, once they have all of the world
+MANY: Final = 8  # players to be told something at once, before it pays to do that side by side
 FRAMES: Final = 120  # a second, and twice that at once
 PER_PLACE: Final = 6  # connections from one address at once. With IPv6 a whole line counts as one: see `lines_of`
 WIDER: Final = 4  # and the block that several lines lie in may have this many times as much
@@ -335,6 +337,7 @@ class Host:
         self.port: int = self._doors[0].getsockname()[1]
         self.about = replace(self.about, port=self.port)
         self.visitors: list[Visitor] = []
+        self._claims: list[tuple[Visitor, Packet]] = []  # what they say has happened since the last step
 
     def _open(self, port: int) -> socket.socket:
         door = socket.create_server((self._place, port), reuse_port=False)
@@ -372,22 +375,43 @@ class Host:
             except Exception as why:  # one player's packet must not stop everyone's world
                 self.log(f"[lore] {each.name or each.place}: {type(why).__name__}: {words(str(why), 200)}")
                 self._drop(each, "broke something")
+        self._judge_claims()
         self.server.live()
         if self.list:
             self.list.step()
         known: Known = {}  # what several of them are told is packed once
+        busy = [each for each in self.visitors if (guest := self.server.guests.get(each.number)) and guest.post]
+        if len(busy) >= MANY:  # everybody has a line of their own, so nobody minds who else is being told something
+            crew().each(lambda each: self._say_to(each, known), busy)
         for each in list(self.visitors):
-            guest = self.server.guests.get(each.number)
-            if guest:
-                for message in guest.post:
-                    each.pipe.send(message, known)
-                guest.post.clear()
-            each.pipe.flush()
+            self._say_to(each, known)
             each.settled = each.settled or bool(each.number) and not each.pipe.out
             if len(each.pipe.out) > (BEHIND if each.settled else FROM_SERVERS):
                 self._drop(each, "fell too far behind")
             elif each.pipe.shut or each.over and not each.pipe.out:
                 self._drop(each, "" if each.over else "left")
+
+    def _say_to(self, each: Visitor, known: Known) -> None:
+        """All that there is to say to one of them."""
+        guest = self.server.guests.get(each.number)
+        if guest:
+            for message in guest.post:
+                each.pipe.send(message, known)
+            guest.post.clear()
+        each.pipe.flush()
+
+    def _judge_claims(self) -> None:
+        claims, self._claims = self._claims, []
+        flags = {each.number: len(guest.flags) for each, _ in claims if (guest := self.server.guests.get(each.number)) is not None}
+        for (each, _), answer in zip(claims, self.server.confirm_all([packet for _, packet in claims]), strict=True):
+            if isinstance(answer, Exception) and each in self.visitors:
+                self.log(f"[lore] {each.name or each.place}: {type(answer).__name__}: {words(str(answer), 200)}")
+                self._drop(each, "broke something")
+        for number, before in flags.items():
+            guest = self.server.guests.get(number)
+            for at in range(before, len(guest.flags) if guest else 0):
+                if guest and guest.flags[at] not in guest.flags[:at]:  # each kind once
+                    self.log(f"[lore] {guest.name} flagged: {guest.flags[at]}")
 
     def _let_in(self) -> None:
         for door in self._doors:
@@ -466,11 +490,7 @@ class Host:
                     case Packet():
                         if not sound(what) or what.who != each.number:
                             raise Garbled("a packet that is none")
-                        guest = self.server.guests[each.number]
-                        flags = len(guest.flags)
-                        self.server.confirm(what)
-                        if len(guest.flags) > flags and guest.flags[-1] not in guest.flags[:-1]:  # each kind once
-                            self.log(f"[lore] {each.name} flagged: {guest.flags[-1]}")
+                        self._claims.append((each, what))  # they are judged together, once everybody has been heard
                     case Facing() | Say() | Style():
                         if not sane(what):
                             raise Garbled("words that are none")
@@ -593,6 +613,8 @@ class Host:
         self._drop(each, why)
 
     def _drop(self, each: Visitor, why: str) -> None:
+        if any(who is each for who, _ in self._claims):  # what they did before still counts
+            self._judge_claims()
         if each in self.visitors:
             self.visitors.remove(each)
             if isinstance(each.pipe.wire, socket.socket):
