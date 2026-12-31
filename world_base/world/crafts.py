@@ -16,7 +16,7 @@ from .confirm import Person, confirm
 from .flow import FULL, MAGMA, SAP, WATER
 from .life import ATTRIBUTES, POINT, SPECIES, Life
 from .planet import apart, home
-from .plants import KINDS, Plant
+from .plants import CELL_BITS, KINDS, Plant
 from .quests import QUESTS, waiting
 from .ring import STEPS_PER_M
 from .shapes import Dice
@@ -47,6 +47,15 @@ ANYWHERE: Final = 1 << 24  # places in one cell of 8 m: see plants.py and veins.
 def _reaches(who: Person, x: int, y: int, z: int, far: int = ARMS) -> bool:
     dx, dy = apart(who.body.x, who.body.y, x, y)
     return max(abs(dx), abs(dy)) <= far and abs(z - who.body.z) <= far + STEPS_PER_M
+
+
+def _beside(who: Person, across: int, along: int, bits: int) -> bool:
+    """Could something of this square be in their reach at all? This asks nothing of the land. Ore hangs up to twelve metres from the place it is named after."""
+    try:
+        dx, dy = apart(who.body.x, who.body.y, (across << bits) + (1 << bits - 1), (along << bits) + (1 << bits - 1))
+    except KeyError:  # that is not on the planet
+        return False
+    return max(abs(dx), abs(dy)) <= ARMS + (1 << bits) + 12 * STEPS_PER_M
 
 
 def _idle(who: Person) -> bool:
@@ -85,6 +94,8 @@ def gather(who: Person, across: int, along: int, place: int) -> bool:
     """Work on something that grew here, with the best tool there is for it, until it gives."""
     life = who.life
     if not _idle(who) or not 0 <= place < ANYWHERE or max(abs(across), abs(along)) > 1 << 40:
+        return False
+    if not _beside(who, across, along, CELL_BITS):  # or anybody could have us work out the far side of the planet, over and over
         return False
     plant = who.ground.plant(across, along, place)
     if plant is None or not who.ground.stands(plant) or not _reaches(who, plant.x, plant.y, plant.z) or not may_change(who, plant.x, plant.y, plant.z):
@@ -133,7 +144,7 @@ def shear(who: Person, creature: int) -> bool:
 def mow(who: Person, across: int, along: int) -> bool:
     """Cut the grass of one patch: by hand a few blades of it, with an edge most."""
     x, y = (across << grass.BITS) + STEPS_PER_M, (along << grass.BITS) + STEPS_PER_M
-    if not _idle(who) or max(abs(across), abs(along)) > 1 << 40 or not _reaches(who, x, y, who.ground.height(x, y)):
+    if not _idle(who) or max(abs(across), abs(along)) > 1 << 40 or not _beside(who, across, along, grass.BITS) or not _reaches(who, x, y, who.ground.height(x, y)):
         return False
     if who.ground.grass(across, along) < grass.WAIST or not may_change(who, x, y, who.ground.height(x, y)):
         return False

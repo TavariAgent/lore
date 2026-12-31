@@ -41,6 +41,7 @@ from ..world.body import EYE, TICKS, UNIT, Body
 from ..world.beasts import spirit
 from ..world.combat import BEADS, BOW, CASTERS, GREATSWORD, IN_HAND, MELEE, MOSS_STAFF, WAND, Event, aim_of, gone, window
 from ..world.caves import Caves, Find
+from ..world.cells import CHUNK, CHUNK_BITS
 from ..world.crafts import ARMS, POUR_MANA, POURS, STAIR_MANA, MOST_PLANS, batter, bring, crowded, gather, mow, drag, ghost_stairs, outline, pour, raise_totem, rob, scoop, shear, strip, unmoved, use, why_not_here
 from ..world.figures import BODIES, Colour
 from ..world.confirm import Facing, Link, Person, Say, Server, Style, enter
@@ -1889,8 +1890,9 @@ class Game:
         """What we look at that could be worked on, and what of the world has to be drawn anew."""
         self._whose_land()
         if self.ground.changes != self.changes:
+            places = self.ground.log.since(self.changes)
             self.changes = self.ground.changes
-            self.woods.changed()
+            self.woods.changed(places and {(x + a >> CHUNK_BITS, y + b >> CHUNK_BITS) for x, y in places for a in (-CHUNK, 0, CHUNK) for b in (-CHUNK, 0, CHUNK)})
         self.aim, self.plan_at = Aim(), None
         if self.piece >= 0:
             self.plan_at = planned(self.me, eye, self.look, self.piece, self.turned, self.lift, self.plans.snap, self.plans.firm)

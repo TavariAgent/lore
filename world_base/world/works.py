@@ -15,6 +15,7 @@ from hashlib import blake2b
 from threading import Lock
 from typing import Final
 
+from .changes import Changes
 from .planet import apart, home
 from .ring import STEPS_PER_M
 from .shapes import Box
@@ -278,6 +279,8 @@ class Works:
         self._writing = Lock()  # one change at a time. Whoever only looks never waits
         self._near: dict[tuple[int, int], set[int]] = {}
         self.version = 0  # goes up with every change, for whoever draws them
+        self.log = Changes()  # and where that was
+        self.rolling: dict[int, Work] = {}  # wagons, wherever they are
         self._parts: dict[tuple[int, int, int, int], tuple[Part, ...]] = {}  # what stands in some squares, until anything changes
 
     def put(self, number: int, work: Work | None) -> None:
@@ -294,8 +297,12 @@ class Works:
             for square in self._squares(work):
                 self._near.setdefault(square, set()).add(number)
         self._parts = {}
-        if not (old is not None and work is not None and old.moves and work.moves):  # what rolls or is dragged about is drawn by itself
+        if not (old is not None and work is not None and (old.moves and work.moves or old == replace(work, bag=old.bag))):  # what rolls or is dragged about is drawn by itself, and nobody sees into a chest
             self.version += 1
+            self.log.note(*((each.x, each.y) for each in (old, work) if each is not None))
+        self.rolling.pop(number, None)
+        if work is not None and work.piece.rolls:
+            self.rolling[number] = work
 
     def _squares(self, work: Work) -> set[tuple[int, int]]:
         found: set[tuple[int, int]] = set()

@@ -125,7 +125,7 @@ def read(where: str, times: int, late: int) -> None:
         for number, guest in server.guests.items():
             told.update(repr((number, guest.last, guest.person.state(), guest.flags)).encode())
         ground = server._ground
-        told.update(repr((sorted((hole.x, hole.y, hole.z, hole.radius) for hole in server.news), sorted(ground.taken), sorted(ground.works.all.items()), ground.changes)).encode())
+        told.update(repr((sorted((hole.x, hole.y, hole.z, hole.radius) for hole in server.news), sorted(ground.taken), sorted(ground.works.all.items()))).encode())
         print(f"{judged} packets, {took / judged * 1e6:.0f} us each, {took / steps[-1][0]:.1%} of the time there is, longest step {longest * 1e3:.1f} ms, came to {told.hexdigest()[:16]}", flush=True)
         undo()
 

@@ -11,6 +11,7 @@ from typing import Final
 import numpy as np
 import numpy.typing as npt
 
+from ..world.changes import Watch
 from ..world.fluids import CELL
 from ..world.ground import Ground
 from ..world.planet import apart
@@ -52,10 +53,11 @@ class Glass:
                 self._mesh[kind] = ctx.buffer(rows.tobytes()), len(rows)
         self._spots: dict[int, tuple[gl.VertexArray, gl.Buffer, int, int]] = {}  # by kind: to draw, where, corners, how many
         self._was: object = None
+        self._watch = Watch(ground.works.log)
         self._anchor, self._base = (0, 0), 0
 
     def update(self, x: int, y: int) -> None:
-        now = self._ground.works.version, x >> 13, y >> 13
+        now = self._watch.look(x, y, round((SEEN_M + 40) * STEPS_PER_M)), x >> 13, y >> 13
         if now == self._was:
             return
         self._was, self._anchor = now, (x, y)

@@ -24,6 +24,7 @@ from .biomes import COLD_BITS, pack
 from .cells import (CELL, CELL_BITS, CHUNK, CHUNK_BITS, FACE_CHUNKS, SIDE, Bools, Chunk, Removal,
                     carve)
 from .caves import Caves
+from .changes import Changes
 from .edges import wall
 from .noise import lattice
 from .planet import JOINS, face_of, home, past_a_corner, seen_from, sun_at
@@ -383,7 +384,7 @@ class Field:
 
     def __init__(self, seed: int, walls: Runner[Job] | None = None, caves: Caves | None = None) -> None:
         self._writing = Lock()  # one change at a time. Whoever only looks never waits
-        self.digs = 0  # holes made or undone, for whoever draws what stood on them
+        self.log = Changes()  # holes made or undone and where, for whoever draws what stood on them
         self.caves = caves or Caves(seed)
         self._seed = seed
         self._walls = walls
@@ -435,11 +436,18 @@ class Field:
 
     def _remove(self, removal: Removal) -> None:
         touched = self._touched(removal, removal.radius + CELL)
-        self.digs += 1
+        self._note(removal)
         before = {chunk: self._removals.get(chunk, ()) for chunk in touched}
         for chunk, ball in touched.items():
             self._removals[chunk] = (*before[chunk], ball)
         self._change(removal, before)
+
+    def _note(self, hole: Removal) -> None:
+        self.log.note(*((hole.x, hole.y),) if hole.radius <= 8 * STEPS_PER_M else ())  # one as large as that is felt everywhere
+
+    @property
+    def digs(self) -> int:
+        return self.log.count
 
     def restore(self, removal: Removal) -> None:
         """Undo one `remove`, leaving no trace that it ever happened."""
@@ -448,7 +456,7 @@ class Field:
 
     def _restore(self, removal: Removal) -> None:
         touched = self._touched(removal, removal.radius + CELL)
-        self.digs += 1
+        self._note(removal)
         before = {chunk: self._removals[chunk] for chunk in touched}
         for chunk, ball in touched.items():
             left = list(before[chunk])

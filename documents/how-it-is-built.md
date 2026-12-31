@@ -1131,6 +1131,10 @@ which carries the same bytes as any other line: `Pipe` alone knows of it. Our ow
 - **`Site.pack`** makes `lore.zip` out of the files this server runs, so a browser is never a release behind. What was bought (`hoakit.bin`) is not on the list of what goes in, and a test holds it to that.
 - **An unseen list.** With `--web` a server opens no connection to those on its list, since that would show them where it is. It passes on what they say of themselves, and the address they called from.
 
+**Nobody takes the server away from the others.** `Host.step` hears whoever has cost the least time first. Each player has a tenth of a second of it in every second (`SHARE`), and a little ahead; what they send beyond that stays on their side of the line until it is their turn again. It listens for `HEARS` seconds a step, and longer for as long as something is left over: with a set limit the rest only grew. Those who come in take turns too. A packet's price counts judging too (`Guest.cost`). Whatever names a place, like `gather`, asks `_beside` before it asks the land. A chest or a cart is told to those near it sixteen times a second at most and to all others once a second, always as it is last. A guest's old news goes after `REMEMBERS`.
+
+**Who looks at the land again** asks `changes.Changes`, a short log of where something changed: `ground.log`, `works.log`, `field.log`. `Watch.look(x, y, far)` only turns when one of those is near. What merely moves or is filled does not count there.
+
 ## In a browser
 
 The folder `browser/`, and `site/` for what is around it. It is the same game: `site/boot.js` brings Python for browsers (Pyodide), unpacks `lore.zip` and calls `browser/play.py` once for each picture. What is different there stands in four files:

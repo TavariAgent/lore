@@ -5,6 +5,7 @@ from typing import Final
 import numpy as np
 from PIL import Image, ImageDraw
 
+from ..world.changes import Watch
 from ..world.fluids import CELL
 from ..world.ground import Ground
 from ..world.planet import apart
@@ -93,6 +94,7 @@ class Homes:
         self._spots = ctx.buffer(reserve=1 << 14, dynamic=True)
         self._vao = self._arrange()
         self._was: object = None
+        self._watch = Watch(ground.works.log)
         self._count, self._anchor, self._base = 0, (0, 0), 0
         self.fires: list[tuple[tuple[int, int, int], float]] = []  # where light comes from, and how strong
 
@@ -102,7 +104,7 @@ class Homes:
 
     def update(self, x: int, y: int, plan: Spot | None, good: bool = True, marked: int = 0, going: tuple[int, ...] = ()) -> None:
         """Gather what stands round here, and the piece about to be put down, red where it may not be. One outline may be marked, and any number about to go."""
-        now = self._ground.works.version, x >> 13, y >> 13, plan, good, marked, going
+        now = self._watch.look(x, y, round((SEEN_M + 40) * STEPS_PER_M)), x >> 13, y >> 13, plan, good, marked, going
         if now == self._was:
             return
         self._was, self._anchor, self._count = now, (x, y), 0

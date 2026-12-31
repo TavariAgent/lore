@@ -204,12 +204,18 @@ def test_what_somebody_did_before_they_were_cut_off_still_counts(host):
     assert len(host.server.news) == dug + 1
 
 
-def test_a_flood_is_cut_off(host):
-    a, la = join(host, "Anna")
-    for _ in range(400):
-        la.tell(Facing(1, 1))
-    with pytest.raises(NoEntry):
-        live((a, la), seconds=2)
+def test_a_flood_waits_and_nobody_else_does(host):
+    """After the server has stood still for a while, everybody has a lot to say at once. That is no reason to throw anybody out."""
+    (a, la), (b, lb) = join(host, "Anna"), join(host, "Bob")
+    for n in range(600):
+        la.tell(Facing(n, 1))
+    la.tell(Say("done"))
+    la._post.pipe.flush()
+    was = lb.confirmed
+    live((b, lb), seconds=1.0)
+    assert lb.confirmed - was > 5 and not any(said.text == "done" for said in lb.said)
+    assert until(lambda: any(said.text == "done" for said in lb.said), (a, la), (b, lb), seconds=8)  # all of it was heard in the end
+    assert len(host.server.guests) == 2
 
 
 def test_names_places_and_keys(tmp_path):

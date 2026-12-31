@@ -78,6 +78,8 @@ BANK: Final = 4 * TICKS  # time a player may be behind by and still catch up
 NOTED: Final = 5.0  # seconds between writing down where a player stands
 DOES: Final = frozenset(("dig", "outline", "unplan", "bring", "batter", "use", "gather", "mow"))  # these change the world. Whatever else does is found out by `Person.still`
 _SQUARE: Final = STEPS_PER_M.bit_length() + 5  # 64 m: two in squares that don't touch know nothing of what the other does with their hands
+REMEMBERS: Final = 2048  # news we know to have told somebody
+OFTEN: Final = 1 / 16  # seconds between two times that everybody hears how one piece rolls or is filled
 NEARBY: Final = 128 * STEPS_PER_M  # a change this close can honestly upset a player's guess
 
 type Call = tuple[str, tuple[int, ...]]
@@ -560,7 +562,10 @@ class Guest:
     heard: float
     noted: float  # when their place was last written down
     post: list[Message] = field(default_factory=list[Message])
-    told: list[News] = field(default_factory=list[News])
+    told: list[News] = field(default_factory=list[News])  # lately
+    forgotten: int = 0  # and how many before those
+    later: dict[int, Mark] = field(default_factory=dict[int, Mark])  # what moved or was filled too far off to matter at once, by the piece
+    cost: float = 0.0  # seconds of our time that what they said has taken, until somebody takes them off
     refused: int = 0
     wet: dict[int, int] = field(default_factory=dict[int, int])  # what they know of each basin
     mist: dict[int, int] = field(default_factory=dict[int, int])  # and of each cloud
@@ -578,8 +583,26 @@ class Guest:
     flags: list[str] = field(default_factory=list[str])  # things no honest player can send
 
     def hear(self, what: Removal | Coming | Burst | Keen | Deed) -> None:
-        self.told.append(News(len(self.told) + 1, what))
+        self.told.append(News(self.next, what))
         self.post.append(self.told[-1])
+        if len(self.told) > REMEMBERS:  # they have long heard of the older half, or their line is so far behind that it makes no difference
+            self.forgotten += REMEMBERS // 2
+            del self.told[: REMEMBERS // 2]
+
+    @property
+    def next(self) -> int:
+        """The number of the next news for them."""
+        return self.forgotten + len(self.told) + 1
+
+
+def _filled(deed: Mark) -> bool:
+    """Did somebody only put something in, or take it out?"""
+    return deed.now is not None and deed.was is not None and deed.now == replace(deed.was, bag=deed.now.bag)
+
+
+def _slight(deed: Mark) -> bool:
+    """Is it something that can happen many times a second, and of which only the last counts?"""
+    return deed.now is not None and deed.was is not None and (deed.now.moves and deed.was.moves or _filled(deed))
 
 
 class Claim(NamedTuple):
@@ -646,6 +669,9 @@ class Server:
         self._grown = clock()
         self._ghosts: dict[int, float] = {}  # and when each ghost step goes
         self._moved: set[int] = set()  # wagons and bodies whose place is not written down yet
+        self._filled: set[int] = set()  # and chests, with what is in them
+        self._held: dict[int, tuple[int, Mark]] = {}  # what changed again before everybody was to hear of it, and who did that
+        self._shown: dict[int, float] = {}  # when they last did
         self._undated: set[int] = {number for number, work in ground.works.all.items() if work.kind == wards.PILE and not work.fell}
         self._swept = clock()
         self._changes = 0
@@ -726,8 +752,8 @@ class Server:
         if was is not None and was.tale:
             self.guests[number].post += [Said(0, "", line) for line in ("While you slept:", *was.tale[-6:])]
         self._everyone(self._intro(number), but=number)
-        begun = {number: work for pieces in self._ground.lots.put_up.values() for number, work in pieces.items()}
-        return Welcome(number, first, Body(*astuple(body)), life, tuple(self.news), admin, self.pvp, mark(name), tuple(work for number, work in self._ground.works.all.items() if begun.get(number) != work), tuple(self._ground.taken), Clock(self.since, self.omen), self._ground.commons, tuple(self._ground.resting.values()),
+        begun = self._begun()
+        return Welcome(number, first, Body(*astuple(body)), life, tuple(self.news), admin, self.pvp, mark(name), self.built(begun), tuple(self._ground.taken), Clock(self.since, self.omen), self._ground.commons, tuple(self._ground.resting.values()),
                        self._ground.lots.starts, tuple(self._ground.lots.all.values()), tuple(number for number in begun if number not in self._ground.works.all))
 
     def _land_for(self, name: str, body: Body) -> Lot | None:
@@ -797,6 +823,15 @@ class Server:
     def is_here(self, name: str) -> bool:
         return any(guest.name.lower() == name.lower() for guest in self.guests.values())
 
+    def _begun(self) -> dict[int, Work]:
+        """What every home began with. Whoever comes knows that already."""
+        return {number: work for pieces in self._ground.lots.put_up.values() for number, work in pieces.items()}
+
+    def built(self, begun: dict[int, Work] | None = None) -> tuple[Work, ...]:
+        """All that stands and is not as a home begins."""
+        begun = self._begun() if begun is None else begun
+        return tuple(work for number, work in self._ground.works.all.items() if begun.get(number) != work)
+
     def leave(self, number: int) -> None:
         """A player goes. Where they stand is written down."""
         guest = self.guests.pop(number, None)
@@ -841,6 +876,8 @@ class Server:
     def _note(self, name: str, person: Person) -> None:
         """Write down where somebody is, and who."""
         if self._store:
+            if self._filled:  # or what they took out of a chest could be written down twice, or nowhere
+                self._settle_down()
             life = person.life
             host = self.guests.get(life.host) or self.asleep.all.get(life.host) if life.riding == rides.ABOARD else None
             self._store.leave(name, person.body, life, host.name if host else "")
@@ -941,7 +978,7 @@ class Server:
             return
         each.bit = self.beat
         blow = Threat(-number, attacker.person.tick + PVP_WINDUP, body.x, body.y, body.z, fangs, 0, PVP_LEAP, PVP_WINDUP, 3 * STEPS_PER_M // 2)
-        attacker.person.warn(len(attacker.told) + 1, blow)
+        attacker.person.warn(attacker.next, blow)
         attacker.hear(blow)
         each.tale.append(f"Your guardians went for {attacker.name}")
 
@@ -1066,16 +1103,21 @@ class Server:
             return False
         return self._settle_claim(claim, self._wrong(claim.guest, packet, claim.started))
 
-    def confirm_all(self, packets: Sequence[Packet]) -> list[bool | Exception]:
+    def confirm_all(self, packets: Sequence[Packet], enough: Callable[[], bool] = lambda: False) -> list[bool | Exception | None]:
         """The same for many, and what broke for those that broke something. Whoever sent several has them judged in that order.
 
         Most of the work is to live through what each says. `crew` does that for many at once, for those who can't be in each other's way: see `_apart`.
         After them come the others, one by one, and whoever was refused or broke something, once more: nobody shall lose anything because two threads met.
+        Once it is `enough`, whatever still waits is left: there it says None. Everybody has had one packet judged by then.
         What comes of it all is done here, in that order too. So it is always as if the packets had come one after another, only not quite as they stand here.
         """
-        answers: list[bool | Exception] = [False] * len(packets)
+        answers: list[bool | Exception | None] = [False] * len(packets)
         waiting = list(enumerate(packets))
         while waiting:
+            if len(waiting) < len(packets) and enough():
+                for at, _ in waiting:
+                    answers[at] = None
+                break
             first: dict[int, tuple[int, Packet]] = {}
             waiting = [each for each in waiting if first.setdefault(each[1].who, each) is not each]
             claims = [(at, claim) for at, packet in first.values() if (claim := self._claim(packet)) is not None]
@@ -1089,16 +1131,19 @@ class Server:
                     if not good:
                         in_turn.append((at, claim))
                         continue
+                    began = time.perf_counter()
                     try:
                         answers[at] = self._settle_claim(claim, None)
                     except Exception as why:  # one player's packet must not stop everyone's world
                         answers[at] = why
+                    claim.guest.cost += time.perf_counter() - began
             for at, claim in in_turn:
-                claim.guest.person.still = False
+                claim.guest.person.still, began = False, time.perf_counter()
                 try:
                     answers[at] = self._settle_claim(claim, self._wrong(claim.guest, claim.packet, claim.started))
                 except Exception as why:
                     answers[at] = why
+                claim.guest.cost += time.perf_counter() - began
         return answers
 
     def _apart(self, claims: "list[tuple[int, Claim]]") -> "tuple[list[tuple[int, Claim]], list[tuple[int, Claim]]]":
@@ -1131,7 +1176,7 @@ class Server:
 
     def _try(self, claim: "Claim") -> bool:
         """Runs beside others like it, on another thread. If it is not so, they are as they were."""
-        person = claim.guest.person
+        person, began = claim.guest.person, time.perf_counter()
         try:
             if self._wrong(claim.guest, claim.packet, claim.started) is None:
                 return True
@@ -1139,6 +1184,7 @@ class Server:
             pass
         finally:
             person.still = False
+            claim.guest.cost += time.perf_counter() - began
         person.restore(claim.before, person.made, list(person.deeds))
         person.felt.clear()
         person.lit.clear()
@@ -1227,7 +1273,7 @@ class Server:
                 mine.person, rite.kind, rite.amount, self.dice)
             if rank is not None:
                 oath = Oath(mine.person.tick + WARNING, rite.kind, rank)
-                mine.person.warn(len(mine.told) + 1, oath)
+                mine.person.warn(mine.next, oath)
                 mine.hear(oath)
             return
         if rite.what == "deal":
@@ -1250,7 +1296,7 @@ class Server:
             x, y, z = rite.at
             lava = any(self._ground.molten(x + dx, y + dy) for dx, dy in ((0, 0), (STEPS_PER_M, 0), (-STEPS_PER_M, 0), (0, STEPS_PER_M), (0, -STEPS_PER_M)))
             gift = Gift(mine.person.tick + WARNING, rite.kind, int(lava and abs(z - self._ground.water(x, y)) < 2 * STEPS_PER_M or self.fluids.scoop(*rite.at)))
-            mine.person.warn(len(mine.told) + 1, gift)
+            mine.person.warn(mine.next, gift)
             mine.hear(gift)
             return
         if rite.what == "balm":
@@ -1277,7 +1323,7 @@ class Server:
                 now = gems.inlaid(piece, rite.amount, self.dice) if piece and gems.free(piece) else was
             if things.unworn(now) != things.unworn(was):
                 turned = Turned(mine.person.tick + WARNING, was, now)
-                mine.person.warn(len(mine.told) + 1, turned)
+                mine.person.warn(mine.next, turned)
                 mine.hear(turned)
             return
         if rite.what == "infuse":
@@ -1321,12 +1367,12 @@ class Server:
             if number != by and other.life.sitting and max(
                     map(abs, (*apart(body.x, body.y, other.body.x, other.body.y), body.z - other.body.z))) < NEAR * STEPS_PER_M:
                 harmony = Harmony(other.tick + WARNING, rite.amount)
-                other.warn(len(guest.told) + 1, harmony)
+                other.warn(guest.next, harmony)
                 guest.hear(harmony)
 
     def _hand(self, guest: Guest, coming: Coming) -> None:
         """Tell somebody of something that is on its way to them."""
-        guest.person.warn(len(guest.told) + 1, coming)
+        guest.person.warn(guest.next, coming)
         guest.hear(coming)
 
     def _in_haven(self, x: int, y: int) -> bool:
@@ -1371,7 +1417,7 @@ class Server:
                 guest.scalded = self.beat
                 burn = Threat(-(by or number), guest.person.tick + PVP_WINDUP, body.x, body.y, body.z, MAGMA_BURNS, 0, PVP_LEAP, PVP_WINDUP, STEPS_PER_M,
                               energy=HEAT)
-                guest.person.warn(len(guest.told) + 1, burn)
+                guest.person.warn(guest.next, burn)
                 guest.hear(burn)
             for basin in fluids.basins.values():
                 if guest.wet.get(basin.number) != basin.version and self.beat % 2 == 0:
@@ -1512,7 +1558,7 @@ class Server:
                 brings = blows.marks(blows.BLOWN, hurt, kind)
                 blow = Threat(-(by or number), guest.person.tick + PVP_WINDUP, x, y, body.z, hurt, 0, PVP_LEAP, PVP_WINDUP, 8 * STEPS_PER_M, energy=kind,
                               stuns=80 if kind == SHOCK else 0, **brings._asdict())
-                guest.person.warn(len(guest.told) + 1, blow)
+                guest.person.warn(guest.next, blow)
                 guest.hear(blow)
         for number in dict.fromkeys(n for guest in self.guests.values() for n in guest.dozing) if self.pvp else ():
             person = self._person(number)
@@ -1548,7 +1594,7 @@ class Server:
             now = Reading(guest.person.tick + WARNING * 3 // 4, *needs.read(self._ground, self.fluids, guest.person, self.age, self.omen))
             if needs.differs(guest.air, now):
                 guest.air, guest.aired = now, self.beat
-                guest.person.warn(len(guest.told) + 1, now)
+                guest.person.warn(guest.next, now)
                 guest.hear(now)
 
     def _fight(self, by: int, at: int, damage: int, where: tuple[int, int, int], energy: int = FORCE, brings: blows.Marks = blows.Marks()) -> None:
@@ -1566,7 +1612,7 @@ class Server:
             self.tallies.deed(attacker.name, "struck first", victim.person.mark)
         threat = Threat(-by, victim.person.tick + PVP_WINDUP, *where, damage, attacker.person.life.able("defending"), PVP_LEAP, PVP_WINDUP,
                         3 * STEPS_PER_M // 2, energy=energy, **brings._asdict())
-        victim.person.warn(len(victim.told) + 1, threat)
+        victim.person.warn(victim.next, threat)
         victim.hear(threat)
 
     def _run_points(self, wild: Wild) -> None:
@@ -1608,7 +1654,7 @@ class Server:
         """Tell somebody what they are running onto. It is where they will be if they run on, so whoever stops or turns is out of it."""
         x, y, _ = home(at[0] + goes[0] * PVP_WINDUP // TICKS, at[1] + goes[1] * PVP_WINDUP // TICKS)
         threat = Threat(by, victim.person.tick + PVP_WINDUP, x, y, at[2], hurt, 0, PVP_LEAP, PVP_WINDUP, 3 * STEPS_PER_M // 2, fiend=by > 0, share=100, arm=reach, **brings._asdict())
-        victim.person.warn(len(victim.told) + 1, threat)
+        victim.person.warn(victim.next, threat)
         victim.hear(threat)
 
     def _shot(self, by: int, at: int, damage: int, where: tuple[int, int, int], energy: int, brings: blows.Marks) -> None:
@@ -1619,7 +1665,7 @@ class Server:
         elif victim is not None and damage > 0:
             # It has hit already, so there is nothing left to aim: that comes late, or it would be over before the news of it is there.
             threat = Threat(by, victim.person.tick + PVP_WINDUP, *where, damage, 0, 2, PVP_WINDUP, 3 * STEPS_PER_M // 2, fiend=True, energy=energy, **brings._asdict())
-            victim.person.warn(len(victim.told) + 1, threat)
+            victim.person.warn(victim.next, threat)
             victim.hear(threat)
             if archer is not None:
                 duelists.hit(archer, at, victim.person, threat.at)
@@ -1639,15 +1685,13 @@ class Server:
         right = wrong < 5 and self._codes.get(number) == code
         self._tries[guest.name, number] = (0 if right else wrong + 1), now
         said = Key(guest.person.tick + WARNING, number, right)
-        guest.person.warn(len(guest.told) + 1, said)
+        guest.person.warn(guest.next, said)
         guest.hear(said)
 
     def _pass_on(self, by: int, deeds: Sequence[Deed]) -> None:
         """Tell the others what somebody changed, and write it down."""
         for deed in deeds:
-            for number, guest in self.guests.items():
-                if number != by:
-                    guest.hear(deed)
+            self._spread(by, deed)
             match deed:
                 case Taken():
                     name = deed.x, deed.y, deed.place
@@ -1660,6 +1704,8 @@ class Server:
                 case Mark():
                     if deed.now and deed.was and deed.now.moves and deed.now == replace(deed.was, x=deed.now.x, y=deed.now.y, z=deed.now.z, turn=deed.now.turn):
                         self._moved.add(deed.number)  # it only went somewhere, and does so ten times a second: see `_settle_down`
+                    elif _filled(deed):
+                        self._filled.add(deed.number)
                     elif self._store:
                         self._store.build(deed.number, deed.now)
                         if deed.now is None and any(deed.number in pieces for pieces in self._ground.lots.put_up.values()):
@@ -1679,6 +1725,47 @@ class Server:
                         self._store.grant(deed.now, deed.was)
                 case Rest():
                     pass  # it is in the save as part of whoever rests
+
+    def _spread(self, by: int, deed: Deed) -> None:
+        """Tell everybody but who did it. What rolls, and a chest that somebody fills, can change many times a second. Of that they only hear how it is now, now and then."""
+        if isinstance(deed, Mark):
+            if _slight(deed):
+                self._held[deed.number] = by, deed
+                self._catch_up(deed.number)
+                return
+            self._held.pop(deed.number, None)
+            for guest in self.guests.values():
+                guest.later.pop(deed.number, None)
+        for number, guest in self.guests.items():
+            if number != by:
+                guest.hear(deed)
+
+    def _catch_up(self, number: int) -> None:
+        """Tell of a piece that rolls or is filled, if it is time to. Whoever is far off hears of it once a second."""
+        now = self._clock()
+        if now - self._shown.get(number, -9.0) < OFTEN:
+            return
+        self._shown[number] = now
+        by, deed = self._held.pop(number)
+        if deed.now is None:
+            return
+        said = replace(deed, was=None)  # everybody knows how it was, and half as much is to be sent
+        for each, guest in self.guests.items():
+            if each == by:
+                guest.later.pop(number, None)
+            elif max(map(abs, apart(guest.person.body.x, guest.person.body.y, deed.now.x, deed.now.y))) > SEEN_FAR:
+                guest.later[number] = said
+            else:
+                guest.later.pop(number, None)
+                guest.hear(said)
+
+    def _tell_the_rest(self) -> None:
+        now = self._clock()
+        self._shown = {number: at for number, at in self._shown.items() if now - at < 1}
+        for guest in self.guests.values():
+            for deed in guest.later.values():
+                guest.hear(deed)
+            guest.later.clear()
 
     def _regrow(self) -> None:
         """What was taken long enough ago is there again, unless somebody built or stands there."""
@@ -1780,11 +1867,12 @@ class Server:
 
     def _settle_down(self) -> None:
         """Write down where wagons and bodies have got to."""
-        for number in self._moved if self._store else ():
+        for number in self._moved | self._filled if self._store else ():
             work = self._ground.works.all.get(number)
             if work is not None and self._store:
                 self._store.build(number, work)
         self._moved.clear()
+        self._filled.clear()
 
     def _become(self, was: Work, now: Work | None) -> None:
         """The world itself changes a piece."""
@@ -1800,7 +1888,7 @@ class Server:
         slow = min(real / max(theirs, 1), 4.0) if guest.person.life.rings else 1.0
         guest.dealt = now, tick
         deal = Deal(tick + WARNING, randbits(62), next_rate(guest.person.life), round(256 * slow) if slow > 1.15 else 256)
-        guest.person.warn(len(guest.told) + 1, deal)
+        guest.person.warn(guest.next, deal)
         guest.hear(deal)
 
     def _wrong(self, guest: Guest, packet: Packet, started: int) -> str | None:
@@ -1827,9 +1915,12 @@ class Server:
 
     def _upset(self, packet: Packet, body: Body) -> bool:
         """Did something happen to them, or to the ground near them, that they had not heard of?"""
+        guest = self.guests[packet.who]
+        if guest.later or self._held or packet.seen < guest.forgotten:
+            return True
         return any(isinstance(news.what, (Threat, Lesson, Calm, Harmony, Oath, Deal, Key, Gift, Turned, Reading, Sheet, Mark, Taken, Rest)) or isinstance(news.what, Removal)
                    and max(map(abs, apart(body.x, body.y, news.what.x, news.what.y))) < NEARBY + news.what.radius
-                   for news in self.guests[packet.who].told[max(packet.seen, 0):])
+                   for news in guest.told[packet.seen - guest.forgotten:])
 
     def live(self) -> None:
         """Let the creatures live up to now. Call often; it keeps its own time."""
@@ -1846,6 +1937,9 @@ class Server:
             self._swept = self._clock()
             self._date()
             self._settle_down()
+            self._tell_the_rest()
+        for number in list(self._held):
+            self._catch_up(number)
         if not self.wild:
             return
         due = int((self._clock() - self._began) * TICKS) // BEAT
@@ -1861,7 +1955,7 @@ class Server:
                                              if person.life.camped or totems.near(self._ground, person.body, totems.WATCH))
             for number, coming in self.wild.step(self.beat, people):
                 guest = self.guests[number]
-                guest.person.warn(len(guest.told) + 1, coming)
+                guest.person.warn(guest.next, coming)
                 guest.hear(coming)
             self._run_points(self.wild)
             self._run_fluids()

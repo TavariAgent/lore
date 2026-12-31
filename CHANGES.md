@@ -2,6 +2,18 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.7
+
+It plays with 0.4.0, both ways round: you can join a server of the other release. The server gets most out of it.
+
+- **Pulling a cart no longer costs you frames,** nor anybody else. Each half metre that a cart rolled counted as a change of the whole world, so all grass and trees round everybody on the planet were looked at again, nine times a second. The same went for every tree that somebody felled and every wall that somebody put up, however far away. Now only what is near you counts, and a cart or a chest not at all.
+- **One player can no longer take the server away from the others.** Somebody with a changed game could keep it busy with plants on the far side of the planet, or with one plank in and out of a chest thousands of times a second. What is out of reach is turned down at once, everybody hears of a chest or a cart sixteen times a second at most, and once a second if they are far off. And each player gets a fair share of the server's time: whoever wants more has to wait, and the others don't.
+- **A server that stood still for a moment throws nobody out any more.** All that people had done meanwhile came in at once, and that looked like a flood. Now it is taken in a little at a time.
+- **People can come into an old world without everybody noticing.** All that was ever built was written down anew for each of them. Now it is written once. If many come at the same time, they take turns.
+- **And they can come in at all.** Once enough had been built, some 40,000 pieces, the welcome was larger than what the game read at one go, and it waited for the rest for ever. For such a world you need this release yourself.
+- **Something that goes wrong in the world no longer ends it for everybody.** The server says what it was and goes on.
+- **A server forgets old news.** It kept every hole and every piece it had told anybody of for as long as they stayed.
+
 ## 0.4.6
 
 - **A server uses more than one core.** It checked what everybody did one after another, and wrote to them one after another too. Now several threads of Type Sister do both at once, for all who can't be in each other's way, and it comes to exactly the same. 75 busy players, in one town or each at home, get nearly all of the sixteen pictures a second, and an answer in about a fiftieth of one. At 100 it is thirteen or fourteen pictures, and an answer in a tenth. That was measured on a processor with eight cores, of which the server had four.

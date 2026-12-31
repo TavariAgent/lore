@@ -30,6 +30,7 @@ _BANDS: Final = ((5.0, 84, 1.0), (11.0, 40, 1.45), (FAR + 0.0, 16, 2.3))
 _NEW: Final = 90  # patches asked about in one picture
 _LONGEST: Final = 0.005  # and seconds. Where nobody has been, each may have to look at the land first
 _COLUMN: Final = CHUNK_BITS - BITS
+_ROUND: Final = 6  # patches each way that something new may change: the largest pieces and holes, and a little more
 
 
 class Grass:
@@ -39,8 +40,8 @@ class Grass:
         self._rows = ctx.buffer(reserve=(2 * FAR + 1) ** 2 * 36, dynamic=True)
         self._vao = ctx.vertex_array(self.program, [(self._rows, "2f 4f 3f/i", "in_corner", "in_high", "in_look")])
         self._known: dict[tuple[int, int], tuple[int, ...]] = {}
-        self._asked: dict[tuple[int, int], int] = {}  # when each was, by what had changed until then
-        self._changes = -1
+        self._doubt: set[tuple[int, int]] = set()  # and which of those have to be asked again
+        self._deeds = self._digs = 0  # as far as we have looked at what changed
         self._round = sorted(((a, b) for a in range(-FAR, FAR + 1) for b in range(-FAR, FAR + 1) if math.hypot(a, b) <= FAR), key=lambda at: math.hypot(*at))
         self._lay: npt.NDArray[np.int64] = np.zeros((0, 9), dtype=np.int64)
         self._at: tuple[int, int, int] = (0, 0, -1)
@@ -57,16 +58,31 @@ class Grass:
         a, b, c, d = (ground.height(x + p * (PATCH - 1), y + q * (PATCH - 1)) for p, q in ((0, 0), (1, 0), (0, 1), (1, 1)))
         return a, b, c, d, much, humid, ground.turf(i, j)
 
+    def _hear(self) -> None:
+        """What has changed since the last picture? Only the patches round it are asked again, and until then each stays as it was: nothing flickers."""
+        ground = self._ground
+        deeds, digs = ground.changes, ground.field.digs
+        if (deeds, digs) == (self._deeds, self._digs):
+            return
+        done, dug = ground.log.since(self._deeds), ground.field.log.since(self._digs)
+        self._deeds, self._digs = deeds, digs
+        if done is None or dug is None:
+            doubted = set(self._known)
+        else:
+            doubted = {at for i, j in {(x >> BITS, y >> BITS) for x, y in (*done, *dug)}
+                       for a in range(-_ROUND, _ROUND + 1) for b in range(-_ROUND, _ROUND + 1) if (at := (i + a, j + b)) in self._known}
+        if doubted:
+            self._doubt |= doubted
+            self._at = (0, 0, -1)
+
     def draw(self, target: gl.Framebuffer, eye: tuple[int, int, int], feet: tuple[float, float, float], yaw: float, pitch: float, time: float,
              wind: tuple[float, float], lantern: float, lights: list[Light], thin: bool = False) -> None:
         """`thin` is for slower graphics cards: half as many."""
         x, y, z = eye
-        now = self._ground.changes + self._ground.field.digs
-        if now != self._changes:  # any of them may be another now. Until each is asked again, it stays as it was: nothing flickers
-            self._changes = now
-            self._at = (0, 0, -1)
+        self._hear()
         if len(self._known) > 12_000:
             self._known = {at: known for at, known in self._known.items() if max(abs(at[0] - (x >> BITS)), abs(at[1] - (y >> BITS))) <= 2 * FAR}
+            self._doubt &= self._known.keys()
         mid_i, mid_j = x >> BITS, y >> BITS
         high = z - self._ground.height(x, y)
         if high > 90 * M or high < -4 * M:
@@ -78,7 +94,7 @@ class Grass:
             for a, b in self._round:
                 at = mid_i + a, mid_j + b
                 known = self._known.get(at)
-                if known is None or self._asked[at] != now:
+                if known is None or at in self._doubt:
                     if new < _NEW and clock.perf_counter() > until:
                         new = _NEW  # the rest in the next one
                     if new < _NEW:
@@ -88,7 +104,7 @@ class Grass:
                         if sure[column]:
                             new += 1
                             known = self._known[at] = self._ask(*at)
-                            self._asked[at] = now
+                            self._doubt.discard(at)
                 if known and known[4]:
                     found.append((*at, *known))
             self._lay = np.array(found, dtype=np.int64).reshape(-1, 9)

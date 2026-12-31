@@ -5,7 +5,7 @@ classes named by `carry`. A stranger's bytes can therefore be nonsense, but neve
 """
 
 import struct
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import fields, is_dataclass
 from typing import Any, Final, cast
 
@@ -102,6 +102,12 @@ def pack(what: object, known: Known | None = None) -> bytes:
         else:
             _again(out, part, known)
     return bytes(out)
+
+
+def prepare(things: Iterable[object], known: Known) -> None:
+    """Turn these into bytes now, so that nobody has to wait for it later."""
+    for each in things:
+        _again(bytearray(), each, known)
 
 
 def _again(out: bytearray, what: object, known: Known) -> None:

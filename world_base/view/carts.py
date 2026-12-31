@@ -126,8 +126,8 @@ class Carts:
     def draw(self, eye: tuple[int, int, int], own: tuple[int, int, int], time: float, passed: float) -> None:
         """`own` is where our own eye is between two ticks. The rules move a wagon in steps of half a metre, and what hangs on us should come along as smoothly as we go."""
         body, works, near = self._me.body, self._me.ground.works, dict[int, _Rolled]()
-        for work in works.near(body.x, body.y, SEEN) if works.all else ():
-            if not work.piece.rolls or not work.stands or work.aboard:
+        for work in list(works.rolling.values()):
+            if not work.stands or work.aboard or max(map(abs, apart(body.x, body.y, work.x, work.y))) > SEEN:
                 continue
             was = near[work.number] = self._seen.get(work.number) or _Rolled(work)
             x, y = work.x, work.y

@@ -5,6 +5,7 @@ the GPU draws, in integers. What you see is what you stand on, and a server
 without a GPU gets the same answer.
 """
 
+from dataclasses import replace
 from functools import lru_cache, partial
 from threading import Lock
 from typing import TYPE_CHECKING, Final
@@ -16,6 +17,7 @@ from .air import LAKES_KEEP_ICE, mean
 from .biomes import COLD_BITS, name_at, pack
 from .cells import CELL_BITS
 from .caves import Caves, those_of
+from .changes import Changes
 from .field import Field, Job
 from .plants import CELL_BITS as PLANT_BITS, PLACES, PLOT_BITS, Name, Plant, Plot, plot
 from .kept import Kept
@@ -90,11 +92,16 @@ class Ground:
         self._stems = lru_cache(maxsize=16384)(self._stout)
         self.works = Works()
         self.taken: set[Name] = set()  # what grew here and does not any more
-        self.changes = 0  # deeds done, for whoever draws them
+        self.log = Changes()  # deeds done and where, for whoever draws them
         self._writing = Lock()  # one at a time
         self.resting: dict[int, Rest] = {}  # whose walls are tougher just now, by mark
         self.commons: tuple[tuple[int, int], ...] = ()  # where newcomers arrive, on a server for others. Nobody digs or builds there
         self.lots = lots.Lots()  # and who has which land round those
+
+    @property
+    def changes(self) -> int:
+        """How many deeds have changed how the land looks."""
+        return self.log.count
 
     def twin(self) -> "Ground":
         """The same land and caves with its own digging. Nature is worked out once for both."""
@@ -129,7 +136,7 @@ class Ground:
         for number, work in pieces.items():
             if number not in self.lots.gone and number not in self.works.all:
                 self.works.put(number, work)
-        self.changes += 1
+        self.log.note()
 
     def furnish_near(self, x: int, y: int) -> None:
         """The same for every home round here where that was not done yet. A server knows them all, and a player only what they can get to."""
@@ -301,7 +308,22 @@ class Ground:
         with self._writing:
             self._apply(deed)
 
+    def _note(self, deed: Deed, was: Work | None) -> None:
+        """Say where something looks different now. What is pulled about is drawn by itself and changes nothing round it, nor does what somebody puts into a chest,
+        and how tough a wall is can't be seen."""
+        if isinstance(deed, Taken):
+            bits = grass.BITS if deed.place == grass.PLACE else PLANT_BITS
+            self.log.note(((deed.x << bits) + (1 << bits - 1), (deed.y << bits) + (1 << bits - 1)))
+        elif isinstance(deed, Mark):
+            now = self.works.all.get(deed.number)
+            if was == now or was and now and (was.moves and now.moves or was == replace(now, bag=was.bag)):
+                return
+            self.log.note(*((each.x, each.y) for each in (was, now) if each is not None))
+        elif isinstance(deed, Grant):
+            self.log.note()
+
     def _apply(self, deed: Deed) -> None:
+        was = self.works.all.get(deed.number) if isinstance(deed, Mark) else None
         if isinstance(deed, Mark):
             self.works.put(deed.number, deed.now)
             if deed.now is None and len(self.lots.put_up) < len(self.lots.all):  # it may be of a home that is not put up here
@@ -316,7 +338,7 @@ class Ground:
             self.taken.discard((deed.x, deed.y, deed.place))
         else:
             self.taken.add((deed.x, deed.y, deed.place))
-        self.changes += 1
+        self._note(deed, was)
 
     def withstood(self, work: Work, harm: int) -> int:
         """How much harm a piece takes of some: less while its builder is at rest beside it. See sleepers.py."""
@@ -331,6 +353,7 @@ class Ground:
             self._undo(deed)
 
     def _undo(self, deed: Deed) -> None:
+        was = self.works.all.get(deed.number) if isinstance(deed, Mark) else None
         if isinstance(deed, Mark):
             if self.works.all.get(deed.number) == deed.now:
                 self.works.put(deed.number, deed.was)
@@ -341,7 +364,7 @@ class Ground:
                 self._grant(deed.was, deed.now)
         elif isinstance(deed, Taken) and not deed.back:
             self.taken.discard((deed.x, deed.y, deed.place))
-        self.changes += 1
+        self._note(deed, was)
 
     def grass(self, i: int, j: int) -> int:
         """How much grass stands on a patch of 2 m, of 255. See grass.py."""

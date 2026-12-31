@@ -9,6 +9,7 @@ from typing import Final
 
 import numpy as np
 
+from ..world.changes import Watch
 from ..world.ground import Ground
 from ..world.ring import STEPS_PER_M as M
 from ..world.weather import Sky
@@ -31,7 +32,8 @@ class Rain:
         self._vao = ctx.vertex_array(self.program, [])
         self._roofs = ctx.texture((SIDE, SIDE), 1, dtype="f4")
         self._known: dict[tuple[int, int], int] = {}
-        self._changes = -1
+        self._watch = Watch(ground.log)
+        self._turn = 0
         self._drift, self._when = (0.0, 0.0), 0.0
 
     def _roof(self, i: int, j: int) -> int:
@@ -49,8 +51,8 @@ class Rain:
              wind: tuple[float, float], hue: tuple[float, float, float]) -> None:
         if sky.falls < 4 or eye[2] > 4000 * M:
             return
-        if self._ground.changes != self._changes or len(self._known) > 4000:
-            self._changes = self._ground.changes
+        if (turn := self._watch.look(eye[0], eye[1], 2 * SIDE * PATCH)) != self._turn or len(self._known) > 4000:
+            self._turn = turn
             self._known.clear()
         passed, self._when = min(max(time - self._when, 0.0), 0.1), time
         part = 0.5 if snows else 0.8

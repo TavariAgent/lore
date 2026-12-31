@@ -19,10 +19,11 @@ import hmac
 import selectors
 import socket
 import time
+import traceback
 import struct
 import zlib
 from collections import deque
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from dataclasses import dataclass, field, replace
 from hashlib import blake2b
 from pathlib import Path
@@ -53,7 +54,7 @@ from .weather import Omen
 from .runes import Sheet
 from .safe import Line, Lock, Ours, Theirs, Unsafe, proof
 from .works import Grant, Lot, Mark, Rest, Taken, Work
-from .wire import Garbled, Known, carry, pack, unpack
+from .wire import Garbled, Known, carry, pack, prepare, unpack
 
 PORT: Final = 4477
 RULEBOOKS: Final = (actions, admin, charges, crafts, needs, rides)  # a rule exists once its file is read, so a server has to read them all
@@ -63,7 +64,13 @@ FROM_SERVERS: Final = 64 * 1024 * 1024  # and a client
 _SELECTS: Final = 500  # sockets that select can wait on at once on Windows, where it stops at 512
 BEHIND: Final = 8 * 1024 * 1024  # bytes one may be behind by before we let go, once they have all of the world
 MANY: Final = 8  # players to be told something at once, before it pays to do that side by side
-FRAMES: Final = 120  # a second, and twice that at once
+FRAMES: Final = 120  # a second, and twice that at once. More than that waits
+AT_ONCE: Final = 32  # frames of one player in one step
+GULP: Final = 1 << 16  # and bytes
+SHARE: Final = 0.1  # of a second that one player may keep us busy in each. A busy one takes less than a hundredth
+CREDIT: Final = 0.25  # seconds of it that they may use up at once
+HEARS: Final = 0.03  # seconds after which we stop taking in what is said, and let the world live
+HEARS_ON: Final = 1.0  # and so many at most, if we can't keep up: that grows while something is left over, or everybody would wait longer and longer for an answer
 PER_PLACE: Final = 6  # connections from one address at once. With IPv6 a whole line counts as one: see `lines_of`
 WIDER: Final = 4  # and the block that several lines lie in may have this many times as much
 CALLS: Final = 40  # and how often in a minute it may come knocking
@@ -204,7 +211,8 @@ class Pipe:
 
     def fill(self, at_once: int = 1 << 20) -> bytearray:
         """Take in what has come. What it gives back is still ours: whoever takes from it, takes it out."""
-        while len(self._in) < at_once and not self.shut:
+        came = 0  # not only what was in it counts: a frame around nothing, over and over, would keep us here for good
+        while came < at_once and len(self._in) < max(at_once, self._lacks()) and not self.shut:
             try:
                 data = self.wire.recv(1 << 16)
             except _LATER:
@@ -213,8 +221,14 @@ class Pipe:
                 data = b""
             if not data:
                 self.shut = True
+            came += len(data)
             self._took(data)
         return self._in
+
+    def _lacks(self) -> int:
+        """How long the frame is that is coming in, if we would take one like it. The welcome to an old world is larger than all that we read at once."""
+        size = int.from_bytes(self._in[:4], "big") if len(self._in) >= 4 else 0
+        return size + 4 if size <= self._most + 17 else 0
 
     def _took(self, data: bytes) -> None:
         if self.web is None:
@@ -235,11 +249,11 @@ class Pipe:
         self.web = talk
         self._took(early)
 
-    def read(self, allowed: frozenset[type] | None = None, at_once: int = 1 << 20, one: bool = False) -> list[Any]:
-        """Every whole frame that has come, or only the next `one`: while hands are being shaken, how to read the second depends on the first. Raises `Garbled` for anything that is not one."""
+    def read(self, allowed: frozenset[type] | None = None, at_once: int = 1 << 20, one: bool = False, most: int = 1 << 30) -> list[Any]:
+        """Every whole frame that has come, or only so many, or only the next `one`: while hands are being shaken, how to read the second depends on the first. Raises `Garbled` for anything that is not one."""
         self.fill(at_once)
         found: list[Any] = []
-        while len(self._in) >= 4:
+        while len(self._in) >= 4 and len(found) < most:
             size = int.from_bytes(self._in[:4], "big")
             if not 0 < size <= self._most + 17:
                 raise Garbled("a frame too large" if size else "an empty frame")
@@ -298,7 +312,8 @@ class Visitor:
     place: str  # the address they come from
     since: float
     heard: float
-    left: float = 2.0 * FRAMES  # frames they may still send at once
+    left: float = 2.0 * FRAMES  # frames of theirs that we would still take in now
+    counted: float = 0.0  # and when we last worked that out
     name: str = ""
     nonce: str = ""
     line: Line | None = None
@@ -306,6 +321,8 @@ class Visitor:
     settled: bool = False  # they have had the whole world once
     over: bool = False  # they have had their answer, and go as soon as it is out
     lines: tuple[str, ...] = ()  # and whose line that is on
+    spent: float = 0.0  # seconds of our time that they still owe
+    paid: float = 0.0  # and when we last counted that
 
     def __post_init__(self) -> None:
         self.lines = lines_of(self.place)
@@ -330,6 +347,7 @@ class Host:
         self.site: web.Site | None = None  # what browsers are shown
         self._began: dict[str, deque[float]] = {}  # and when it began a new name
         self._told: set[str] = set()  # addresses we have complained about
+        self._tidied = 0.0  # when we last forgot who has not been heard of for long
         self._dug: list[bytes] = []  # the holes there are, by the `CHUNK`, ready to send
         self.banned: set[str] = set(filter(None, store.fact("banned", "").split("\n")))
         self._place, self._watch = place, selectors.DefaultSelector()
@@ -337,7 +355,15 @@ class Host:
         self.port: int = self._doors[0].getsockname()[1]
         self.about = replace(self.about, port=self.port)
         self.visitors: list[Visitor] = []
-        self._claims: list[tuple[Visitor, Packet]] = []  # what they say has happened since the last step
+        self._claims: list[tuple[Visitor, Packet]] = []  # what they say has happened, and nobody has judged yet
+        self._pieces: Known = {}  # everything that is built, as it is written to whoever comes
+        self._next = 0.0  # when the next may come in: each keeps everybody waiting for a moment
+        self._hears = HEARS  # seconds that we listen in this step
+        self._put_off = False  # does anybody have to wait, who has said something?
+        self._broke: dict[str, float] = {}  # what went wrong with the world itself, and when we last said so
+
+        self._write_down_holes(server.news)  # now, and not when the first one comes and all others wait
+        prepare(server.built(), self._pieces)
 
     def _open(self, port: int) -> socket.socket:
         door = socket.create_server((self._place, port), reuse_port=False)
@@ -361,13 +387,24 @@ class Host:
 
     def step(self, wait: float = 0.004) -> None:
         """Take in what has come, let the world live, and send what there is to say."""
-        if isinstance(self._watch, selectors.SelectSelector) and len(self._watch.get_map()) > _SELECTS:
-            time.sleep(wait)  # too many to wait on. All of them are still heard below
+        if isinstance(self._watch, selectors.SelectSelector) and len(self._watch.get_map()) > _SELECTS or self._put_off:
+            time.sleep(wait)  # too many to wait on, or somebody whom we don't want to hear yet. All of them are still heard below
         else:
-            self._watch.select(wait)
+            self._watch.select(0 if self._claims else wait)
         self._let_in()
-        now = time.monotonic()
-        for each in list(self.visitors):
+        now, until, self._put_off = time.monotonic(), time.perf_counter() + self._hears, False
+        waiting = {id(each) for each, _ in self._claims}
+        for each in self.visitors:
+            each.spent, each.paid = max(each.spent - (now - each.paid) * SHARE, 0.0), now
+        for each in sorted(self.visitors, key=lambda each: each.spent):  # whoever has taken the least of our time comes first, so nobody takes it from the others
+            if time.perf_counter() > until:
+                break
+            if id(each) in waiting:
+                continue
+            if each.spent > CREDIT:
+                self._put_off, each.heard = True, now
+                continue
+            began = time.perf_counter()
             try:
                 self._hear(each, now)
             except Garbled as why:
@@ -375,8 +412,13 @@ class Host:
             except Exception as why:  # one player's packet must not stop everyone's world
                 self.log(f"[lore] {each.name or each.place}: {type(why).__name__}: {words(str(why), 200)}")
                 self._drop(each, "broke something")
-        self._judge_claims()
-        self.server.live()
+            each.spent += time.perf_counter() - began
+        self._judge_claims(lambda: time.perf_counter() > until)
+        self._hears = min(self._hears * 1.5, HEARS_ON) if time.perf_counter() > until else max(self._hears * 0.9, HEARS)
+        try:
+            self.server.live()
+        except Exception as why:  # one thing in it that goes wrong must not end the world for everybody
+            self._complain("the world", why)
         if self.list:
             self.list.step()
         known: Known = {}  # what several of them are told is packed once
@@ -396,17 +438,34 @@ class Host:
         guest = self.server.guests.get(each.number)
         if guest:
             for message in guest.post:
-                each.pipe.send(message, known)
+                try:
+                    each.pipe.send(message, known)
+                except Exception as why:
+                    self._complain(type(message).__name__, why)
             guest.post.clear()
         each.pipe.flush()
 
-    def _judge_claims(self) -> None:
+    def _complain(self, about: str, why: Exception) -> None:
+        """Say what went wrong and where, but the same thing only once a minute."""
+        now, last = time.monotonic(), traceback.extract_tb(why.__traceback__)[-1:]
+        said = f"{about}: {type(why).__name__} at {' '.join(f'{Path(at.filename).name}:{at.lineno}' for at in last)}: {words(str(why), 200)}"
+        if len(self._broke) < 1000 and now - self._broke.get(said, -99.0) > 60:
+            self._broke[said] = now
+            self.log(f"[lore] Something is wrong with {said}")
+
+    def _judge_claims(self, enough: Callable[[], bool] = lambda: False) -> None:
+        """All of them, or as many as can be until it is `enough`. The rest comes first in the next step."""
         claims, self._claims = self._claims, []
         flags = {each.number: len(guest.flags) for each, _ in claims if (guest := self.server.guests.get(each.number)) is not None}
-        for (each, _), answer in zip(claims, self.server.confirm_all([packet for _, packet in claims]), strict=True):
-            if isinstance(answer, Exception) and each in self.visitors:
+        for (each, packet), answer in zip(claims, self.server.confirm_all([packet for _, packet in claims], enough), strict=True):
+            if answer is None:
+                self._claims.append((each, packet))
+            elif isinstance(answer, Exception) and each in self.visitors:
                 self.log(f"[lore] {each.name or each.place}: {type(answer).__name__}: {words(str(answer), 200)}")
                 self._drop(each, "broke something")
+        for each in {id(each): each for each, _ in claims}.values():
+            if (guest := self.server.guests.get(each.number)) is not None:
+                each.spent, guest.cost = each.spent + guest.cost, 0.0
         for number, before in flags.items():
             guest = self.server.guests.get(number)
             for at in range(before, len(guest.flags) if guest else 0):
@@ -420,7 +479,8 @@ class Host:
     def _too_often(self, book: dict[str, deque[float]], place: str, most: int, within: float) -> bool:
         """Has this address done that too often lately? Counts this time, too."""
         now = time.monotonic()
-        if len(book) > 4096:  # nobody makes us remember for ever
+        if len(book) > 4096 and now - self._tidied > 1:  # nobody makes us remember for ever, nor go through it all for every call
+            self._tidied = now
             for each in [each for each, times in book.items() if now - times[-1] > within]:
                 del book[each]
         times = book.setdefault(place, deque(maxlen=most + 1))
@@ -477,13 +537,17 @@ class Host:
                 return
             if len(first) < 5:  # nothing to tell them by yet. To read on would take in what comes this very moment, and a browser's question would pass for a broken frame
                 return
-        said = each.pipe.read(PLAYERS_SAY, one=not each.number)
-        each.left = min(each.left + (now - each.heard) * FRAMES, 2.0 * FRAMES) - len(said) if said else each.left
+        if each.nonce and not each.number and now < self._next:  # those who come in take turns, and nobody is sent away for having to wait
+            self._put_off, each.since, each.heard = True, now, now
+            return
+        each.left, each.counted = min(each.left + (now - each.counted) * FRAMES, 2.0 * FRAMES), now
+        if each.left < 1:  # it stays on their side of the line until we want it. After we stood still for a while, that can happen to anybody
+            self._put_off = True
+            return
+        said = each.pipe.read(PLAYERS_SAY, GULP, one=not each.number, most=min(int(each.left), AT_ONCE if each.spent < CREDIT / 5 else 2))  # those who cost much a little at a time
+        each.left -= len(said)
         if said:
             each.heard = now
-        if each.left < 0:
-            self._drop(each, "sent far too much")
-            return
         for what in said:
             if each.number:
                 match what:
@@ -494,9 +558,10 @@ class Host:
                     case Facing() | Say() | Style():
                         if not sane(what):
                             raise Garbled("words that are none")
-                        if isinstance(what, Say):
-                            self.log(f"<{each.name}> {words(what.text, 200)}")
+                        spoke = self.server.guests[each.number].spoke
                         self.server.aside(each.number, what)
+                        if isinstance(what, Say) and self.server.guests[each.number].spoke != spoke:
+                            self.log(f"<{each.name}> {words(what.text, 200)}")
                     case _:
                         pass
             elif isinstance(what, Hello) and not each.nonce:
@@ -593,19 +658,27 @@ class Host:
         if new and self.per_place and each.place not in _HOME and self._all_too_often(self._began, each.lines, NEW_NAMES, 86400.0):
             return self._refuse(each, "Too many new names from where you are. Come back with one you have, or tomorrow")
         self._store.lock(each.name, key)
+        began = time.perf_counter()
         welcome = self.server.join(each.name, self._start(claim.place), claim.species if 0 <= claim.species < len(SPECIES) else 0)
         each.number = welcome.number
         self._tell_of_holes(each, welcome)
+        self._next = time.monotonic() + 2 * (time.perf_counter() - began)
         self.log(f"[lore] {each.name} came in from {each.place}")
         return None
 
     def _tell_of_holes(self, each: Visitor, welcome: Welcome) -> None:
         """All that was ever dug is a great deal after some weeks, and the same for everyone. So it is written down once, and only what is new since then each time."""
-        while len(welcome.holes) >= (len(self._dug) + 1) * CHUNK:
-            self._dug.append(dug(list(welcome.holes[len(self._dug) * CHUNK : (len(self._dug) + 1) * CHUNK])))
+        self._write_down_holes(welcome.holes)
         for body in self._dug:
             each.pipe.send_body(body)
-        each.pipe.send(replace(welcome, holes=welcome.holes[len(self._dug) * CHUNK :]))
+        each.pipe.send(replace(welcome, holes=welcome.holes[len(self._dug) * CHUNK :]), self._pieces)
+        if len(self._pieces) > len(welcome.works) + 1000:  # some of it has been torn down since, and it also keeps what else was in there
+            standing = {id(work) for work in welcome.works}
+            self._pieces = {at: kept for at, kept in self._pieces.items() if at in standing}
+
+    def _write_down_holes(self, holes: Sequence[Removal]) -> None:
+        while len(holes) >= (len(self._dug) + 1) * CHUNK:
+            self._dug.append(dug(list(holes[len(self._dug) * CHUNK : (len(self._dug) + 1) * CHUNK])))
 
     def _refuse(self, each: Visitor, why: str) -> None:
         each.pipe.send(Refused(why))
