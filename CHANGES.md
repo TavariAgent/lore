@@ -2,6 +2,10 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.4
+
+- **Twice as many people fit into a town.** What others see of you and of every creature was worked out and written down again for each of them. Now it is done once and everybody gets the same. Fifty busy players in one town get all sixteen pictures a second, and an answer in a fiftieth of one.
+
 ## 0.4.3
 
 - **Nobody disappears when a line hesitates.** A fifth of a second without news, and every creature and player was gone from the screen until it came back. Now they stand still where they last were.

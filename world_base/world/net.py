@@ -52,7 +52,7 @@ from .weather import Omen
 from .runes import Sheet
 from .safe import Line, Lock, Ours, Theirs, Unsafe, proof
 from .works import Grant, Lot, Mark, Rest, Taken, Work
-from .wire import Garbled, carry, pack, unpack
+from .wire import Garbled, Known, carry, pack, unpack
 
 PORT: Final = 4477
 RULEBOOKS: Final = (actions, admin, charges, crafts, needs, rides)  # a rule exists once its file is read, so a server has to read them all
@@ -127,8 +127,8 @@ class NoEntry(RuntimeError):
     """A server that would not have us, or that is not there."""
 
 
-def _body(what: object) -> bytes:
-    data = pack(what)
+def _body(what: object, known: Known | None = None) -> bytes:
+    data = pack(what, known)
     squeezed = zlib.compress(data, 1) if len(data) > 400 else data
     return b"\x01" + squeezed if len(squeezed) < len(data) else b"\x00" + data
 
@@ -182,8 +182,8 @@ class Pipe:
         """From here on nobody else can read this."""
         self._closes, self._opens = (line.up, line.down) if player else (line.down, line.up)
 
-    def send(self, what: object) -> None:
-        self.send_body(_body(what))
+    def send(self, what: object, known: Known | None = None) -> None:
+        self.send_body(_body(what, known))
 
     def send_body(self, body: bytes) -> None:
         frame = _frame(self._closes.shut(body) if self._closes else body)
@@ -375,11 +375,12 @@ class Host:
         self.server.live()
         if self.list:
             self.list.step()
+        known: Known = {}  # what several of them are told is packed once
         for each in list(self.visitors):
             guest = self.server.guests.get(each.number)
             if guest:
                 for message in guest.post:
-                    each.pipe.send(message)
+                    each.pipe.send(message, known)
                 guest.post.clear()
             each.pipe.flush()
             each.settled = each.settled or bool(each.number) and not each.pipe.out

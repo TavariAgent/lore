@@ -90,9 +90,9 @@ def fitted(host) -> Meter:
     pack, shut, drop = net._body, net.Pipe.send_body, host._drop
     host._hear = meter.each(host._hear)
 
-    def body(what):
+    def body(what, *more):
         began = time.perf_counter()
-        made = pack(what)
+        made = pack(what, *more)
         meter.spent["pack"] += time.perf_counter() - began
         kind = type(what.what if isinstance(what, News) else what).__name__
         meter.sent[kind] += 1

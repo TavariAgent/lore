@@ -59,9 +59,14 @@ def main() -> None:
             server.guests[number] = Guest(f"p{number}", Person(Body(*at, z), server._ground, life=life, number=number), 0, BANK, 0.0, 0.0)
         numbers = list(server.guests)
         crowds = {}
-        seeing, all_seen = for_each(lambda n: crowds.__setitem__(n, server._crowd(n)) if len(crowds) < 50 else server._crowd(n), numbers)
+        began = time.perf_counter()
+        among = server._mapped()  # once for everybody, as `live` does
+        mapping = time.perf_counter() - began
+        seeing, all_seen = for_each(lambda n: crowds.__setitem__(n, server._crowd(n, among)) if len(crowds) < 50 else server._crowd(n, among), numbers)
+        seeing += mapping
         packed = list(crowds.values())
-        packing, all_packed = for_each(lambda n: net._body(Sight(1, (), people=packed[n % len(packed)])), numbers)
+        known = {}
+        packing, all_packed = for_each(lambda n: net._body(Sight(1, (), people=packed[n % len(packed)]), known), numbers)
         for n in numbers[:300] if not options.apart else ():  # the land has to be worked out once, and that is not what we ask here
             RULES["walk"](server.guests[n].person, 0, 1024, 0, False, False, False, False)
         steps, all_stepped = for_each(lambda n: [RULES["walk"](server.guests[n].person, 0, 1024, 0, False, False, False, False) for _ in range(4)], numbers) if not options.apart else (float("nan"), True)
@@ -69,7 +74,7 @@ def main() -> None:
         began = time.perf_counter()
         server._tell(0, [hole])
         for guest in server.guests.values():
-            net._body(guest.post[-1])
+            net._body(guest.post[-1], known)
         telling = time.perf_counter() - began
         whole = seeing + packing + (steps if steps == steps else 0)
         print(f"| {many:,} | {seeing * 1000:,.1f} | {packing * 1000:,.1f} | {steps * 1000:,.1f} | {telling * 1000:,.1f} | {min(1 / max(whole, 1e-9), 16):.4g} | {mine_mb() - before} "

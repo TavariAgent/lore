@@ -50,6 +50,7 @@ from .guardians import LEGEND, TOP, Oath, answer, legend, low, settle
 from .guardians import guardians as guardians_of
 from .life import KEPT, Life, POINT, born
 from .magic import Burst, Cast
+from .nearby import Nearby
 from .planet import apart, home
 from .plants import GROWN
 from .pools import PoolSeen
@@ -856,31 +857,42 @@ class Server:
                         self._store.dress(guest.name, guest.style.title, guest.style.icon, colours)
                     self._everyone(self._intro(number), but=number)
 
-    def _crowd(self, number: int) -> tuple[Passer, ...]:
-        """The other players near this one."""
+    def _mapped(self) -> Nearby[Passer]:
+        """Everybody who plays, as the others see them, by where they are."""
+        return Nearby(SEEN_FAR, ((guest.person.body.x, guest.person.body.y, self._passer(number, guest)) for number, guest in self.guests.items()))
+
+    def _crowd(self, number: int, among: Nearby[Passer] | None = None, made: dict[int, Passer] | None = None) -> tuple[Passer, ...]:
+        """The other players near this one. Whoever asks for many at once hands in the map, and the sleepers `made` already: everybody sees the same of them."""
         mine = self.guests[number].person.body
-        seen: list[Passer] = []
-        for other, guest in self.guests.items():
-            person, body = guest.person, guest.person.body
-            if other == number or max(map(abs, apart(mine.x, mine.y, body.x, body.y))) > SEEN_FAR:
-                continue
-            life = person.life
-            doing = (GUARDS * life.guarding | SITS * bool(life.sitting) | GLIDES * (bool(life.wings) or person.tick < life.gliding) | FLOATS * (not body.grounded)
-                     | COUNTERS_NOW * (person.tick - life.raised < 20) | SAILS * (life.riding == 1) | DRIVES * (life.riding == 2) | HANGS * (life.riding == 3)
-                     | WINGS * life.wings | PULLS * bool(life.dragging))
-            seen.append(Passer(other, body.x, body.y, body.z, guest.facing.heading, guest.facing.pitch, life.held, doing,
-                               max(life.vigour, 0) * 256 // max(life.most_vigour, 1), *in_arms(life), life.worn, life.host if life.riding == 4 else 0,
-                               life.seat, round(math.atan2(life.way_x, life.way_y) / math.tau * 65536) % 65536, (), *self._wields(person)))
+        seen = [each for _, _, each in (among or self._mapped()).to(mine.x, mine.y) if each.number != number]
+        made = {} if made is None else made
         for other in self.guests[number].dozing:
-            each = self.asleep.all.get(other)
-            if each is None or max(map(abs, apart(mine.x, mine.y, each.person.body.x, each.person.body.y))) > SEEN_FAR:
+            sleeper = self.asleep.all.get(other)
+            if sleeper is None or max(map(abs, apart(mine.x, mine.y, sleeper.person.body.x, sleeper.person.body.y))) > SEEN_FAR:
                 continue
-            life, body = each.person.life, each.person.body
-            doing = SLEEPS | SITS * (life.camped == sleepers.IN_MEDITATION) | SAILS * (life.riding == 1) | DRIVES * (life.riding == 2) | HANGS * (life.riding == 3)
-            seen.append(Passer(other, body.x, body.y, body.z, each.heading, 0, 9, doing, max(life.vigour, 0) * 256 // max(life.most_vigour, 1), 0, -1, life.worn,
-                               life.host if life.riding == 4 else 0, life.seat, round(math.atan2(life.way_x, life.way_y) / math.tau * 65536) % 65536,
-                               tuple(1 + beast.kind * 4 + beast.rank for beast in guardians_of(life))))
+            if other not in made:
+                made[other] = self._dozer(other, sleeper)
+            seen.append(made[other])
         return tuple(seen)
+
+    def _passer(self, number: int, guest: Guest) -> Passer:
+        """What everybody near sees of a player."""
+        person, body, life = guest.person, guest.person.body, guest.person.life
+        doing = (GUARDS * life.guarding | SITS * bool(life.sitting) | GLIDES * (bool(life.wings) or person.tick < life.gliding) | FLOATS * (not body.grounded)
+                 | COUNTERS_NOW * (person.tick - life.raised < 20) | SAILS * (life.riding == 1) | DRIVES * (life.riding == 2) | HANGS * (life.riding == 3)
+                 | WINGS * life.wings | PULLS * bool(life.dragging))
+        return Passer(number, body.x, body.y, body.z, guest.facing.heading, guest.facing.pitch, life.held, doing,
+                      max(life.vigour, 0) * 256 // max(life.most_vigour, 1), *in_arms(life), life.worn, life.host if life.riding == 4 else 0,
+                      life.seat, round(math.atan2(life.way_x, life.way_y) / math.tau * 65536) % 65536, (), *self._wields(person))
+
+    @staticmethod
+    def _dozer(number: int, each: sleepers.Sleeper) -> Passer:
+        """And of one who is not here."""
+        life, body = each.person.life, each.person.body
+        doing = SLEEPS | SITS * (life.camped == sleepers.IN_MEDITATION) | SAILS * (life.riding == 1) | DRIVES * (life.riding == 2) | HANGS * (life.riding == 3)
+        return Passer(number, body.x, body.y, body.z, each.heading, 0, 9, doing, max(life.vigour, 0) * 256 // max(life.most_vigour, 1), 0, -1, life.worn,
+                      life.host if life.riding == 4 else 0, life.seat, round(math.atan2(life.way_x, life.way_y) / math.tau * 65536) % 65536,
+                      tuple(1 + beast.kind * 4 + beast.rank for beast in guardians_of(life)))
 
     @staticmethod
     def _wields(person: Person) -> tuple[tuple[int, ...], tuple[int, ...]]:
@@ -1762,8 +1774,11 @@ class Server:
             self.wild.keen.clear()
             if self.beat < due:
                 continue  # we are late, and who is shown the past is no wiser. To make a picture of every beat we missed would make us later still
+            players, creatures = self._mapped(), self.wild.mapped()
+            asleep: dict[int, Passer] = {}
+            glimpses: dict[int, Glimpse] = {}
             for number, guest in self.guests.items():
-                seen, crowd = self.wild.near(guest.person.body), self._crowd(number)
+                seen, crowd = self.wild.near(guest.person.body, creatures, glimpses), self._crowd(number, players, asleep)
                 guest.person.see(self.beat, seen, crowd)
                 guest.post.append(Sight(self.beat, seen, (*self.wild.flames_near(guest.person.body), *self.charges.seen()),
                                         self.wild.pools_near(guest.person.body), crowd,

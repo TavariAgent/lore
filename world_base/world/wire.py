@@ -80,10 +80,40 @@ def _write(out: bytearray, what: Any) -> None:
         raise TypeError(f"{kind.__name__} does not travel")
 
 
-def pack(what: object) -> bytes:
+type Known = dict[int, tuple[object, bytes]]
+
+
+def pack(what: object, known: Known | None = None) -> bytes:
+    """With `known`, what stands in several messages is only turned into bytes once: the bytes are kept there by where it is in memory, and it beside them, so that
+    nothing else can come to be in that place. The bytes are the same either way. Nothing in it may change for as long as `known` is used."""
     out = bytearray()
-    _write(out, what)
+    if known is None or type(what) not in _NUMBER:
+        _write(out, what)
+        return bytes(out)
+    out += bytes((_MADE, _NUMBER[type(what)]))
+    for name in _parts(type(what)):
+        part = getattr(what, name)
+        if type(part) is tuple:
+            row = cast("tuple[object, ...]", part)
+            out.append(_ROW)
+            _count(out, len(row))
+            for each in row:
+                _again(out, each, known)
+        else:
+            _again(out, part, known)
     return bytes(out)
+
+
+def _again(out: bytearray, what: object, known: Known) -> None:
+    if type(what) not in _NUMBER:
+        _write(out, what)
+        return
+    kept = known.get(id(what))
+    if kept is None:
+        mine = bytearray()
+        _write(mine, what)
+        kept = known[id(what)] = what, bytes(mine)
+    out += kept[1]
 
 
 class _Reader:

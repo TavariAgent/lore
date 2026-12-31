@@ -37,6 +37,7 @@ from .ground import HAVEN, Ground
 from .life import POINT
 from .magic import ARROW_KIND, COLD_KINDS, ENERGY, Burst, Cast, Flame, fly, lit, scorched
 from .cells import Removal
+from .nearby import Nearby
 from .nests import CELL, Cell, Nest, Spot, darkest, gather, survey
 from .planet import apart, home
 from .pools import CHANCE, CLEAN, CROWD, WAITING, Clock, Pool, PoolSeen, dig, way_out as out_of
@@ -378,12 +379,23 @@ class Wild:
             size=size or each.size, pack=pack or self._born, most=each.health)
         return born
 
-    def near(self, body: Body) -> tuple[Glimpse, ...]:
-        return tuple(
-            Glimpse(c.number, c.kind, c.x, c.y, c.z, round(c.heading / math.tau * FULL_TURN) % FULL_TURN,
-                    int(c.mood), max(c.health, 0) * 256 // max(c.most, 1), c.size,
-                    int(c.burning > 0), 0 if c.most == KINDS[c.kind].health else c.most, c.level, c.named, c.kin, duelists.kit(c), int(c.shorn > self.beat))
-            for c in self.creatures.values() if far_from(body, c) < SEEN)
+    def mapped(self) -> Nearby[Creature]:
+        """Where they all are now, for `near`."""
+        return Nearby(SEEN, ((c.x, c.y, c) for c in self.creatures.values()))
+
+    def near(self, body: Body, among: Nearby[Creature] | None = None, made: dict[int, Glimpse] | None = None) -> tuple[Glimpse, ...]:
+        """What somebody sees of them. Whoever asks for many at once hands in the map, and what was `made` already: everybody sees the same of a creature."""
+        made = {} if made is None else made
+        found: list[Glimpse] = []
+        for east, north, c in (among or self.mapped()).to(body.x, body.y):
+            if math.hypot(east, north, body.z - c.z) < SEEN:
+                if (each := made.get(c.number)) is None:
+                    each = made[c.number] = Glimpse(
+                        c.number, c.kind, c.x, c.y, c.z, round(c.heading / math.tau * FULL_TURN) % FULL_TURN,
+                        int(c.mood), max(c.health, 0) * 256 // max(c.most, 1), c.size,
+                        int(c.burning > 0), 0 if c.most == KINDS[c.kind].health else c.most, c.level, c.named, c.kin, duelists.kit(c), int(c.shorn > self.beat))
+                found.append(each)
+        return tuple(found)
 
     def hurt(self, number: int, blow: int, by: int = 0, sword: bool = False, toward: tuple[int, int] = (0, 0),
              fire: bool = False, energy: int = FORCE, parts: tuple[int, int, int] = (0, 0, 0), keen: bool = False, biter: int = 0, breaks: int = 0) -> None:

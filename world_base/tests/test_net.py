@@ -11,7 +11,8 @@ from world_base.host import open_host
 from world_base.world import wire
 from world_base.world.actions import dig, walk
 from world_base.world.body import TICKS
-from world_base.world.confirm import Facing, Packet, Say, Style, Verdict
+from world_base.world.cells import Removal
+from world_base.world.confirm import Facing, News, Packet, Passer, Say, Sight, Style, Verdict
 from world_base.world.ground import Ground
 from world_base.world.life import Life
 from world_base.world.net import FROM_PLAYERS, PLAYERS_SAY, VERSION, Hello, NoEntry, Pipe, fair_name, own_key, split, visit
@@ -68,6 +69,16 @@ def until(true, *pairs, seconds=5.0):
             return True
         live(*pairs, seconds=0.05)
     return False
+
+
+def test_what_several_are_told_is_packed_once_and_reads_the_same():
+    """The bytes are what they always were, so no game that is out there can tell."""
+    here, there = (Passer(n, 10**9, -5, 7, 65535, 3, 9, 512, 256, worn=(1, 2), stroke=(5, -6)) for n in (1, 2))
+    hole = News(7, Removal(1, 2, 3, 4))
+    told = [Sight(9, (), people=(here, there), flames=((1, 2, 3, 4, 5, 6),)), Sight(9, (), people=(there,)), hole, News(8, hole.what), Sight(10, ()), Verdict(True, 1, (1,))]
+    known = {}
+    assert [pack(what, known) for what in told] == [pack(what) for what in told] and [unpack(pack(what, known)) for what in told] == told
+    assert {id(what) for what in (here, there, hole.what)} == known.keys()  # each of them once
 
 
 def test_whatever_is_said_arrives_as_it_was():
