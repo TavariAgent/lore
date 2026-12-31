@@ -98,7 +98,7 @@ def gather(wild: Wild, body: Body) -> None:
     ground, dice = wild.ground, wild.dice
     if abs(body.z - ground.height(body.x, body.y)) > 40 * M:
         return
-    near = [c.kind for c in wild.creatures.values() if c.kind in (DEER, WOLF, WARDEN, SHEEP) and far_from(body, c) < SEEN]
+    near = [c.kind for c in wild.others(body.x, body.y) if c.kind in (DEER, WOLF, WARDEN, SHEEP) and far_from(body, c) < SEEN]
     busy = fiends.dark(wild, body.x, body.y) and fiends.host_at(wild, body.x, body.y).crowded
     if busy and WARDEN not in near and dice.random() < WALK:
         _come(wild, body, WARDEN, dice.randint(2, 3))
@@ -148,8 +148,8 @@ def shear(wild: Wild, number: int, body: Body) -> int:
 def _deer(wild: Wild, c: Creature, people: Mapping[int, Person]) -> None:
     """It eats, looks up, and is off. Sheep mind people only once somebody has struck one of them."""
     kind, wary = KINDS[c.kind], KINDS[c.kind].wary * (2 if c.sore or c.mood == Mood.FLEE else 1)
-    scares: list[Body | Creature] = [person.body for person in people.values() if (c.kind != SHEEP or c.sore) and not person.life.down and far_from(person.body, c) < wary]
-    scares += [each for each in wild.creatures.values() if hostile(each) and far_from(each, c) < kind.close * 2]
+    scares: list[Body | Creature] = [person.body for _, person in wild.folk(c.x, c.y, people) if (c.kind != SHEEP or c.sore) and not person.life.down and far_from(person.body, c) < wary]
+    scares += [each for each in wild.others(c.x, c.y) if hostile(each) and far_from(each, c) < kind.close * 2]
     if not scares:
         c.feel(Mood.GRAZE)
         c.breath = min(c.breath + 1, kind.breath)
@@ -185,7 +185,7 @@ def _wolf(wild: Wild, c: Creature, people: Mapping[int, Person]) -> tuple[int, T
     who = people.get(c.grudge) if c.sore else None
     if who is not None and not who.life.down and who.tick >= who.life.unseen and not who.life.safe and far_from(who.body, c) < 2 * SMELLS:
         return _bite(wild, c, c.grudge, who)
-    prey = min((each for each in wild.creatures.values() if hostile(each) and abs(each.z - c.z) < (12 if c.fights else 5) * M and KINDS[each.kind].manner != "swims" and far_from(each, c) < smells),
+    prey = min((each for each in wild.others(c.x, c.y) if hostile(each) and abs(each.z - c.z) < (12 if c.fights else 5) * M and KINDS[each.kind].manner != "swims" and far_from(each, c) < smells),
                key=lambda each: far_from(each, c), default=None)
     if prey is not None:
         c.feel(Mood.HUNT)
@@ -197,7 +197,7 @@ def _wolf(wild: Wild, c: Creature, people: Mapping[int, Person]) -> tuple[int, T
             stroll(wild, c, c.heading, kind.speed)
         return None
     c.feel(Mood.GRAZE)
-    near = min((person.body for person in people.values()), key=lambda body: far_from(body, c), default=None)
+    near = min((person.body for _, person in wild.folk(c.x, c.y, people)), key=lambda body: far_from(body, c), default=None)
     if near is not None and c.number % 3 != 0 and SITS < far_from(near, c) < VISITS:
         stroll(wild, c, way_to(c, near), 5 * M // 2)
     elif near is not None and far_from(near, c) <= SITS:

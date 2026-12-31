@@ -21,7 +21,7 @@ from __future__ import annotations
 import math
 import random
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import IntEnum
 from functools import partial
@@ -37,7 +37,7 @@ from .ground import HAVEN, Ground
 from .life import POINT
 from .magic import ARROW_KIND, COLD_KINDS, ENERGY, Burst, Cast, Flame, fly, lit, scorched
 from .cells import Removal
-from .nearby import Nearby
+from .nearby import Moving, Nearby
 from .nests import CELL, Cell, Nest, Spot, darkest, gather, survey
 from .planet import apart, home
 from .pools import CHANCE, CLEAN, CROWD, WAITING, Clock, Pool, PoolSeen, dig, way_out as out_of
@@ -356,6 +356,27 @@ class Wild:
     changed: set[Cell] = field(default_factory=set[Cell])  # pools to write down
     _taught: list[tuple[int, Lesson]] = field(default_factory=list[tuple[int, Lesson]])
     _dug: list[Removal] = field(default_factory=list[Removal])
+    _where: Moving[Creature] | None = None  # while they live through a beat: where each of them is
+    _folk: Moving[tuple[int, Person]] | None = None  # and where the players are
+
+    def others(self, x: int, y: int) -> Iterable[Creature]:
+        """Every creature that may be within `SEEN` of here, and some that are not."""
+        if self._where is None:
+            return self.creatures.values()
+        return [each for each in self._where.round(x, y) if each.number in self.creatures]
+
+    def folk(self, x: int, y: int, people: Mapping[int, Person]) -> Iterable[tuple[int, Person]]:
+        """Those of these people who may be within `FORGOTTEN` of here, and some who are not."""
+        if self._folk is None:
+            return people.items()
+        return [each for each in self._folk.round(x, y) if each[0] in people]
+
+    def _map(self, people: Mapping[int, Person]) -> None:
+        self._where, self._folk = Moving(SEEN), Moving(FORGOTTEN)
+        for each in self.creatures.values():
+            self._where.put(each.number, each.x, each.y, each)
+        for place, (number, person) in enumerate(people.items()):
+            self._folk.put(place, person.body.x, person.body.y, (number, person))
 
     @property
     def born(self) -> int:
@@ -377,6 +398,8 @@ class Wild:
             self._born, kind, x, y, self.ground.height(x, y) if z is None else z,
             each.health, each.breath, self.dice.random() * math.tau,
             size=size or each.size, pack=pack or self._born, most=each.health)
+        if self._where is not None:
+            self._where.put(born.number, x, y, born)
         return born
 
     def mapped(self) -> Nearby[Creature]:
@@ -640,6 +663,13 @@ class Wild:
 
     def step(self, beat: int, people: Mapping[int, Person]) -> list[tuple[int, Coming]]:
         """One beat of every life. Returns the attacks begun and ended and the lessons learned, and by whom."""
+        self._map(people)
+        try:
+            return self._step(beat, people)
+        finally:
+            self._where = self._folk = None  # until the next beat anybody may put them anywhere
+
+    def _step(self, beat: int, people: Mapping[int, Person]) -> list[tuple[int, Coming]]:
         self.beat = beat
         self.safe = frozenset(number for number, person in people.items() if self.spares(person.body.x, person.body.y))
         self.people = [Mark(number, person.body.x, person.body.y, person.body.z) for number, person in people.items()] + self.dozing
@@ -667,34 +697,40 @@ class Wild:
         self._calmed.clear()
         seen = {number: person for number, person in people.items() if person.tick >= person.life.unseen and not person.life.down}
         for creature in list(self.creatures.values()):
-            creature.beats += 1
-            creature.chilled, creature.lamed = max(creature.chilled - 1, 0), max(creature.lamed - 1, 0)
-            if any(creature.drift):
-                self._drift(creature)
-            if creature.bleeding and creature.beats % (BEATS // 2) == 0:
-                lost = min(max(creature.bleeding // 10, POINT // 4), creature.bleeding)
-                creature.bleeding -= lost
-                self.hurt(creature.number, lost)
-            if creature.mood == Mood.DOWN:
-                if creature.beats > 2 * BEATS:
-                    del self.creatures[creature.number]
-                continue
-            if creature.jolted:
-                creature.jolted += 1 if creature.jolted < 0 else -1
-                if not creature.jolted and creature.mood != Mood.LUNGE:
-                    creature.jolted = -SETTLED
-                if creature.jolted > 0 and creature.mood != Mood.LUNGE:
-                    continue
-            kind = KINDS[creature.kind]
-            found = herds.live(self, creature, people) if kind.manner == "roams" else fiends.live(self, creature, people) if kind.manner else self._hunt(creature, seen) if kind.hunts else self._live(creature, people)
+            found = self._turn(creature, people, seen)
+            if self._where is not None:
+                self._where.put(creature.number, creature.x, creature.y, creature)  # nobody moves but whose turn it is
             if found:
                 threats.append(found)
         return threats
 
+    def _turn(self, creature: Creature, people: Mapping[int, Person], seen: Mapping[int, Person]) -> tuple[int, Threat] | None:
+        """What one of them does with a beat."""
+        creature.beats += 1
+        creature.chilled, creature.lamed = max(creature.chilled - 1, 0), max(creature.lamed - 1, 0)
+        if any(creature.drift):
+            self._drift(creature)
+        if creature.bleeding and creature.beats % (BEATS // 2) == 0:
+            lost = min(max(creature.bleeding // 10, POINT // 4), creature.bleeding)
+            creature.bleeding -= lost
+            self.hurt(creature.number, lost)
+        if creature.mood == Mood.DOWN:
+            if creature.beats > 2 * BEATS:
+                del self.creatures[creature.number]
+            return None
+        if creature.jolted:
+            creature.jolted += 1 if creature.jolted < 0 else -1
+            if not creature.jolted and creature.mood != Mood.LUNGE:
+                creature.jolted = -SETTLED
+            if creature.jolted > 0 and creature.mood != Mood.LUNGE:
+                return None
+        kind = KINDS[creature.kind]
+        return herds.live(self, creature, people) if kind.manner == "roams" else fiends.live(self, creature, people) if kind.manner else self._hunt(creature, seen) if kind.hunts else self._live(creature, people)
+
     def _settle(self, people: Mapping[int, Person]) -> None:
         """Forget the far ones, and let new ones wander in out of nowhere in particular."""
         for number, creature in list(self.creatures.items()):
-            if creature.pool is None and all(far_from(person.body, creature) > FORGOTTEN for person in people.values()):
+            if creature.pool is None and all(far_from(person.body, creature) > FORGOTTEN for _, person in self.folk(creature.x, creature.y, people)):
                 del self.creatures[number]
                 fiends.asleep(self, creature)
                 if creature.nest in self._nests and creature.mood != Mood.DOWN:  # it goes on waiting there
@@ -712,7 +748,7 @@ class Wild:
             if not self.ground.known(body.x, body.y, 100 * M):
                 continue  # in a world of one's own this is the thread that draws. A server of its own always knows: see caves.py
             for kind, each in enumerate(KINDS):
-                if sum(c.kind == kind and far_from(body, c) < SEEN for c in self.creatures.values()) >= each.crowd:
+                if sum(c.kind == kind and far_from(body, c) < SEEN for c in self.others(body.x, body.y)) >= each.crowd:
                     continue
                 turn, away = self.dice.random() * math.tau, self.dice.randint(35 * M, 80 * M)
                 x, y, _ = home(body.x + round(math.sin(turn) * away), body.y + round(math.cos(turn) * away))
@@ -927,9 +963,9 @@ class Wild:
             return None
         if not people:
             return None
-        number, person = min(people.items(), key=lambda each: far_from(each[1].body, c))
-        far = far_from(person.body, c)
-        hunters = [s for s in self.creatures.values() if KINDS[s.kind].hunts and s.mood != Mood.DOWN and far_from(s, c) < kind.wary]
+        near = list(self.folk(c.x, c.y, people))
+        far, number, person = min(((far_from(each.body, c), number, each) for number, each in near), key=lambda each: each[0], default=(math.inf, 0, None))
+        hunters = [s for s in self.others(c.x, c.y) if KINDS[s.kind].hunts and s.mood != Mood.DOWN and far_from(s, c) < kind.wary]
         if hunters and far > kind.wary:  # nobody to fear but a slime
             way = self.way_out(c, hunters)
             c.feel(Mood.BAY if way is None else Mood.FLEE)
@@ -940,7 +976,7 @@ class Wild:
             return None
         if c.mood == Mood.SPENT and c.beats < BEATS:
             return None
-        if far > kind.wary * (2 if c.mood == Mood.FLEE else 1):
+        if person is None or far > kind.wary * (2 if c.mood == Mood.FLEE else 1):
             c.feel(Mood.GRAZE)
             c.breath = min(c.breath + 1, kind.breath)
             self._graze(c)
@@ -948,7 +984,7 @@ class Wild:
 
         # Someone who knows trapping cuts off more ways, from farther.
         reach = kind.close + person.life.able("trapping") * M // 4
-        way = self.way_out(c, [*hunters, *(each.body for each in people.values())])
+        way = self.way_out(c, [*hunters, *(each.body for _, each in near)])
         # Once out of breath it stays put until a third of it is back.
         spent = c.breath <= 0 or (c.mood == Mood.BAY and c.breath < kind.breath // 3)
         if (way is None or spent) and far < reach:
@@ -1019,8 +1055,8 @@ class Wild:
             return None
         # Players first: they count as a little nearer than they are.
         near: list[tuple[float, int, Body | Creature]]
-        near = [(far_from(person.body, c) * 0.8, number, person.body) for number, person in people.items() if not self.leaves(c, number)]
-        near += [(far_from(other, c), -number, other) for number, other in self.creatures.items()
+        near = [(far_from(person.body, c) * 0.8, number, person.body) for number, person in self.folk(c.x, c.y, people) if not self.leaves(c, number)]
+        near += [(far_from(other, c), -other.number, other) for other in self.others(c.x, c.y)
                  if not KINDS[other.kind].hunts and KINDS[other.kind].manner in ("", "roams") and other.mood != Mood.DOWN]
         near += [(far_from(person.body, c) * (3 if number in self.hidden else 1), ASLEEP + number, person.body) for number, person in self.abed.items()]
         near = [each for each in near if abs(each[2].z - c.z) < 8 * M]  # not through a hill
@@ -1060,7 +1096,7 @@ class Wild:
             return None
         # Toward the prey, but not into one another.
         east, north = math.sin(toward), math.cos(toward)
-        for other in self.creatures.values():
+        for other in self.others(c.x, c.y):
             if other.pack == c.pack and other is not c and other.mood != Mood.DOWN:
                 dx, dy = apart(other.x, other.y, c.x, c.y)
                 gap = math.hypot(dx, dy) or 1.0

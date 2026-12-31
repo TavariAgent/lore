@@ -129,6 +129,11 @@ def seen_from(face: int, x: int, y: int, size: int = FACE_STEPS, points: bool = 
 
 def apart(x: int, y: int, to_x: int, to_y: int) -> tuple[int, int]:
     """Steps east and north from one place to another, by the first one's grain."""
+    if 0 <= y < FACE_STEPS and 0 <= to_y < FACE_STEPS:  # nearly always both are on one face, and called by their proper names
+        face, along = divmod(x, 2 * FACE_STEPS)
+        there, beside = divmod(to_x, 2 * FACE_STEPS)
+        if face == there and along < FACE_STEPS and beside < FACE_STEPS:
+            return to_x - x, to_y - y
     x, y, _ = home(x, y)
     seen = seen_from(face_of(x), *home(to_x, to_y)[:2])
     return (seen[0] - x, seen[1] - y) if seen else (2 * FACE_STEPS, 2 * FACE_STEPS)

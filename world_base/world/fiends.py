@@ -228,7 +228,7 @@ def _come_out(wild: Wild, person: Person) -> None:
         heard = host.dusk(ground, night, hard)
         wild.counted.add(host.square)
         wild.words += [(person.number, heard)] * bool(heard)
-    near = {c.comes for c in wild.creatures.values() if c.comes and far_from(body, c) < SEEN}
+    near = {c.comes for c in wild.others(body.x, body.y) if c.comes and far_from(body, c) < SEEN}
     if len(near) >= nights.AT_ONCE + hard // 6:
         return
     out = {c.comes for c in wild.creatures.values() if c.comes}
@@ -349,7 +349,7 @@ def live(wild: Wild, c: Creature, people: Mapping[int, Person]) -> tuple[int, Th
         if kind.manner == "flies":
             _fly(wild, c, c.x + round(math.sin(c.heading) * 8 * M), c.y + round(math.cos(c.heading) * 8 * M), c.z + 3 * M, kind.speed)
         return None
-    seen = [(far_from(person.body, c), number, person) for number, person in people.items() if _may(wild, c, kind, person)]
+    seen = [(far_from(person.body, c), number, person) for number, person in wild.folk(c.x, c.y, people) if _may(wild, c, kind, person)]
     far, number, person = min(seen, key=lambda each: each[0], default=(math.inf, 0, None))
     if c.foe or wild.abed:
         other = _other(wild, c, kind, far)

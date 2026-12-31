@@ -39,3 +39,41 @@ class Nearby[T]:
             rows.sort(key=itemgetter(0))
             self._round[square] = rows
         return [(at_x - x, at_y - y, thing) for _, at_x, at_y, thing in rows if -reach <= at_x - x <= reach and -reach <= at_y - y <= reach]
+
+
+class Moving[T]:
+    """The same, for things that move while somebody asks. It only says who *may* be in reach, in the order of their numbers: whoever asks looks for themselves how far
+    off each of them is by now. Places have to go by their proper names."""
+
+    def __init__(self, reach: int) -> None:
+        self._reach, self._bits = reach, reach.bit_length()
+        self._at: dict[int, tuple[int, int]] = {}
+        self._squares: dict[tuple[int, int], dict[int, T]] = {}
+        self._round: dict[tuple[int, int], list[T]] = {}
+
+    def put(self, number: int, x: int, y: int, thing: T) -> None:
+        """It is here now, whether it was somewhere else before or not."""
+        square = x >> self._bits, y >> self._bits
+        was = self._at.get(number)
+        if was == square:
+            return
+        if was is not None:
+            del self._squares[was][number]
+        self._at[number] = square
+        self._squares.setdefault(square, {})[number] = thing
+        self._round.clear()
+
+    def round(self, x: int, y: int) -> list[T]:
+        reach = self._reach
+        if reach <= x % (2 * FACE_STEPS) < FACE_STEPS - reach and reach <= y < FACE_STEPS - reach:
+            across, along = x >> self._bits, y >> self._bits
+            squares = [(across + i, along + j) for i in (-1, 0, 1) for j in (-1, 0, 1)]
+        else:  # an edge of the planet is near, and squares don't fit across it
+            across, along = -1, -1
+            squares = list(self._squares)
+        rows = self._round.get((across, along))
+        if rows is None:
+            found = [each for square in squares for each in self._squares.get(square, {}).items()]
+            found.sort(key=itemgetter(0))
+            rows = self._round[across, along] = [thing for _, thing in found]
+        return rows

@@ -2,9 +2,13 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.5
+
+- **More people can be at home at once.** Every animal and monster looked at every player and every other creature on the whole planet, sixteen times a second. Now it only looks at those around it, and does exactly what it did before. 35 busy players, each on their own land, get all sixteen pictures a second, where the server used to choke on them.
+
 ## 0.4.4
 
-- **Twice as many people fit into a town.** What others see of you and of every creature was worked out and written down again for each of them. Now it is done once and everybody gets the same. Fifty busy players in one town get all sixteen pictures a second, and an answer in a fiftieth of one.
+- **Twice as many people fit into a town.** What others see of you and of every creature was worked out and written down again for each of them. Now it is done once and everybody gets the same. Fifty busy players in one town get nearly all of the sixteen pictures a second, and an answer in about a twentieth of one.
 
 ## 0.4.3
 
