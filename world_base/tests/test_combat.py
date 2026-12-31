@@ -9,8 +9,8 @@ from world_base.tests.test_confirm import HOME, LAND, Table
 from world_base.world.actions import DIG, LOOK, blast, counter, hold_back, sit, swing, walk, wield
 from world_base.world.body import TICKS, UNIT
 from world_base.world.combat import BEADS, COUNTERS, DODGE, IN_HAND, KEEN, LEAP, SWORD, SWORDS, WAND, WARNING, WINDUP, Threat, turned_back, window
-from world_base.world.confirm import News, Server, enter
-from world_base.world.creatures import BEAT, BEATS, RABBIT, Mood, Wild
+from world_base.world.confirm import News, Server, Sight, enter
+from world_base.world.creatures import BEAT, BEATS, KEEP, RABBIT, Mood, Wild
 from world_base.world.life import ATTRIBUTES, KEPT, POINT, SPECIES, Life, born
 from world_base.world.planet import FACES, apart
 from world_base.world.ring import FACE_STEPS, STEPS_PER_M as M
@@ -61,6 +61,29 @@ class Tame(Wild):
 @pytest.fixture(autouse=True)
 def tame(monkeypatch):
     monkeypatch.setitem(globals(), "Wild", Tame)
+
+
+def test_a_late_server_shows_the_newest_and_not_the_past():
+    """Whoever is late and makes a picture of every beat they missed is later still. The world goes on for each of them all the same."""
+    table = Meadow()
+    (me, link), (friend, other) = table.sit(), table.sit(east=5 * M)
+    lived, step = [], table.wild.step
+    table.wild.step = lambda beat, people: lived.append(beat) or step(beat, people)
+    table.pass_time(me, friend, ticks=40)
+    lived.clear()
+    table.guest(link).post.clear()
+    before = table.server.beat
+    table.now += 10 * BEAT / TICKS
+    table.server.live()
+    told = [each.beat for each in table.guest(link).post if isinstance(each, Sight)]
+    assert lived == list(range(before + 1, before + 11)) and told == [before + 10]
+    link.listen()
+    assert link.beat == before + 10 and me.crowds.keys() == table.guest(link).person.crowds.keys()  # both know the same pictures
+    for _ in range(80):  # and however few there are, the old ones go
+        table.now += 3 * BEAT / TICKS
+        table.server.live()
+        link.listen()
+    assert len(me.crowds) == len(me.sights) <= KEEP // 3 + 1 and [each.number for each in me.crowds[link.beat]] == [other.number]
 
 
 @pytest.mark.parametrize("lag", [0.0, 0.05, 0.15, 0.25])

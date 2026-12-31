@@ -6,6 +6,7 @@ moderngl = pytest.importorskip("moderngl")
 from world_base.tests.test_caves import LAND, MOUTH, unseen  # noqa: E402, F401
 from world_base.tests.test_planet import beside  # noqa: E402
 from world_base.view import gl  # noqa: E402
+from world_base.view.cast import around  # noqa: E402
 from world_base.view.scene import FOV, MOVES_M, TURNS, Scene, Sight, in_sight, view_rows  # noqa: E402
 from world_base.view.shaders import BEND, CUT_VERTEX, GROUND_FRAGMENT, GROUND_VERTEX, SEA_FRAGMENT  # noqa: E402
 from world_base.view.woods import Woods  # noqa: E402
@@ -17,6 +18,14 @@ from world_base.world.planet import RADIUS_M as R  # noqa: E402
 from world_base.world.ring import QUAD_BITS, STEPS_PER_M  # noqa: E402
 from world_base.world.runner import InlineRunner  # noqa: E402
 from world_base.world.stream import Streamer, local_server  # noqa: E402
+
+
+def test_nobody_is_gone_from_the_screen_because_a_line_is_slow():
+    kept = {8: ("a",), 9: ("b",), 14: ("c",)}  # what lies between was never sent
+    assert around(kept, 8.25) == (("a",), ("b",), 0.25)
+    assert around(kept, 11.5) == (("b",), ("c",), 0.5)
+    assert around(kept, 14.0) == around(kept, 90.0) == (("c",), ("c",), 0.0)
+    assert around(kept, 2.0) == (("a",), ("a",), 0.0) and around({}, 5.0) == ((), (), 0.0)
 
 
 def depths(ctx, fbo):

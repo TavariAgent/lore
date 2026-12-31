@@ -18,7 +18,7 @@ from ..world.wards import near_heaps
 from . import poses
 from .bodies import Turn, standing
 from ..world.creatures import BEATS
-from .cast import LATE, READ, Cast
+from .cast import LATE, READ, Cast, around
 from .scene import FOV, view_rows
 from .company import posed
 from .wings import Wings
@@ -123,10 +123,9 @@ class People:
         wanted = self._link.beat - LATE
         self._beat += passed * BEATS
         self._beat = wanted if abs(wanted - self._beat) > 6 else self._beat + (wanted - self._beat) * min(1.0, passed * 3)
-        low = math.floor(self._beat)
-        old, new = (self._me.crowds.get(beat) for beat in (low, low + 1))
-        before, after = {each.number: each for each in old or new or ()}, {each.number: each for each in new or old or ()}
-        self._now = {number: _between(before.get(number, now), now, self._beat - low) for number, now in after.items()}
+        old, new, part = around(self._me.crowds, self._beat)
+        before, after = {each.number: each for each in old}, {each.number: each for each in new}
+        self._now = {number: _between(before.get(number, now), now, part) for number, now in after.items()}
         self.riders = [(number, ridden(each.now), (each.x, each.y, round(each.z)), each.heading, each.way)
                        for number, each in self._now.items() if each.now.doing & (SAILS | DRIVES | HANGS)]
 

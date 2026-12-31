@@ -176,8 +176,8 @@ class Person:
 
     def see(self, beat: int, glimpses: tuple[Glimpse, ...], people: "tuple[Passer, ...]" = ()) -> None:
         self.sights[beat], self.crowds[beat] = glimpses, people
-        self.sights.pop(beat - KEEP, None)
-        self.crowds.pop(beat - KEEP, None)
+        for old in [each for each in self.sights if each <= beat - KEEP]:  # not every beat has a picture
+            del self.sights[old], self.crowds[old]
 
     def forget(self, tick: int) -> None:
         """Attacks and lessons that both sides agree are over."""
@@ -1760,6 +1760,8 @@ class Server:
                     if max(map(abs, apart(body.x, body.y, each.x, each.y))) < 3 * NEARBY:
                         guest.hear(each)
             self.wild.keen.clear()
+            if self.beat < due:
+                continue  # we are late, and who is shown the past is no wiser. To make a picture of every beat we missed would make us later still
             for number, guest in self.guests.items():
                 seen, crowd = self.wild.near(guest.person.body), self._crowd(number)
                 guest.person.see(self.beat, seen, crowd)

@@ -2,6 +2,11 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.3
+
+- **Nobody disappears when a line hesitates.** A fifth of a second without news, and every creature and player was gone from the screen until it came back. Now they stand still where they last were.
+- **A server with too much to do shows you the present.** It used to work through everything it had missed first, and that made it later still. With 35 busy players in one town an answer came after more than a second, and now after a tenth. Creatures and players may move less smoothly then.
+
 ## 0.4.2
 
 - **Digging stays quick, however much is dug in one place.** The ground was worked out anew from every hole ever made there, with each new one. Now only what is new is looked at. The ground itself comes out exactly the same.

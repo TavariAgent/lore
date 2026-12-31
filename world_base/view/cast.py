@@ -42,6 +42,18 @@ _WAYS_UP: Final = ((0, 0, 2), (1, 0, 2), (-1, 0, 2), (0, 1, 2), (0, -1, 2), (2, 
 type Place = tuple[float, float, float]  # metres from the camera
 
 
+def around[T](kept: Mapping[int, tuple[T, ...]], beat: float) -> tuple[tuple[T, ...], tuple[T, ...], float]:
+    """The pictures before and after a moment, and how far it is from the one to the other. A server that is late leaves some out. Past the newest there is only
+    the newest: everybody stands still until there is news, and nobody is gone because a line is slow."""
+    before = max((each for each in kept if each <= beat), default=None)
+    after = min((each for each in kept if each > beat), default=before)
+    if after is None:
+        return (), (), 0.0
+    if before is None or before == after:
+        return kept[after], kept[after], 0.0
+    return kept[before], kept[after], (beat - before) / (after - before)
+
+
 def light_at(ground: Ground, x: int, y: int, z: int) -> tuple[float, float]:
     """How much sky and how much sun reaches a body: all of it, unless it is in a hole that we know of."""
     if z >= ground.height(x, y) - M // 4 or not ground.known(x, y, 27 * M) or not ground.broken(x, y):
@@ -125,10 +137,8 @@ class Cast:
         self._actors.setdefault(creature, Actor()).struck = time
 
     def _between(self) -> tuple[Mapping[int, Glimpse], Mapping[int, Glimpse], float]:
-        low = math.floor(self._beat)
-        old, new = (self._me.sights.get(beat) for beat in (low, low + 1))
-        old, new = old or new or (), new or old or ()
-        return {g.creature: g for g in old}, {g.creature: g for g in new}, self._beat - low
+        old, new, part = around(self._me.sights, self._beat)
+        return {g.creature: g for g in old}, {g.creature: g for g in new}, part
 
     def draw(self, eye: tuple[int, int, int], time: float, passed: float, owed: float) -> None:
         """Draw every creature near. `eye` is named from the face the player's body is on."""
