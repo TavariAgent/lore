@@ -1,13 +1,14 @@
 """Removals, the cells they leave, the walls around them, and living with the holes."""
 
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
 
 from world_base.world.biomes import find_home
 from world_base.world.body import TICKS, UNIT, Body, Intent, advance
-from world_base.world.cells import CELL, CHUNK_BITS, FULL, RAGGED, SIDE, WHOLE, Removal, carve
+from world_base.world.cells import CELL, CHUNK, CHUNK_BITS, FULL, RAGGED, SIDE, WHOLE, Removal, carve
 from world_base.world.edges import wall
 from world_base.world.field import Field
 from world_base.world.ground import Ground
@@ -86,6 +87,42 @@ def test_cells_come_out_as_the_rule_has_them_to_the_last_one():
         balls = tuple(Removal(*((c << CHUNK_BITS) + int(at) for c, at in zip(chunk, rng.integers(-20 * M, 36 * M, 3), strict=True)), int(np.exp(rng.uniform(5.3, 10.6)))) for _ in range(n % 7))
         for ours, theirs in zip(carve(SEED, chunk, balls), plainly(chunk, balls), strict=True):
             assert ours.dtype == theirs.dtype and np.array_equal(ours, theirs)
+
+
+def test_digging_on_finds_what_digging_all_at_once_does():
+    """A chunk goes on from what it knew last. Whatever was asked before, in whichever order, undone or not, and by however many threads, the answer is the rule's."""
+    rng = np.random.default_rng(21)
+    chunk = (40, 50, 1)
+    balls = [Removal(*((c << CHUNK_BITS) + int(at) for c, at in zip(chunk, rng.integers(-2 * M, 18 * M, 3), strict=True)), int(rng.integers(M // 2, 3 * M))) for _ in range(40)]
+    asked = [tuple(balls[:n]) for n in range(41)]  # one after another
+    asked += [tuple(balls[:n] + balls[n + 1 :]) for n in (39, 20, 0)]  # one of them undone
+    asked += [tuple(balls[: n + 1]) for n in (5, 30, 12)] + [tuple(balls[::-1]), (), tuple(balls[:3])]
+    right = {balls: plainly(chunk, balls) for balls in asked}
+    rule = carve.__wrapped__  # past what is remembered of whole answers
+
+    def same(balls):
+        return all(np.array_equal(ours, theirs) for ours, theirs in zip(rule(SEED, chunk, balls), right[balls], strict=True))
+
+    assert all(same(balls) for balls in asked)
+    mixed = [asked[n] for n in rng.integers(0, len(asked), 400)]
+    with ThreadPoolExecutor(8) as hands:
+        assert all(hands.map(same, mixed))
+
+
+def test_caves_and_digging_are_one_hole_and_come_apart_again():
+    ground = Ground(SEED, InlineRunner())
+    field, chunk = ground.field, (40, 50, 1)
+    cave, first, second = (Removal(*((c << CHUNK_BITS) + CHUNK // 2 + off for c in chunk), 2 * M) for off in (0, 3 * M, -3 * M))
+    field.caves.at = lambda at: (cave,) if at == chunk else ()
+    assert field._holes(chunk) == (cave,)
+    field.remove(first)
+    assert field._holes(chunk) == (cave, first)
+    field.remove(second)
+    assert field._holes(chunk) == (cave, first, second) and field.gone(second.x, second.y, second.z)
+    field.restore(second)
+    assert field._holes(chunk) == (cave, first) and not field.gone(second.x, second.y, second.z)
+    field.restore(first)
+    assert field._holes(chunk) == (cave,) and field.gone(cave.x, cave.y, cave.z)
 
 
 @pytest.mark.parametrize("radius", [2, 5, 9])

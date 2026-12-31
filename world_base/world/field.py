@@ -396,6 +396,7 @@ class Field:
         self._next: Column | None = None  # the first of them, while its caves are still being worked out
         self._exploring: set[int] = set()
         self._saved: dict[Column, set[Column]] = {}  # columns of loaded holes, by bucket
+        self._joined: dict[Chunk, tuple[tuple[Removal, ...], tuple[Removal, ...], tuple[Removal, ...]]] = {}  # caves, digging, and both in one
 
     def _touched(self, ball: Removal, reach: int) -> dict[Chunk, Removal]:
         """Chunks within so much of a ball's middle, each with the ball by that chunk's grain."""
@@ -607,11 +608,21 @@ class Field:
         balls = self.caves.at(chunk)
         return carve(self._seed, chunk, balls)[0] if balls else None
 
+    def _holes(self, chunk: Chunk) -> tuple[Removal, ...]:
+        """Caves and digging together. The same tuple each time until either changes, since a new one has to be hashed from end to end before `carve` knows it again."""
+        caves, dug = self.caves.at(chunk), self._removals.get(chunk, ())
+        if not caves or not dug:
+            return caves or dug
+        kept = self._joined.get(chunk)
+        if kept is None or kept[0] is not caves or kept[1] is not dug:
+            kept = self._joined[chunk] = caves, dug, caves + dug
+        return kept[2]
+
     def gone(self, x: int, y: int, z: int) -> bool:
         """Is the cell at this point part of a hole?"""
         x, y, _ = home(x, y)
         chunk = x >> CHUNK_BITS, y >> CHUNK_BITS, z >> CHUNK_BITS
-        removals = self.caves.at(chunk) + self._removals.get(chunk, ())
+        removals = self._holes(chunk)
         if not removals:
             return False
         gone, _ = carve(self._seed, chunk, removals)

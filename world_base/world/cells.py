@@ -47,13 +47,13 @@ class Removal:
     radius: int
 
 
-def _fill(chunk: Chunk, removals: tuple[Removal, ...]) -> Shorts:
-    """How full each smallest cell is, 0 to FULL, after every removal. Overlaps take the least.
+def _fill(chunk: Chunk, removals: tuple[Removal, ...], before: Shorts | None = None) -> Shorts:
+    """How full each smallest cell is, 0 to FULL, after every removal. Overlaps take the least, so it can go on from what others left `before`, which stays as it is.
 
     A ball changes nothing half a cell beyond its edge, so only the box round it is looked at, and of that no more at once than `_PORTION`.
     """
     middle = (np.arange(SIDE, dtype=np.int64) << CELL_BITS) + CELL // 2
-    left = np.full((SIDE, SIDE, SIDE), FULL, dtype=np.int16)
+    left = np.full((SIDE, SIDE, SIDE), FULL, dtype=np.int16) if before is None else before.copy()
     for r in removals:
         reach = r.radius + CELL
         off = [middle + (c << CHUNK_BITS) - at for c, at in zip(chunk, (r.x, r.y, r.z), strict=True)]
@@ -71,6 +71,26 @@ def _fill(chunk: Chunk, removals: tuple[Removal, ...]) -> Shorts:
     return left
 
 
+@lru_cache(maxsize=512)
+def _latest(chunk: Chunk) -> list[tuple[tuple[Removal, ...], Shorts | None]]:
+    """A place for one thing: the last removals somebody asked about in this chunk, and how full those left it."""
+    return [((), None)]
+
+
+def _filled(chunk: Chunk, removals: tuple[Removal, ...]) -> Shorts:
+    """What `_fill` says, but a chunk that was dug in a thousand times only looks at what is new. Treat it as read-only.
+
+    Both halves of what is kept are put there at once, so any thread may come by. If one is overtaken, the next has more to do and finds the same.
+    """
+    place = _latest(chunk)
+    had, left = place[0]
+    if removals[: len(had)] != had:  # something was undone, or came in another order
+        had, left = (), None
+    left = _fill(chunk, removals[len(had) :], left)
+    place[0] = removals, left
+    return left
+
+
 @lru_cache(maxsize=2048)
 def carve(seed: int, chunk: Chunk, removals: tuple[Removal, ...]) -> tuple[Bools, Bytes]:
     """The cells of one 16 m chunk: which smallest cells are gone, and the size each belongs to.
@@ -81,7 +101,7 @@ def carve(seed: int, chunk: Chunk, removals: tuple[Removal, ...]) -> tuple[Bools
     Every wall, every ore and every step in a cave comes through here, on all cores at once. So it only looks at what is not settled yet: on Windows
     all threads wait at one lock for arrays over 16 KB, and one of whole numbers for every cell has 256.
     """
-    sums: list[npt.NDArray[np.integer]] = [_fill(chunk, removals)]  # over cubes of 1, 2, 4 ... cells
+    sums: list[npt.NDArray[np.integer]] = [_filled(chunk, removals)]  # over cubes of 1, 2, 4 ... cells
     while len(sums[-1]) > 1:
         half = len(sums[-1]) // 2
         sums.append(sums[-1].reshape(half, 2, half, 2, half, 2).sum(axis=(1, 3, 5), dtype=np.int32))

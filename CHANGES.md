@@ -2,6 +2,10 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.2
+
+- **Digging stays quick, however much is dug in one place.** The ground was worked out anew from every hole ever made there, with each new one. Now only what is new is looked at. The ground itself comes out exactly the same.
+
 ## 0.4.1, for servers
 
 Only the server's side changed: whoever has 0.4.0 plays on it as before, and nobody needs to download anything.
