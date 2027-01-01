@@ -152,6 +152,7 @@ class Scene:
         self._kept: npt.NDArray[np.int64] = np.zeros(0, dtype=np.int64)  # the slots that were in sight then, wet ones first
         self._corners = ctx.texture(_sheet(slots), 4, dtype="i4")
         self._wet = np.zeros(0, dtype=np.bool_)  # by slot: is any of it under water?
+        self._in_sight = 0  # how many of those the last picture shows
         self._span = np.zeros((0, 2), dtype=np.int64)  # by slot: the lowest and the highest that is drawn of it, in steps
         self._address = np.zeros((0, 3), dtype=np.int64)  # by slot
         self._places: gl.Buffer
@@ -375,8 +376,10 @@ class Scene:
 
     def draw(self, target: gl.Framebuffer, x: int, y: int, z: int,
              yaw: float, pitch: float, show_levels: bool = False, time: float = 0.0,
-             lantern: float = 0.0, lights: list[Light] | None = None, marks: list[Light] | None = None) -> None:
-        """Draw from an eye position in steps."""
+             lantern: float = 0.0, lights: list[Light] | None = None, marks: list[Light] | None = None, sea: bool = True) -> None:
+        """Draw from an eye position in steps. Whoever draws more that may stand in water goes without the `sea`, and calls `draw_sea` after all of it:
+        water covers whatever is not there yet."""
+        self._in_sight = 0
         target.use()
         target.clear(depth=1.0)
         for program in (self._sky, self._ground, self._sea, self._cut, self._bluff, self._bluff_spot, self.slices.spot, self.slices.paint):
@@ -454,11 +457,21 @@ class Scene:
 
         self._ctx.disable(gl.CULL_FACE)
         self._draw_sky()
-        wet = int(np.count_nonzero(self._wet[slots]))
+        self._in_sight = int(np.count_nonzero(self._wet[slots]))
+        # Waves follow the camera's grain, so they run over an edge without a line.
+        self._sea["afloat"] = tuple(at % (480 << QUAD_BITS) / (1 << QUAD_BITS) for at in (x, y))
+        if sea:
+            self.draw_sea(target, time)
+
+    def draw_sea(self, target: gl.Framebuffer, time: float) -> None:
+        """All the water of the land that was drawn last, seen from the same place."""
+        wet = self._in_sight
         if self._ctx.shows("water") and wet:
+            target.use()
+            self._corners.use(9)
+            self._ctx.enable(gl.DEPTH_TEST)
+            self._ctx.disable(gl.CULL_FACE)
             self._sea["time"] = time
-            # Waves follow the camera's grain, so they run over an edge without a line.
-            self._sea["afloat"] = tuple(at % (480 << QUAD_BITS) / (1 << QUAD_BITS) for at in (x, y))
             self._ctx.enable(gl.BLEND)
             self._ctx.blend_func = gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA
             # The skirts sit after the quads in the mesh; the sea is level and needs none.

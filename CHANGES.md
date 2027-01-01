@@ -2,6 +2,10 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.27
+
+- **What stands under water is seen from above,** dimmed by the water over it: corals, kelp, what people build, and whoever swims there. Before, the water hid all of it but the tips.
+
 ## 0.4.26
 
 It does not play with older releases. Two of the six starts have moved, so begin a new world: in one from before, homes are no longer where the starts are.

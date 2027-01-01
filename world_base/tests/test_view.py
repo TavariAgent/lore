@@ -479,3 +479,31 @@ void main() { colour = vec4(1.0); }""")
         cleanup()._sweep_at = 0.0
         ctx.tidy()
     assert all(each.released for each in new) and not spots.of.released
+
+
+def test_what_stands_in_the_sea_is_seen_from_above_it(ctx):
+    """Water covers whatever is not there yet when it is drawn. So it comes last."""
+    ground, size = Ground(2026), (160, 90)
+    x, y = (270466 << 17) + (1 << 16), (287860 << 17) + (1 << 16)  # over a reef, a few metres down
+    z = 12 * STEPS_PER_M
+    scene, woods, streamer = Scene(ctx, slots=64), Woods(ctx, ground), Streamer(2026, InlineRunner(), None)
+    woods._jobs = InlineRunner()
+    streamer.update(x, y, z / STEPS_PER_M, 300.0, 300.0)
+    for _ in range(400):
+        scene.apply(streamer.pump(512))
+        woods.update(x, y, 2.0, streamer.live)
+        if streamer.settled and woods.settled:
+            break
+
+    def look(plants, first):
+        target = ctx.begin(size)
+        scene.draw(target, x, y, z, 0.0, -1.2, sea=first)
+        if plants:
+            woods.draw(target, (x, y, z), 0.0, -1.2, 0.0, 0.0, [])
+        if not first:
+            scene.draw_sea(target, 0.0)
+        return np.frombuffer(target.read(), dtype=np.uint8).reshape(90, 160, 4)[..., :3].astype(int)
+
+    assert (look(False, True) == look(False, False)).all()  # water alone is the same either way
+    seen, hidden = ((np.abs(look(True, first) - look(False, first)).max(axis=2) > 8).mean() for first in (False, True))
+    assert seen > 0.01 and hidden < seen / 4

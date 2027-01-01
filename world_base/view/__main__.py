@@ -1712,6 +1712,7 @@ class Game:
         feet = ((own[0] - eye[0]) / STEPS_PER_M, (own[1] - eye[1]) / STEPS_PER_M, (own[2] - EYE - eye[2]) / STEPS_PER_M + self.moves.sitting * 0.7)
         if self.ctx.shows("bodies"):
             self._draw_figures(target, own, eye, feet, now, passed, owed, lights)
+        self.scene.draw_sea(target, now % 3600.0)
         if self.link.pools and self.ctx.shows("water"):
             water = self.water.program
             aim(water, target, *eye, self.heading, self.pitch)
@@ -2116,7 +2117,7 @@ class Game:
                 CANOPY[0] = self.woods.shade_corner(x, y)
                 self.woods.shade.use(6)
                 self.scene.draw(target, x, y, z, self.heading, self.pitch, self.levels, now % 3600.0,
-                                self.lamp, lights, self.fire.scorches((x, y, z), now))
+                                self.lamp, lights, self.fire.scorches((x, y, z), now), sea=False)  # it comes after all that may stand in it
                 if self.ctx.shows("trees"):
                     self.woods.draw(target, (x, y, z), self.heading, self.pitch, now % 3600.0, self.lamp, lights)
                 if self.ctx.shows("grass"):
