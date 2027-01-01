@@ -20,7 +20,7 @@ counts yet. They are there for whatever is to build on them.
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from . import bars, injuries, mods, totems
+from . import bars, injuries, lights, mods, totems
 from .air import DEGREE
 from .clouds import GASES
 from .combat import Event, Felt, Reading, harm
@@ -177,6 +177,8 @@ def live(who: Person, under: bool = False) -> None:
     life = who.life
     life.vigour, life.stamina = min(life.vigour, life.most_vigour), min(life.stamina, life.most_stamina)  # they may have put down what made them larger
     life.mana = min(life.mana, bars.MANA.most(life) or life.mana)
+    if who.tick % 64 == 0 and lights.burn(life, under):
+        who.felt.append(Felt(Event.DARK))
     if life.safe:
         life.fed = life.watered = life.breath = FULL_OF
         life.toxin = life.chill = 0

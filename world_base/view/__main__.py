@@ -54,6 +54,8 @@ from ..world.guardians import AWAY, AXES, LEGEND
 from ..world.kinds import KINDS, RANKS
 from ..world.life import ATTRIBUTES, POINT, SPECIES, born
 from ..world.pools import PoolSeen
+from ..world import lights as lights_
+from ..world.actions import shine as shine_
 from ..world.metals import glimmer
 from ..world.magic import ARROW_KIND, BENDS, GATHER, RANGE, SPEED, Burst, Flame, cost, fly, lit, power_for
 from ..world.nests import Cell
@@ -286,7 +288,8 @@ class Game:
         elif at == "edge":  # which lies east
             self.yaw = math.pi / 2
         aloft = self.me.admin and not self.me.life.riding and self.body.z - self.ground.top(self.body.x, self.body.y) > 3 * STEPS_PER_M
-        self.fly, self.levels, self.lamp = aloft, False, False
+        self.fly, self.levels = aloft, False
+        self.liked = 0  # the light they chose last, by its number in lights.py
         self.pulled = 0  # what hung on us in the last frame, by its number
         self.blast = 1_000_000_000  # joules
         self.took = ""
@@ -378,7 +381,7 @@ class Game:
             self.cruising = not self.cruising and self.me.life.riding in (ON_ENGINE, IN_BLIMP, IN_BOAT)
             self.say("Holding course" if self.cruising else "You have the helm" if self.me.life.riding else "Only at a helm", passing=True)
         elif does == "lantern":
-            self.lamp = not self.lamp
+            self.light_up(0 if self.me.life.light else self.liked if self.liked and lights_.could(self.me.life, self.liked) else lights_.best(self.me.life))
         elif does == "view":
             self.outside = not self.outside
         elif does in ("menu", "bag", "craft", "condition"):
@@ -530,6 +533,20 @@ class Game:
                 self.say("Only beads", "They are for someone who has followed five spirits in a row.", passing=True)
             else:
                 self.say("Not yet", "Staves wake after three flames of the wand." if which in CASTERS else "Counter once, and it is yours.", passing=True)
+
+    @property
+    def lamp(self) -> float:
+        """How bright what we carry is, or 0."""
+        return lights_.bright(self.me.life.light)
+
+    def light_up(self, which: int) -> None:
+        """Light what has that number, or with 0 put out what burns."""
+        if not which and not self.me.life.light:
+            self.sound.play("no", 0.4)
+            self.say("Nothing to light", NO_LIGHT, passing=True)
+        elif shine_(self.me, which):
+            self.liked = which or self.liked
+            self.sound.play("wield", 0.5)
 
     def _use(self) -> None:
         """The hands set to work on whatever we look at."""
@@ -1169,6 +1186,8 @@ class Game:
         for at, bright in (((self.body.x, self.body.y, self.body.z + STEPS_PER_M), glimmer(me.life.worn)), *self.people.shining()):
             if bright:
                 fire.glow(at, 300 + bright * (1.0 + 0.06 * math.sin(now * 1.3)))
+        for at, bright in self.people.carrying():
+            fire.glow(at, bright * (1.0 + 0.05 * math.sin(now * 8 + at[0])))
         for at in self.woods.lanterns:
             fire.glow(at, 0.55 + 0.05 * math.sin(now * 7 + at[0]))
         for at, strong in self.homes.fires:
@@ -1446,6 +1465,9 @@ class Game:
                     self.sound.play("sworn", 0.8)
                     self.moves.wound = now
                     self.say("Not yet", "Your coat would not let you fall. It has to rest for ten minutes.")
+                case Event.DARK:
+                    self.sound.play("lost", 0.4)
+                    self.say("Your light went out", "" if lights_.best(me.life) else NO_LIGHT, passing=True)
                 case Event.NOTHING:
                     self.say("Too little left to scoop", passing=True)
                 case Event.WRONG:
@@ -1573,11 +1595,13 @@ class Game:
     def _needs(self) -> tuple[tuple[Need, ...], tuple[tuple[str, bool], ...]]:
         """The small gauges: food and water always where one can starve, and the rest once there is something to say."""
         life, full = self.me.life, needs.FULL_OF
+        burns = lights_.seconds(life, life.light) if life.light else 0
         out: list[Need] = []
         for name, much, hue, seen, bad in (
                 ("meat", life.fed, (196, 122, 64), life.survival or life.fed < 60 * POINT, life.fed < 20 * POINT),
                 ("drop", life.watered, (66, 132, 220), life.survival or life.watered < 60 * POINT, life.watered < 20 * POINT),
                 ("bubbles", life.breath, (130, 196, 226), life.breath < full, life.breath < 40 * POINT),
+                ("lantern", min(burns, NIGHT) * full // NIGHT, (246, 190, 84), life.light, burns < 60),
                 ("blood", life.bleeding * full // injuries.BLEEDS, (204, 28, 34), life.bleeding, True),
                 ("skull", life.toxin, (112, 176, 60), life.toxin > 2 * POINT, life.toxin > needs.SICK),
                 ("flake" if life.chill < 0 else "flame", abs(life.chill), (120, 190, 240) if life.chill < 0 else (232, 110, 50), abs(life.chill) > 12 * POINT, abs(life.chill) > needs.SICK)):
@@ -1679,7 +1703,7 @@ class Game:
             water = self.water.program
             aim(water, target, *eye, self.heading, self.pitch)
             shine((water,), lights, [])
-            water["lantern"] = 1.5 if self.lamp else 0.0
+            water["lantern"] = self.lamp
             self.ctx.enable(gl.BLEND)
             self.water.draw(eye, [(pool, self._light_on(pool, now)) for pool in self.link.pools], now % 3600.0)
             self.ctx.disable(gl.BLEND)
@@ -1687,12 +1711,12 @@ class Game:
             flood = self.flood.program
             aim(flood, target, *eye, self.heading, self.pitch)
             shine((flood,), lights, [])
-            flood["lantern"] = 1.5 if self.lamp else 0.0
+            flood["lantern"] = self.lamp
             self.ctx.enable(gl.BLEND)
             self.flood.draw(eye, now % 3600.0, self.cast.light_on(self.body.x, self.body.y, self.body.z))
             self.ctx.disable(gl.BLEND)
         if self.ctx.shows("built"):
-            self.panes.draw(target, eye, self.heading, self.pitch, 1.5 if self.lamp else 0.0, lights, now % 3600.0)
+            self.panes.draw(target, eye, self.heading, self.pitch, self.lamp, lights, now % 3600.0)
         self._spread(own, eye, feet, now)
         if self.ctx.shows("bodies"):
             aim(self.wings.program, target, *eye, self.heading, self.pitch)
@@ -1700,9 +1724,9 @@ class Game:
         if self.ctx.shows("rain"):
             east, north = wind(SEED, self.body.x, self.body.y, self.body.z, 40 * STEPS_PER_M)
             self.rain.draw(target, eye, self.heading, self.pitch, self.age * BEAT / TICKS, *self.falling,
-                           (east / STEPS_PER_M, north / STEPS_PER_M), (0.5, 0.36, 0.2) if self.lamp else (0.0, 0.0, 0.0))
+                           (east / STEPS_PER_M, north / STEPS_PER_M), (0.33 * self.lamp, 0.24 * self.lamp, 0.13 * self.lamp))
         if self.ctx.shows("mist"):
-            self.mists.draw(target, eye, self.heading, self.pitch, now, self.link.age, 1.5 if self.lamp else 0.0, lights,
+            self.mists.draw(target, eye, self.heading, self.pitch, now, self.link.age, self.lamp, lights,
                             self.measure.weather.falls / 256 if self.measure.weather else 0.0)
         if self.ctx.shows("bodies"):
             self._draw_lights(target, eye, now)
@@ -1715,7 +1739,7 @@ class Game:
         """Whoever is here, what they ride and pull, and fire."""
         bodies = self.cast.bodies
         aim(bodies.program, target, *eye, self.heading, self.pitch)
-        bodies.program["lantern"] = 1.5 if self.lamp else 0.0
+        bodies.program["lantern"] = self.lamp
         self.ctx.enable(gl.DEPTH_TEST | gl.BLEND)
         self.ctx.blend_func = gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA
         shine((bodies.program,), lights, [])
@@ -1764,7 +1788,7 @@ class Game:
         east, north = wind(SEED, self.body.x, self.body.y, self.body.z, 6 * STEPS_PER_M)
         dx, dy = apart(*eye[:2], *own[:2])
         feet = dx / STEPS_PER_M, dy / STEPS_PER_M, (own[2] - EYE - eye[2]) / STEPS_PER_M
-        self.grass.draw(target, eye, feet, self.heading, self.pitch, now % 3600.0, (east / STEPS_PER_M, north / STEPS_PER_M), 1.5 if self.lamp else 0.0, lights, not self.scene.deep)
+        self.grass.draw(target, eye, feet, self.heading, self.pitch, now % 3600.0, (east / STEPS_PER_M, north / STEPS_PER_M), self.lamp, lights, not self.scene.deep)
 
     def _magma_at(self, x: int, y: int, z: int) -> bool:
         return self.flood.magma_at(x, y, z) or z < self.ground.water(x, y) and self.ground.molten(x, y)
@@ -1802,7 +1826,8 @@ class Game:
         self._weathered()
         if not self.dark and not self.lamp and heavens.sun(self.link.age, x, y)[2] < -0.05 and not self.words:
             self.dark = True
-            self.say("Night falls", f"{KEYS.spell('lantern')} lights your lantern.", passing=True)
+            mine = lights_.best(self.me.life)
+            self.say("Night falls", f"{KEYS.spell('lantern')} lights your {things.called(lights_.LIGHTS[mine - 1].thing).lower()}." if mine else NO_LIGHT, passing=True)
 
     def _light_on(self, pool: PoolSeen, now: float) -> tuple[float, float]:
         when, light = self.pool_light.get(pool[:2], (-9.0, (1.0, 1.0)))
@@ -2077,13 +2102,13 @@ class Game:
                 CANOPY[0] = self.woods.shade_corner(x, y)
                 self.woods.shade.use(6)
                 self.scene.draw(target, x, y, z, self.heading, self.pitch, self.levels, now % 3600.0,
-                                1.5 if self.lamp else 0.0, lights, self.fire.scorches((x, y, z), now))
+                                self.lamp, lights, self.fire.scorches((x, y, z), now))
                 if self.ctx.shows("trees"):
-                    self.woods.draw(target, (x, y, z), self.heading, self.pitch, now % 3600.0, 1.5 if self.lamp else 0.0, lights)
+                    self.woods.draw(target, (x, y, z), self.heading, self.pitch, now % 3600.0, self.lamp, lights)
                 if self.ctx.shows("grass"):
                     self._draw_grass(target, own, (x, y, z), now, lights)
                 if self.ctx.shows("built"):
-                    self.homes.draw(target, (x, y, z), self.heading, self.pitch, now % 3600.0, 1.5 if self.lamp else 0.0, lights)
+                    self.homes.draw(target, (x, y, z), self.heading, self.pitch, now % 3600.0, self.lamp, lights)
                 self._draw_bodies(target, own, (x, y, z), now, passed, owed, lights)
                 paged = self.menu.open and not self.measure.going
                 if self.ctx.shows("writing"):
@@ -2113,6 +2138,10 @@ class Game:
                 shown, frames = now, 0
         self.link.send()
         self.link.listen()
+
+
+NO_LIGHT: Final = "A hand torch is made of cotton, jelly and a stick. Slimes leave jelly, and live outside of caves too."
+NIGHT: Final = 1800  # seconds of light that fill its gauge: a whole day
 
 
 def own_world(survival: bool) -> Path:

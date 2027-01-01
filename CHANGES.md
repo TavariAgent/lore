@@ -2,6 +2,17 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.16
+
+It does not play with older releases.
+
+- **Your light has to be made, and it burns something.** Nobody has a lantern for nothing any more.
+  - **A hand torch:** two of them from 2 cotton, 1 jelly and 2 sticks, by hand. Each burns for 10 minutes, and goes out in water.
+  - **A slime lantern:** 2 steel and 2 glass at a bench, Crafting 15. It burns jelly, 5 minutes for each.
+  - **A crystal lantern:** an ember crystal, 4 steel and 4 glass at a bench, Crafting 30. It is the brightest, and burns ember crystals, an hour for each.
+- **T** lights the one you used last, or else the best you have, and puts it out again. The next of its fuel is taken from your bag by itself, and what is left in it keeps while it is out.
+- **Everybody sees it:** a torch is in your hand, or on your back while both are full, and a lantern hangs on your belt. A small gauge shows how long you still have light.
+
 ## 0.4.15
 
 It does not play with older releases.

@@ -35,7 +35,7 @@ WEIGHS: Final[dict[int, int]] = {
     things.COAL: 15, things.CHARCOAL: 5, **dict.fromkeys((things.COPPER_ORE, things.TIN_ORE, things.IRON_ORE, things.MITHRIL_ORE, things.ORTHRALITE_ORE, things.INSTRAL_ORE, things.RESONIUM_ORE, things.ASTRAL), 30),
     **dict.fromkeys((things.COPPER, things.BRONZE, things.IRON, things.STEEL, things.DARKSTEEL), 25), things.MITHRIL: 12, things.ORTHRALITE: 15, things.INSTRAL: 20, things.MISTRAL: 15, things.ORICHALCUM: 30, things.RESONIUM: 16, things.ASTRAL_STEEL: 22, things.VOID_DUST: 1, things.CANVAS: 12, things.LEATHER: 8, **dict.fromkeys((things.HIDE, *things.LININGS), 12), things.GREENS: 1, things.BANDAGE: 1, things.COTTON: 1, things.WOOL: 3, things.CLOTH: 3,
     things.MOLTEN: 100, things.CRUCIBLE: 30, things.FULL_FLASK: 10, things.ARROW: 1, things.FIBRE: 1, things.CORD: 2, things.HERB: 1, things.MUSHROOM: 1, things.BERRIES: 1,
-    things.FLINT: 2, **dict.fromkeys((things.BLASTING, things.FROST_BOMB, things.THERMITE, things.STORM_JAR), 20), **dict.fromkeys((things.STORM_FLUID, things.SULFUR_FLUID, things.CALCITE_FLUID, things.THERMITE_FLUID), 8), **dict.fromkeys((things.BOAT, things.ENGINE, things.BLIMP), 0)}
+    things.HAND_TORCH: 5, things.SLIME_LANTERN: 25, things.CRYSTAL_LANTERN: 30, things.FLINT: 2, **dict.fromkeys((things.BLASTING, things.FROST_BOMB, things.THERMITE, things.STORM_JAR), 20), **dict.fromkeys((things.STORM_FLUID, things.SULFUR_FLUID, things.CALCITE_FLUID, things.THERMITE_FLUID), 8), **dict.fromkeys((things.BOAT, things.ENGINE, things.BLIMP), 0)}
 _GEAR: Final = (25, 45, 40, 38, 36, 18, 22, 30, 22, 45, 24, 32, 36)  # by what it is made of
 _SOFT: Final = 8, 20  # and clothes, of cloth and of leather
 EASILY: Final = 1500  # what anyone carries without noticing: 150 kg, since this is a legend

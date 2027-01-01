@@ -32,6 +32,7 @@ LOOKS: Final[dict[str, tuple[str, Rgb]]] = {
     "wing crystal": ("shard", (150, 110, 190)), "deep crystal": ("shard", (24, 96, 128)), "slime crystal": ("shard", (72, 190, 160)), "horn crystal": ("shard", (206, 170, 92)),
     "amber": ("jewel", (240, 156, 32)), "quartz": ("jewel", (232, 222, 236)),
     "spectral hide": ("sheet", (120, 110, 226)), "frost hide": ("sheet", (188, 218, 240)), "infernal hide": ("sheet", (214, 84, 30)), "greens": ("leaf", (126, 190, 62)), "bandage": ("roll", (232, 224, 204)), "splint": ("splint", (168, 128, 82)),
+    "hand torch": ("torch", (255, 170, 60)), "slime lantern": ("lamp", (110, 226, 170)), "crystal lantern": ("lamp", (255, 132, 54)),
     "cotton": ("tuft", (236, 234, 224)), "wool": ("tuft", (226, 214, 190)), "cloth": ("cloth", (178, 150, 190)),
     "orthralite ore": ("ore", (120, 206, 112)), "instral ore": ("ore", (84, 108, 224)), "astral": ("ore", (255, 242, 186)), "resonium ore": ("ore", (202, 104, 246)),
     "void crystal": ("shard", (96, 62, 152)), "void dust": ("dust", (104, 72, 160)),
@@ -85,6 +86,10 @@ def _material(shape: str, colour: Rgb) -> Image.Image:
             pen.rectangle((13, 8, 14, 10), fill=(250, 226, 130))
             for i in (2, 6, 10):
                 pen.ellipse((i, 10, i + 3, 13), fill=dark, outline=light)
+        case "torch":
+            pen.line((3, 14, 10, 7), fill=(140, 96, 56), width=2)
+            pen.ellipse((8, 2, 14, 9), fill=colour, outline=dark)
+            pen.ellipse((10, 4, 12, 7), fill=(255, 236, 150))
         case "lamp":
             pen.arc((5, 1, 10, 6), 180, 360, fill=(150, 132, 96))
             pen.rectangle((4, 4, 11, 5), fill=(150, 132, 96))

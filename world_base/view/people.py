@@ -10,6 +10,7 @@ import numpy as np
 from ..world.confirm import COUNTERS_NOW, DRIVES, FLOATS, GLIDES, GUARDS, HANGS, PULLS, SAILS, SITS, SLEEPS, WINGS, Intro, Link, Passer, Person
 from ..world.combat import BOW, CASTERS
 from ..world.figures import dressed
+from ..world.lights import bright
 from ..world.metals import glimmer
 from ..world.things import FISTS
 from ..world.planet import apart, home
@@ -119,9 +120,13 @@ class People:
         self.seats: Callable[[int, int], tuple[tuple[int, int, int], float] | None] = lambda _number, _seat: None  # where one sits in a ride
         self.riders: list[tuple[int, int, tuple[int, int, int], float, float]] = []  # who, what on, where, which way they look, and it points
 
+    def carrying(self) -> list[tuple[tuple[int, int, int], float]]:
+        """Where the lights are that the others carry, and how bright."""
+        return [((each.x, each.y, round(each.z) + M), bright(each.now.light)) for each in self._now.values() if each.now.light]
+
     def shining(self) -> list[tuple[tuple[int, int, int], float]]:
         """Who of them gives off light by what they wear, where, and how bright."""
-        return [((each.x, each.y, round(each.z) + M), bright) for each in self._now.values() if (bright := glimmer(each.now.worn))]
+        return [((each.x, each.y, round(each.z) + M), faint) for each in self._now.values() if (faint := glimmer(each.now.worn))]
 
     def advance(self, passed: float) -> None:
         """Work out where everyone is this frame, before anything is drawn: whoever rides with one of them needs to know."""
@@ -186,7 +191,7 @@ class People:
         up = now.doing & COUNTERS_NOW
         pulls = bool(now.doing & PULLS) and not now.doing & (COUNTERS_NOW | GUARDS)
         in_hand = (FISTS, 0, -1) if pulls else (now.held, now.tier, now.shield)
-        figure = dressed(who.species if who else 0, *in_hand, now.worn, who.colours if who else ())
+        figure = dressed(who.species if who else 0, *in_hand, now.worn, who.colours if who else (), now.light)
         had, blade = actor.thrown, None if pulls or now.host else actor.wields(now, heading, time)
         if actor.thrown != had:
             self.swings.append(((x, y, round(z) + M), actor.thrown[-1] / 256))

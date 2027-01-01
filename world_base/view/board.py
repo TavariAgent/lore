@@ -275,6 +275,12 @@ def badge(name: str, side: int) -> Image.Image:
             pen.line((20, 20, 28, 28), fill=(240, 232, 214), width=5)
             pen.ellipse((25, 22, 31, 28), fill=(240, 232, 214))
             pen.ellipse((22, 25, 28, 31), fill=(240, 232, 214))
+        case "lantern":
+            pen.arc((10, 1, 22, 13), 180, 360, fill=(196, 176, 132), width=3)
+            pen.rectangle((7, 8, 25, 11), fill=(196, 176, 132))
+            pen.rectangle((9, 12, 23, 26), fill=(255, 206, 96))
+            pen.rectangle((14, 15, 18, 24), fill=(255, 246, 200))
+            pen.rectangle((7, 27, 25, 30), fill=(196, 176, 132))
         case "bubbles":
             for a, b, r in ((11, 20, 9), (23, 11, 7), (10, 5, 4)):
                 pen.ellipse((a - r, b - r, a + r, b + r), fill=(120, 190, 230, 150), outline=(214, 240, 255), width=2)

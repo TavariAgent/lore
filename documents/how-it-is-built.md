@@ -754,6 +754,8 @@ pictures and the bodies all read the same number, and a new tier or family is on
   tutorial nothing is worse than bronze, so what it hands over never has to be made.
 - **What a metal does by itself** is in `metals.py`, one row for each in `NATURES`, in thousandths for a full suit. A rule asks `metals.less(life.worn, word, amount)`. What goes a few grains at a time, as running does, asks `less_of`, or it would be rounded away.
   **Mana and focus are only spent by `Life.spend_magic`,** and stamina by `Life.spend`, so nothing goes past them. `Threat.magic` says whether a spell did it: what flies and is not an arrow, a bolt, and what a spirit lent to claws or a blade. Lava, gas and bombs are not magic, however hot.
+- **The light one carries** is in `lights.py`, one row for each in `LIGHTS`. `Life.light` says which burns, and a field for each how many seconds it still has. `needs.live` counts them on both sides, so the
+  server knows who has a light. The others get it in `Passer.light`. How bright it is matters only to the eye.
 - **Armour** takes its share by `40 / (40 + guard)`, so more always helps and never makes anyone safe.
 - **A piece of gear is still one number.** Its plain self is the low 12 bits. Above them, by turns, lie its quality, its slots, up to three gems with what each turned out to do and how strongly, and its
   wear (`Make`). So a magical sword goes through bags, chests, wire and save like any other. `make_of` takes it apart, `.number` puts it together, and `real` says whether there can be such a thing.

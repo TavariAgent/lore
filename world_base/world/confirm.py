@@ -316,6 +316,7 @@ class Passer:
     beasts: tuple[int, ...] = ()  # the guardians that watch over them while they sleep, 1 + kind * 4 + rank
     held_at: tuple[int, ...] = ()  # which way a weapon is held back, as `blade.angles`, while one is
     stroke: tuple[int, ...] = ()  # and their last swing, for a moment: its tick, from where, to where, and how hard
+    light: int = 0  # what they carry that burns: see lights.py
 
 
 @dataclass(frozen=True, slots=True)
@@ -962,7 +963,7 @@ class Server:
                  | WINGS * life.wings | PULLS * bool(life.dragging))
         return Passer(number, body.x, body.y, body.z, guest.facing.heading, guest.facing.pitch, life.held, doing,
                       max(life.vigour, 0) * 256 // max(life.most_vigour, 1), *in_arms(life), life.worn, life.host if life.riding == 4 else 0,
-                      life.seat, round(math.atan2(life.way_x, life.way_y) / math.tau * 65536) % 65536, (), *self._wields(person))
+                      life.seat, round(math.atan2(life.way_x, life.way_y) / math.tau * 65536) % 65536, (), *self._wields(person), life.light)
 
     @staticmethod
     def _dozer(number: int, each: sleepers.Sleeper) -> Passer:

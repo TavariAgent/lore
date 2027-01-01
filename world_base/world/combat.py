@@ -134,6 +134,7 @@ class Event(Enum):
     SPRAINED = auto()  # and a long fall lame
     BROKE = auto()  # a bone: the number is 1 for an arm, 2 for a leg
     DAZED = auto()  # a blow to the head: the number is how badly, see injuries.py
+    DARK = auto()  # their light went out
     SHOVED = auto()  # something pushed them along: the number is how fast, in steps a second
 
 
@@ -587,7 +588,7 @@ def fall(who: Person) -> None:
     piece may stand guard over the rest, or not let them go at all: see wards.py."""
     life, body = who.life, who.body
     life.falls += 1
-    life.riding = life.host = life.sitting = life.dragging = 0
+    life.riding = life.host = life.sitting = life.dragging = life.light = 0
     life.shoved_x = life.shoved_y = 0
     if life.sheet:
         runes.let_go(life)

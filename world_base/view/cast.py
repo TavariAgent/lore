@@ -419,7 +419,7 @@ class Cast:
         me, own = self._me, self._own
         body, life = me.body, me.life
         pulls = self._pulled() if self._hands_rest(moves, time) else None
-        figure = dressed(life.species, life.held, *in_arms(life), life.worn, self.colours) if pulls is None else dressed(life.species, FISTS, 0, -1, life.worn, self.colours)
+        figure = dressed(life.species, life.held, *in_arms(life), life.worn, self.colours, life.light) if pulls is None else dressed(life.species, FISTS, 0, -1, life.worn, self.colours, life.light)
         # Not from the body: that moves 64 times a second, and most frames of a fast screen would see it stand still.
         now, was = (body.x, body.y, eye[0] - body.x, eye[1] - body.y), self._was
         east, north = apart(*was[:2], *now[:2])
@@ -523,7 +523,7 @@ def _pale(figure: Figure, old: int) -> Figure:
 
 def _below(figure: Figure, arms: bool = False) -> Figure:
     """What one sees of oneself: everything but the head, wings, the `arms` unless they are down there too, and what hangs from those."""
-    gone, kept = {"head", "wing_left", "wing_right", *(() if arms else ("arm_left", "arm_right"))}, figure.parts
+    gone, kept = {"head", "torch", "wing_left", "wing_right", *(() if arms else ("arm_left", "arm_right"))}, figure.parts
     while any(part.on in gone and part.name not in gone for part in kept):
         gone |= {part.name for part in kept if part.on in gone}
     return replace(figure, parts=tuple(part for part in kept if part.name not in gone))

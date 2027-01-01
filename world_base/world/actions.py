@@ -10,7 +10,7 @@ import numpy as np
 from .arms import DRAW, shot, swung
 from .blade import LOOK, Arc, Way, dot, is_look, length, meets, throw
 from .body import EYE, TICKS, UNIT, Intent, advance, push
-from . import blows, grass, guardians, injuries, leaps, mods, needs, points, rides, runes, skills, spirits, wagons
+from . import blows, grass, guardians, injuries, leaps, lights, mods, needs, points, rides, runes, skills, spirits, wagons
 from .cells import Removal
 from .combat import (BEADS, BOW, CASTERS, COUNTERS, DAGGERS, EMBER_STAFF, FISTS, FLOW, GREATSWORD, IN_HAND, MELEE, MOSS_STAFF, MOST_FLOW,
                      ONE_HANDED, SWORDS, TIDE_STAFF, WAND, Blow, Event, Felt, Rite, breathe, cut, rise, set_on, suffer, use_up)
@@ -357,6 +357,15 @@ def wield(who: Person, which: int) -> bool:
     life.held, life.cocked, life.flow = which, -1, 0
     life.raised = -1000  # a counter goes down with the weapon that raised it
     who.ready = max(who.ready, who.tick + TICKS // 4)
+    return True
+
+
+@confirm
+def shine(who: Person, which: int) -> bool:
+    """Light one of what they carry, by its number in lights.py, or with 0 put it out."""
+    if which == who.life.light or not (which == 0 or 0 < which <= len(lights.LIGHTS) and lights.could(who.life, which)):
+        return False
+    who.life.light = which
     return True
 
 

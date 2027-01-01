@@ -19,7 +19,7 @@ from .things import ARMOUR, ORB, RUNE, TIERS, broken, family_of, tier_of
 SUIT: Final = len(ARMOUR)  # pieces
 DIFFUSION: Final = 100  # the Magic Diffusion Rating of a full suit of orichalcum: 10%
 LIFTS: Final = 50  # percent that the modifiers on a piece of astral-steel are stronger
-SHINES: Final = 0.34  # how bright a full suit of it is. A lantern in a mine is 0.55, and the one in one's hand 1.5
+SHINES: Final = 0.34  # how bright a full suit of it is. A lantern in a mine is 0.55, and what one carries 1 and more
 
 
 class Gift(NamedTuple):

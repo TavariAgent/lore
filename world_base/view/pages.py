@@ -11,7 +11,7 @@ from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
-from ..world import blows, charges, creatures, energy, gems, heavens, injuries, metals, mods, needs, runes, skills, sleepers, things, tonics, totems, wagons, wards
+from ..world import blows, charges, creatures, energy, gems, heavens, injuries, lights, metals, mods, needs, runes, skills, sleepers, things, tonics, totems, wagons, wards
 from ..world.actions import to_hand, wield
 from ..world.air import DEGREE
 from ..world.bars import BARS
@@ -53,6 +53,8 @@ WOODEN, STONY = -3, -2  # where a bar would stand: gear of wood, and gear of sto
 
 def of_metal(recipe: Recipe) -> int:
     """The bar that something is made of, which is what long pages are sorted by. `WOODEN` and `STONY` stand for what came before metal, and 0 for all that is no gear and has no metal in it."""
+    if recipe.makes in lights.BY_THING:
+        return 0  # the steel in a lantern is not what one looks for it by
     if recipe.makes >= GEAR and family_of(recipe.makes) != things.ORB:
         return STUFF[tier_of(recipe.makes)] if tier_of(recipe.makes) > 1 else WOODEN + tier_of(recipe.makes)
     return next((thing for thing, _ in recipe.of if thing in STUFF[2:]), 0)
@@ -355,6 +357,13 @@ class Menu:
             out.append(Entry(f"Throw this one with {KEYS.spell('throw')}", do=partial(setattr, self.game, "bomb", thing), on=self.game.bomb == thing))
         if thing in things.LININGS:
             out.append(Entry("Work it into a piece of gear as you make it, or throw it at one in the smithy.", ink=GOLD, size=14))
+        if which := lights.BY_THING.get(thing, 0):
+            each, lasts_ = lights.LIGHTS[which - 1], lights.seconds(life, which)
+            out.append(Entry(f"Burns {each.lasts // 60} minutes" + ("." if each.fuel == thing else f" for each {called(each.fuel).lower()} in your bag."), ink=GOLD, size=14))
+            out.append(Entry("Lasts", f"{lasts_ // 3600} h {lasts_ % 3600 // 60} min" if lasts_ >= 3600 else f"{(lasts_ + 59) // 60} min" if lasts_ else "nothing to burn", ink=INK if lasts_ else FAINT))
+            if lasts_:
+                lit = life.light == which
+                out.append(Entry("Put it out" if lit else "Light it", KEYS.spell("lantern"), do=partial(self.game.light_up, 0 if lit else which), on=lit))
         if thing in creatures.FLUIDS:
             out.append(Entry("What is left of a sprite. A cauldron makes something of it.", ink=GOLD, size=14))
         if family == things.ORB:
@@ -867,6 +876,7 @@ class Menu:
                   "Everything else is stamina: a full swipe hits hardest and costs most."),
                  ("Recover", f"Nothing comes back by itself. Sit with {spell('meditate')} until it has. Stay longer, and the spirits come."),
                  ("Gather and make", f"Hold {spell('use')} on what grows. Trees want an axe, ore and boulders a pick, soil a shovel. {spell('craft')} shows what can be made. A bench, a furnace and an anvil are built like walls."),
+                 ("Have a light", f"Cotton, jelly and a stick make a hand torch, and {spell('lantern')} lights it. Later there are lanterns, which burn jelly or ember crystals."),
                  ("Stay alive", f"{spell('condition')} shows food, water, breath, poison and warmth, and what is in the air. Drink from lakes, cook over a campfire, and do not stand in the steam."),
                  ("Get around", f"{spell('ride')} gets into a boat, onto an engine, into a blimp, or into a friend's. In a blimp jump rises and {spell('down')} sinks: another height has another wind, and high up it is fast. {spell('cruise')} holds course."),
                  ("Carry", f"Stone and wood are heavy. Build a wagon, fill it, and pull it with {spell('take')}. It comes aboard with you, too. Who carries more than half of what they can, and eats and drinks, grows stronger by the hour."),

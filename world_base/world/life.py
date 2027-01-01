@@ -163,6 +163,10 @@ class Life:
     toxin: int = 0  # here nothing is best
     chill: int = 0  # how far from as warm as a body should be: below nothing is cold, above is hot
     survival: int = 0  # 1 if nothing is given to them: see to_hand
+    light: int = 0  # which light of theirs burns, or 0: see lights.py
+    torch_left: int = 0  # and for how many seconds more, before the next of its fuel
+    slime_left: int = 0
+    ember_left: int = 0
     steam: int = 0  # how many steps the spirit in their engine still drives: see rides.py
     toil: int = 0  # stamina spent that the body has not yet paid for in food and water: see needs.py
     burn: int = 0  # and what is owed of either that is not yet a 64th of a point

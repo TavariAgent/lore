@@ -56,7 +56,7 @@ All of these can be changed on the Settings page (Tab).
 | **Tab, I, K** | the menus, your bag, crafting |
 | Enter or Y | say something to everyone |
 | V | see yourself from outside. From within, look down to see your body |
-| T | lantern |
+| T | your light, on and off |
 | N | sound on or off. The Settings page has it too, and on a desktop with the installer it has two sets of sounds to choose from |
 | O | depth in the ground near you and half of the grass, on or off. Off is easier on the graphics card |
 | Esc | close what is open. With nothing open: help, and the way out |
@@ -121,7 +121,7 @@ The starts are months of running apart, and there are no portals. To play with a
 - **It gets cold with height,** by 18 degrees a kilometre. From about 700 m up lakes are frozen in the cool lands, and from 1,900 m everywhere. You can walk on them.
 - **Jungle and forest** are bumpy, full of bulges and pits. Desert is smooth.
 - **Caverns** open beside some of the caves, and are large enough to get lost in. Some have no way out but digging, so bring
-  a lantern (T). Slimes like them.
+  a light (T). Slimes like them.
 
 - **Old mines** run through the great mountains, two galleries deep, with frames, rails and lanterns that somebody left burning. Whoever dug them laid ore and
   gems bare along the way.
@@ -194,7 +194,7 @@ does each second is both together. So a wisp of boiling steam is harmless, and s
 ### Days, nights and weather
 
 - **A day lasts half an hour.** The sun rises in the east, wherever that is from where you stand, and it is night on the far side of the planet. Nights are a little shorter than days, and colder, most of all where it is dry. **U** shows what time it is.
-- **Two moons** light most nights: the Old Moon takes nine days from full to full, the smaller Ember Moon five. Now and then both are dark. Then take a lantern (T).
+- **Two moons** light most nights: the Old Moon takes nine days from full to full, the smaller Ember Moon five. Now and then both are dark. Then take a light (T).
 - **It rains** more often where the land is wet, in showers of some minutes. Below zero it snows. Rain makes you colder. A roof or a cave keeps all of it off, a tree more than half.
 - **Toxic rain** is rare, and doesn't last long. The sky turns green before it falls: that is your time to find a roof. Out in the open it takes two minutes or so to do harm. Herbs take the poison out again.
 
@@ -903,6 +903,16 @@ On a server everybody gets a home, unless whoever runs it said `homes = no`. A w
 | stone wall | bricks | four times as long as wood |
 | **iron wall, floor, door** | 6 to 10 iron, some with stone | over fifty times: five minutes for a good axe |
 | **steel wall, door** | 6 to 10 steel | over 150 times: a quarter of an hour, and all the while it can be heard |
+
+**The light you carry** has to be made, and T lights it. It burns what is in your bag, one after another, and keeps what is left while it is out. Everybody sees it on you.
+
+| | Made of | Burns |
+|---|---|---|
+| Hand torch | 2 cotton, 1 jelly and 2 sticks make two, by hand | itself, for 10 minutes. Water puts it out |
+| Slime lantern | 2 steel, 2 glass, at a bench, Crafting 15 | jelly, 5 minutes for each |
+| Crystal lantern | an ember crystal, 4 steel, 4 glass, at a bench, Crafting 30 | ember crystals, an hour for each. It is the brightest |
+
+A night is some twelve minutes. Slimes leave jelly, and those with fire in them leave ember crystals.
 
 **Light** comes from torches, wall torches, braziers and campfires, and whatever hunts at night keeps 24 m away from it. You can cook on a brazier.
 

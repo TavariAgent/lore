@@ -204,27 +204,39 @@ STUFFS: Final[tuple[Colour, ...]] = (  # wood, stone or leather, bronze, iron, s
     # and orthralite, instral, mistral, orichalcum, resonium, astral-steel, darksteel
     (0.55, 0.38, 0.22), (0.48, 0.47, 0.46), (0.78, 0.52, 0.26), (0.60, 0.60, 0.63), (0.78, 0.82, 0.88), (0.52, 0.86, 0.94),
     (0.42, 0.72, 0.42), (0.26, 0.34, 0.74), (0.40, 0.60, 0.98), (0.94, 0.40, 0.34), (0.74, 0.38, 0.92), (0.99, 0.94, 0.74), (0.34, 0.30, 0.45))
+_LANTERN: Final = Part("light", (3.5, 3, 14), (  # on the belt, before the hip
+    Box(2, 3, 10, 5, 6, 11, LEATHER), Box(2, 3, 11, 5, 6, 14, GEM), Box(2, 3, 14, 5, 6, 15, LEATHER)), "body")
+_TORCH: Final = Part("shield", (-5.5, 0, 12), (Box(-6, -3, 12, -5, 7, 13, LEATHER), Box(-7, 7, 11, -4, 10, 14, GEM)), "arm_left")
+_BEHIND: Final = Part("torch", (5, -4, 18), (Box(5, -5, 13, 6, -4, 27, LEATHER), Box(4, -6, 27, 7, -3, 30, GEM)), "body")  # where it goes while both hands are full
+_BURNS: Final[dict[int, Colour]] = {1: (1.0, 0.70, 0.28), 2: (0.52, 1.0, 0.72), 3: (1.0, 0.50, 0.18)}  # by what burns: see lights.py
 GEMS: Final[dict[int, Colour]] = {5: (1.0, 0.42, 0.12), 6: (0.25, 0.60, 1.0), 7: (0.45, 0.95, 0.35)}
 
 
 @lru_cache(maxsize=512)
-def dressed(species: int, held: int, tier: int, shield: int, worn: tuple[int, ...], colours: tuple[int, ...] = ()) -> Figure:
-    """Somebody with what they hold and wear. `tier` is how good the weapon is, `shield` how good that is, or -1 for none.
+def dressed(species: int, held: int, tier: int, shield: int, worn: tuple[int, ...], colours: tuple[int, ...] = (), light: int = 0) -> Figure:
+    """Somebody with what they hold and wear. `tier` is how good the weapon is, `shield` how good that is, or -1 for none, `light` what burns on them.
     Colours are eight of 0xRRGGBB, or none for the species' own."""
-    return armed(BODIES[species % len(BODIES)], held, tier, shield, worn, colours)
+    return armed(BODIES[species % len(BODIES)], held, tier, shield, worn, colours, light)
 
 
-def armed(body: Figure, held: int, tier: int, shield: int, worn: tuple[int, ...], colours: tuple[int, ...] = ()) -> Figure:
+def armed(body: Figure, held: int, tier: int, shield: int, worn: tuple[int, ...], colours: tuple[int, ...] = (), light: int = 0) -> Figure:
     """The same for any body with the joints of a person."""
     right, left = IN_HANDS.get(held, IN_HANDS[9])
     worn = tuple(plain(thing) for thing in worn)
     parts = [right, left or (SHIELD_PART if shield >= 0 else _EMPTY_LEFT)]
+    if light > 1:
+        parts.append(_LANTERN)
+    elif light:
+        if left is None and shield < 0:
+            parts[1] = _TORCH
+        else:
+            parts.append(_BEHIND)
     for thing in worn:
         parts += (WORN_PARTS if tier_of(thing) else ROBES).get(family_of(thing), ())
     best = max([shield, *(tier_of(thing) for thing in worn)], key=lambda each: RANK[each] if each >= 0 else -1)
     own = [((c >> 16) / 255, (c >> 8 & 255) / 255, (c & 255) / 255) for c in colours[:8]] or list(body.palette[:8])
     own += list(body.palette[len(own):8])
-    palette = (*own, STUFFS[max(tier, 0)], STUFFS[max(best, 0)], GEMS.get(held, (0.9, 0.9, 0.9)))
+    palette = (*own, STUFFS[max(tier, 0)], STUFFS[max(best, 0)], GEMS.get(held, _BURNS.get(light, (0.9, 0.9, 0.9))))
     clad = body.wearing(*parts)
     if any(part.name == "coat" for part in parts):  # it hides the plate of a belly, and lies in the same plane, where both would flicker
         clad = replace(clad, parts=tuple(part for part in clad.parts if part.name != "plate"))

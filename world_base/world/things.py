@@ -31,7 +31,8 @@ MATERIALS: Final = (
     "war draught", "hunt draught", "mind draught", "work draught", "forge draught",
     "cotton", "wool", "cloth",
     "orthralite ore", "instral ore", "astral", "resonium ore", "void crystal", "void dust",
-    "orthralite bar", "instral bar", "mistral bar", "orichalcum bar", "resonium bar", "astral-steel bar", "darksteel bar")  # new ones go last: a bag in a save knows them by number
+    "orthralite bar", "instral bar", "mistral bar", "orichalcum bar", "resonium bar", "astral-steel bar", "darksteel bar",
+    "hand torch", "slime lantern", "crystal lantern")  # new ones go last: a bag in a save knows them by number
 (NOTHING, WOOD, STICK, FIBRE, STONE, FLINT, HERB, MUSHROOM, BERRIES, HIDE, BONE, JELLY, EARTH, COAL, COPPER_ORE, TIN_ORE, IRON_ORE,
  MITHRIL_ORE, PLANK, CORD, LEATHER, BRICK, CHARCOAL, COPPER, BRONZE, IRON, STEEL, MITHRIL, ARROW, RED, GREEN, BLUE, EMBER_GLASS,
  TIDE_GLASS, MOSS_GLASS, VOLCANIC, GLASS, CRUCIBLE, MOLTEN, BOAT, ENGINE, LAMP,
@@ -43,7 +44,8 @@ MATERIALS: Final = (
  WAR_DRAUGHT, HUNT_DRAUGHT, MIND_DRAUGHT, WORK_DRAUGHT, FORGE_DRAUGHT,
  COTTON, WOOL, CLOTH,
  ORTHRALITE_ORE, INSTRAL_ORE, ASTRAL, RESONIUM_ORE, VOID_CRYSTAL, VOID_DUST,
- ORTHRALITE, INSTRAL, MISTRAL, ORICHALCUM, RESONIUM, ASTRAL_STEEL, DARKSTEEL) = range(len(MATERIALS))
+ ORTHRALITE, INSTRAL, MISTRAL, ORICHALCUM, RESONIUM, ASTRAL_STEEL, DARKSTEEL,
+ HAND_TORCH, SLIME_LANTERN, CRYSTAL_LANTERN) = range(len(MATERIALS))
 
 LININGS: Final = (SPECTRAL_HIDE, FROST_HIDE, INFERNAL_HIDE)  # what may be worked into a piece as it is made: see gems.forged
 
@@ -394,7 +396,9 @@ RECIPES: Final = (
     Recipe(MISTRAL, 2, ((INSTRAL, 1), (MITHRIL, 1)), "furnace", "smithing", 58, 300), Recipe(ORICHALCUM, 2, ((ORTHRALITE, 1), (INSTRAL, 1)), "furnace", "smithing", 58, 300),
     Recipe(RESONIUM, 1, ((RESONIUM_ORE, 4),), "furnace", "smithing", 80, 600), Recipe(ASTRAL_STEEL, 1, ((ASTRAL, 2), (STEEL, 1)), "furnace", "smithing", 80, 480),
     Recipe(VOID_DUST, 2, ((VOID_CRYSTAL, 1),), "bench", "crafting", 5), Recipe(DARKSTEEL, 1, ((VOID_DUST, 1), (STEEL, 1)), "furnace", "smithing", 22, 120),
-    *_gear(_DEEP), *_mauls(_DEEP))
+    *_gear(_DEEP), *_mauls(_DEEP),
+    Recipe(HAND_TORCH, 2, ((COTTON, 2), (JELLY, 1), (STICK, 2)), "", "crafting"), Recipe(SLIME_LANTERN, 1, ((STEEL, 2), (GLASS, 2)), "bench", "crafting", 15),  # see lights.py
+    Recipe(CRYSTAL_LANTERN, 1, ((EMBER_CRYSTAL, 1), (STEEL, 4), (GLASS, 4)), "bench", "crafting", 30))
 
 
 def known(life: Life, recipe: Recipe) -> bool:

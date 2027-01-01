@@ -21,7 +21,7 @@ DOES: Final[dict[str, tuple[str, int]]] = {
     "build": ("Build", glfw.KEY_B), "turn": ("Turn a piece, or set up a totem", glfw.KEY_R), "unbuild": ("Take a piece down, or an outline away", glfw.KEY_X),
     "snap": ("Building: pieces join what is there, or not", glfw.KEY_GRAVE_ACCENT),
     "lock": ("Lock, or pick a lock", glfw.KEY_Z), "meditate": ("Sit and meditate", glfw.KEY_M), "legend": ("Call a legend", glfw.KEY_G),
-    "view": ("See yourself", glfw.KEY_V), "lantern": ("Lantern", glfw.KEY_T), "sound": ("Sound on or off", glfw.KEY_N),
+    "view": ("See yourself", glfw.KEY_V), "lantern": ("Your light, on and off", glfw.KEY_T), "sound": ("Sound on or off", glfw.KEY_N),
     "relief": ("Depth in the ground, on or off", glfw.KEY_O),
     "ride": ("Get into a boat, a blimp, an engine or a friend's, or off", glfw.KEY_J),
     "cruise": ("Hold course: ahead at full speed until you steer", glfw.KEY_COMMA),
