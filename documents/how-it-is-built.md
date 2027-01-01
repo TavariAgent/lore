@@ -754,6 +754,9 @@ pictures and the bodies all read the same number, and a new tier or family is on
   tutorial nothing is worse than bronze, so what it hands over never has to be made.
 - **What a metal does by itself** is in `metals.py`, one row for each in `NATURES`, in thousandths for a full suit. A rule asks `metals.less(life.worn, word, amount)`. What goes a few grains at a time, as running does, asks `less_of`, or it would be rounded away.
   **Mana and focus are only spent by `Life.spend_magic`,** and stamina by `Life.spend`, so nothing goes past them. `Threat.magic` says whether a spell did it: what flies and is not an arrow, a bolt, and what a spirit lent to claws or a blade. Lava, gas and bombs are not magic, however hot.
+- **Cliffs** are drawn and not built: the land is as it was, so the server knows nothing of them. `blocks` in the ground shader is cell noise in three directions, hashed from the quad and the height, so it neither stretches
+  nor shows a seam. It looks at eight cells and not at twenty-seven, and the layers of grass and soil a cliff hides are not looked up, which pays for it. It begins at about 47 degrees (`bluff`). `plants.CLIFF` ends what grows
+  at 45, so that the two do not overlap: a test compares them.
 - **The void** is a theme like the others: three rows in `mods.MODS` with the tag `void`. `metals.lifted` makes them stronger on mistral. Whatever asks how well somebody is hidden asks `mods.unseen`, which the server
   works out twice a second into `Wild.faint`, and a creature looks with `Wild.notices`. What a spell loses is `mods.diffusion`, metals and modifiers together.
 - **The light one carries** is in `lights.py`, one row for each in `LIGHTS`. `Life.light` says which burns, and a field for each how many seconds it still has. `needs.live` counts them on both sides, so the

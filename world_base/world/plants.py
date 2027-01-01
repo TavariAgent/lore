@@ -70,6 +70,9 @@ TREE_LINE_M: Final = 3200  # nothing with leaves above this
 _SEA_ORES: Final = (("copper", 14, 3), ("tin", 12, 3), ("iron", 16, 15), ("mithril", 3, 250))
 RICH_M: Final = 60
 CORAL_M: Final = (50, 110)  # it thins out over these: too little light
+BOULDERS: Final = 4  # chances of 256 on rocky land. There were ten times as many, and the faces of cliffs are drawn instead: see `bluff` in view/shaders.py
+BARE: Final = 40  # and of so many of those spots nothing else makes use
+CLIFF: Final = STEPS_PER_M << QUAD_BITS - 10  # a quad that climbs this much is at 45 degrees. From there on there is only ore, and two degrees on it is a cliff
 SEA_BED_M: Final = 500  # nobody looks for anything below this
 _REEF: Final = 28  # quads from one reef to the next, about
 
@@ -132,15 +135,15 @@ def plot(seed: int, across: int, along: int) -> Plot:
                     continue
                 c00, c10, c01, c11 = (int(heights[a + p, b + q]) for p, q in ((0, 0), (1, 0), (0, 1), (1, 1)))
                 u, v = x & (1 << QUAD_BITS) - 1, y & (1 << QUAD_BITS) - 1
-                rise = (c10 - c00) * u + (c11 - c10) * v if u >= v else (c01 - c00) * v + (c11 - c01) * u
-                z = c00 + (rise >> QUAD_BITS)  # the same two triangles as ground.py
+                over, up = (c10 - c00, c11 - c10) if u >= v else (c11 - c01, c01 - c00)
+                z = c00 + (over * u + up * v >> QUAD_BITS)  # the same two triangles as ground.py
                 steep = max(c00, c10, c01, c11) - min(c00, c10, c01, c11)
                 if z < 0 and not water[a, b]:
                     kind = _below(place, roll & 0xFF, -z, steep, int(reefs[a, b]))
                 elif z < int(water[a, b]) + STEPS_PER_M // 8:
                     continue  # nothing grows in a lake
                 else:
-                    kind = _what(place, roll & 0xFF, z, steep, int(humidity[a, b]), int(wild[a, b]), roll >> 50, bool(bare[a, b]))
+                    kind = _what(place, roll & 0xFF, z, steep, int(humidity[a, b]), int(wild[a, b]), roll >> 50, bool(bare[a, b]), over * over + up * up >= CLIFF * CLIFF)
                 if kind is None or cold[a, b] >= terrain.FROZEN // 2 and kind != "stone" and KINDS[BY_NAME[kind]].tool != "pick":
                     continue  # and nothing with leaves at the poles
                 shape, turn = (roll >> 40 & 0xFF) % SHAPES, roll >> 48 & 3
@@ -167,7 +170,7 @@ def _ore(fine: int, z: int) -> str | None:
     return _pick(here, fine * sum(share for _, share in here) // OPEN)
 
 
-def _what(place: int, luck: int, z: int, steep: int, humidity: int, wild: int, more: int, bare: bool = False) -> str | None:
+def _what(place: int, luck: int, z: int, steep: int, humidity: int, wild: int, more: int, bare: bool = False, cliff: bool = False) -> str | None:
     if z < 2 * STEPS_PER_M:
         return None
     biome = by_humidity(humidity)
@@ -176,14 +179,16 @@ def _what(place: int, luck: int, z: int, steep: int, humidity: int, wild: int, m
     elif z >= 900 * STEPS_PER_M and humidity >= terrain.ARID:
         biome = Biome.TUNDRA
     rocky = wild > ONE // 3
-    if place == 1 and rocky and luck < 40 and steep < 6 * STEPS_PER_M:
-        return "boulder"
+    if place == 1 and rocky and luck < BARE and steep < 6 * STEPS_PER_M:
+        return "boulder" if luck < BOULDERS and not cliff else None
     if place == 2 and (rocky or bare):
         name = _ore(luck << 6 | more >> 8 & 63, z)
         if name is not None:
             return name
         if rocky:
             luck = more & 0xFF
+    if cliff:
+        return None
     if z > TREE_LINE_M * STEPS_PER_M or steep > 5 * STEPS_PER_M:
         return "stone" if place and luck < 20 and steep < 6 * STEPS_PER_M else None
     if place == 0:

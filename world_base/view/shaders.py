@@ -1017,6 +1017,39 @@ void lay(inout Skin under, int which, float share, vec3 tint) {
     under.form = mix(under.form, over.form, part);
 }
 
+// The face of a cliff is broken into blocks: cells that crowd each other, in all three directions, so they neither stretch nor show a seam
+// however the rock is turned. Each is worked out from the hash of where it is, and is the same for everybody. `size` in quads. Their middles
+// keep to the middle of their cells, so only eight have to be looked at and not twenty-seven. Changes how the rock leans and how much light
+// gets there, and says by how much it is brighter or darker.
+float blocks(int size, float share, inout vec3 normal, inout float corner) {
+    vec3 scale = vec3(1.0, 1.0, 0.25) / float(size);
+    float blur = max(length(over_x * scale), length(over_y * scale));
+    share *= 1.0 - smoothstep(0.22, 0.60, blur);        // gone before it shimmers
+    if (share < 0.004) return 1.0;
+    vec3 at = vec3(vec2(v_first % size) + v_quad, v_height * 0.25) / float(size) - 0.5;
+    ivec3 cell = ivec3(floor(at)), whole = ivec3(v_first / size, size * 64) + cell;
+    vec3 part = at - vec3(cell), way = vec3(0.0);
+    float near = 9.0, next = 9.0;
+    uint mine = 0u;
+    uvec2 floors = uvec2(hash(uvec2(whole.z + 65536, 77)), hash(uvec2(whole.z + 65537, 77))) >> 8;
+    for (int i = 0; i < 8; i++) {
+        ivec3 step_ = ivec3(i & 1, i >> 1 & 1, i >> 2);
+        uint luck = hash(uvec2(whole.xy + step_.xy) + floors[step_.z]);
+        vec3 to = vec3(step_) + 0.35 * (vec3(luck & 1023u, luck >> 10 & 1023u, luck >> 20 & 1023u) / 511.5 - 1.0) - part;
+        float far = dot(to, to);
+        if (far < near) { next = near; near = far; way = to; mine = luck; }
+        else next = min(next, far);
+    }
+    float gap = sqrt(next) - sqrt(near), rim = 1.0 - smoothstep(0.02, 0.20, gap);
+    mine = hash(uvec2(mine, size + 5));
+    vec3 lean = vec3(mine & 255u, mine >> 8 & 255u, mine >> 16 & 255u) / 127.5 - 1.0;
+    lean = 0.30 * lean - 0.60 * rim * way;              // each is broken off at a slant of its own, and round at its edges
+    lean = vec3(quarter(lean.xy, v_turn), lean.z);
+    normal = normalize(normal + share * (lean - normal * dot(lean, normal)));
+    corner *= mix(1.0, 0.45 + 0.55 * smoothstep(0.0, 0.13, gap), share);
+    return mix(1.0, (0.86 + 0.28 * float(mine >> 24) / 255.0) * (0.60 + 0.40 * smoothstep(0.0, 0.07, gap)), share);
+}
+
 // Follow the look into the relief until it meets something.
 vec2 sunk(int which, vec3 look, float tall) {
     float often = OFTEN[which], steps = mix(20.0, 8.0, look.z);
@@ -1085,6 +1118,9 @@ void main() {
     float to_crater = length(v_flat.xy - crater.xy);
     float ashen = smoothstep(crater.z, crater.z * 0.82, to_crater + crater.z * 0.16 * (wide - 0.5));     // and but for the volcano, where it melts
     snowy *= 1.0 - ashen;
+    vec2 inland = min(vec2(v_first) + v_quad, vec2(FACE - v_first) - v_quad);      // the next face of the planet has blocks of its own
+    float bluff = v_cut == 1 ? 0.0 : smoothstep(0.305, 0.345, 1.0 - normal.z + 0.03 * (near - 0.5)) * smoothstep(0.0, 8.0, min(inland.x, inland.y));   // from about 47 degrees on
+    snowy *= 1.0 - 0.85 * bluff;
     float ravine = v_climate.z * (0.35 + 0.6 * smoothstep(0.01, 0.06, steep));
     float edge = v_under + 0.35 * (near - 0.5), stony = smoothstep(1.7, 2.3, edge);
 
@@ -1103,7 +1139,7 @@ void main() {
             if (shares[i] > 0.5) { most = whose[i]; even = 1.0; }
             even = min(even, abs(2.0 * shares[i] - 1.0));
         }
-        float tall = TALL[most] * sharp * smoothstep(0.0, 0.5, even);
+        float tall = TALL[most] * sharp * smoothstep(0.0, 0.5, even) * (1.0 - bluff);
         vec3 look = vec3(dot(toward, east), dot(toward, north), dot(toward, normal));
         if (tall > 0.004 && look.z > 0.02) uv = sunk(most, look, tall);
     }
@@ -1113,15 +1149,27 @@ void main() {
     stain = mix(stain, vec3(0.74, 0.88, 0.68), smoothstep(0.60, 0.80, humid));
     Skin skin;
     if (v_cut == 0) {
-        skin = skin_of(GRASS);
-        lay(skin, DRY, parched, vec3(1.0));
+        float open_ = bluff > 0.996 ? 0.0 : 1.0;    // what a cliff hides altogether is not looked up
+        if (open_ > 0.0) skin = skin_of(GRASS); else skin = Skin(vec3(0.0), vec4(0.5));
+        lay(skin, DRY, parched * open_, vec3(1.0));
         skin.colour *= mix(vec3(1.0), vec3(0.72, 0.88, 0.64), smoothstep(0.54, 0.64, humid));      // forest
         skin.colour *= mix(vec3(1.0), vec3(0.62, 0.95, 0.72), smoothstep(0.68, 0.78, humid));      // jungle
         skin.colour *= mix(vec3(1.0), vec3(0.58, 0.62, 0.50), smoothstep(0.55, 0.60, humid) * smoothstep(24.0, 16.0, v_height));  // swamp
-        lay(skin, DRY, tundra, vec3(0.86, 0.92, 0.94));
-        lay(skin, DIRT, bare, vec3(1.0));
-        lay(skin, SAND, beach, vec3(1.0));
-        lay(skin, ROCK, rocky, stain);
+        lay(skin, DRY, tundra * open_, vec3(0.86, 0.92, 0.94));
+        lay(skin, DIRT, bare * open_, vec3(1.0));
+        lay(skin, SAND, beach * open_, vec3(1.0));
+        lay(skin, ROCK, rocky * open_, stain);
+        if (bluff > 0.004) {        // its picture stands upright, or it would be drawn out from top to bottom
+            vec2 flat_uv = uv, flat_x = uv_x, flat_y = uv_y;
+            bool other = facing.x > facing.y;
+            uv = vec2(other ? uv.y : uv.x, v_height / 4.0);
+            uv_x = side_x + vec2(other ? uv_x.y : uv_x.x, 0.0);
+            uv_y = side_y + vec2(other ? uv_y.y : uv_y.x, 0.0);
+            Skin face = skin_of(ROCK);
+            uv = flat_uv; uv_x = flat_x; uv_y = flat_y;
+            skin.colour = mix(skin.colour, face.colour * stain, bluff);
+            skin.form = mix(skin.form, vec4(0.5, 0.5, face.form.zw), bluff);
+        }
         if (ravine > 0.004) {       // ravines show their beds, seen from the side
             float bands = 0.5 + 0.5 * sin(v_height * 0.8 + 5.0 * near) * (1.0 - smoothstep(0.8, 3.0, abs(over_x.z) + abs(over_y.z)));
             vec2 flat_uv = uv, flat_x = uv_x, flat_y = uv_y;
@@ -1158,6 +1206,11 @@ void main() {
         vec2 lean = (skin.form.xy * 2.0 - 1.0) * fine;
         normal = normalize(normal + (east * lean.x + north * lean.y));
         shade.corner *= mix(1.0, 0.62 + 0.46 * skin.form.z, fine);
+    }
+    if (bluff > 0.004) {    // and the blocks it is broken into, large ones of smaller ones
+        float seen = blocks(4, bluff, normal, shade.corner);
+        seen *= blocks(1, bluff * 0.6, normal, shade.corner);
+        base *= seen;
     }
     if (v_cut == 0) {       // a shore is wet: darker, and it shines
         float wet = smoothstep(2.2, 0.4, v_shore) * smoothstep(-1.0, 0.0, v_shore);

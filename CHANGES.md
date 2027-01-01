@@ -2,6 +2,14 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.18
+
+It does not play with older releases.
+
+- **Cliffs.** What is steeper than about 47 degrees is a rock face now, broken into large blocks of smaller ones. In ravines they keep the colours of their beds.
+- **Nothing but ore stands on ground of 45 degrees and more:** no trees, no bushes, no loose stones.
+- **A tenth of the boulders** in mountains and ravines. There is less to gather up while you walk, and the cliffs cost the graphics card next to nothing.
+
 ## 0.4.17
 
 It does not play with older releases.
