@@ -2,6 +2,13 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.8
+
+It does not play with older releases: what a piece teaches is a rule that both sides go by.
+
+- **A piece teaches Building once, when it stands.** Every load you brought to an outline was paid for together with all that lay there already. So six planks in a chest taught more than three times as much one by one as at once, and an outline could be filled and emptied for as long as you liked. Now whoever brings the last of it learns by what the piece costs.
+- **From the source you need Python 3.14.** It said 3.12, and there the game does not start.
+
 ## 0.4.7
 
 It plays with 0.4.0, both ways round: you can join a server of the other release. The server gets most out of it.

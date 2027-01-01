@@ -532,7 +532,7 @@ def unplan(who: Person, *numbers: int) -> bool:
 
 @confirm
 def bring(who: Person, number: int) -> bool:
-    """Give an outline what it lacks, as far as one's bag goes. Anyone may."""
+    """Give an outline what it lacks, as far as one's bag goes. Anyone may. It teaches whoever brings the last of it, once, and by what the piece costs."""
     work, life = _find(who, number), who.life
     if work is None or work.stands or not _idle(who):
         return False
@@ -549,7 +549,8 @@ def bring(who: Person, number: int) -> bool:
     now = replace(work, bag=given)
     if not now.lacks():
         now = replace(now, bag=without(given, work.piece.of) or (), stands=True, open=bool(work.piece.rolls))  # what lay there besides stays in it. A wagon is in nobody's way
-    life.learn("building", sum(many for _, many in pairs(given)) * POINT)
+    if now.stands:  # not before: what lies in an outline can be taken out and brought again
+        life.learn("building", sum(many for _, many in work.piece.of) * POINT)
     who.do(Mark(number, now, work))
     who.ready = who.tick + TICKS // 4
     return True

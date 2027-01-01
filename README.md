@@ -55,7 +55,7 @@ drop of water.
 **On Windows**, get the installer, `lore-<version>-setup.exe`, from the [latest release](https://github.com/TavariAgent/lore/releases/latest). It looks and runs best that way. The game comes with all it needs, sounds and finer ground included, and with a shortcut. It asks for no administrator, and a
 newer one goes over an older one without touching your worlds or your name. Run it again to remove the game, or do that under *Apps* in the settings of Windows: your worlds stay unless you say otherwise. It is not signed, since that costs money every year, so Windows says that it does not know it: choose *More info*, then *Run anyway*. You need Windows 10 or 11 and a graphics card with OpenGL 3.3.
 
-**From the source**, on Windows or Linux, you need Python 3.12 or newer and the same kind of graphics card.
+**From the source**, on Windows or Linux, you need Python 3.14 or newer and the same kind of graphics card.
 
     git clone https://github.com/TavariAgent/lore
     cd lore
@@ -146,7 +146,7 @@ All the flags are in the [hosting guide](documents/hosting.md#flags).
     python installer/build.py           # the installer for Windows, into build/. It wants NSIS
     python -m world_base.view --dev     # as the admin: press / and type help
 
-Python 3.14 without the GIL (`python3.14t`) lets land grow on all cores while you walk. Install the same requirements there, and that is all.
+The Python 3.14 without the GIL (`python3.14t`) lets land grow on all cores while you walk. Install the same requirements there, and that is all.
 
 ## Licence
 

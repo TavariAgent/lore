@@ -5,7 +5,7 @@ description = "A survival and exploration game on a planet kept in whole numbers
 license = "MIT"
 authors = [{ name = "Tavari" }]
 urls = { Homepage = "https://loregame.online", Source = "https://github.com/TavariAgent/lore" }
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 dependencies = ["numpy>=2.1", "moderngl==6.0.1b5", "glfw>=2.7", "pillow>=11", "miniaudio>=1.61", "cryptography>=45"]
 
 [project.optional-dependencies]

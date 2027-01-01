@@ -147,6 +147,38 @@ def test_a_wall_goes_up_and_stops_people():
     assert who.ground.solid(x, y, z + M) and not who.ground.earth(x, y, z + M)
 
 
+def test_a_piece_teaches_the_same_however_it_is_brought():
+    """Once, when it stands. An outline that is filled, taken away and filled again teaches nothing."""
+    table = Table()
+    who, _ = table.sit()
+    kind = BY_NAME["chest"]
+    x, y, z = settled(who.body.x, who.body.y + 3 * M, who.body.z)
+    number, cost = numbered(kind, x, y, z, 0), dict(PIECES[kind].of)
+
+    def build(*loads):
+        before = who.life.building
+        assert outline(who, kind, x, y, z, 0)
+        settle(table, who, ticks=TICKS)
+        for n, load in enumerate(loads):
+            assert who.life.building == before, f"it taught something before load {n}"
+            give(table, who, *load)
+            assert bring(who, number)
+            settle(table, who, ticks=TICKS)
+        return who.life.building - before
+
+    half = [(thing, 1) for thing in cost]
+    rest = [(thing, many - 1) for thing, many in cost.items() if many > 1]
+    assert build(half) == 0 and crafts.unplan(who, number)
+    settle(table, who, ticks=TICKS)
+    assert all(count(who.life.bag, thing) == many for thing, many in half)  # it all came back
+    at_once = build(rest)
+    assert at_once > 0
+    x, y, z = settled(who.body.x + 3 * M, who.body.y, who.body.z)
+    number = numbered(kind, x, y, z, 0)
+    one_by_one = [[(thing, 1)] for thing, many in cost.items() for _ in range(many)]
+    assert rest and len(one_by_one) > 2 and build(*one_by_one) == at_once and who.link.refused == 0
+
+
 def test_a_floor_carries_and_stairs_climb():
     table = Table()
     who, _ = table.sit()
