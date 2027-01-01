@@ -140,9 +140,11 @@ Nobody but an admin puts anything down there: `crafts.may_build` says so, to the
 
 ### Starts
 
-`starts.py` finds one on each face: grass, no ravine or mountain within 2.4 km, a giant in sight if there is one. It takes a minute, so those of our
+`starts.py` finds six. Two face each other over a sea on face 0, and the others are on the four faces that are mildest: grass, no ravine or mountain within 2.4 km, a giant in sight if there is one. It takes a minute or two, so those of our
 seed, and the picture of the planet, come with the game in `world_assets/world_maps`. **After changing the land**, raise `GENERATOR_VERSION` and run
 `python -m world_base.view.chart` to make them again. A test fails until you do.
+
+`coasts.py` finds the two. From afar, one spot every 4 km, it lays the shore over itself, moved 28 to 88 km in 24 directions, and keeps what has only sea between. Each end is then gone over closely: a door on grass, at most 7 km from the water, with land for homes on at least 55% round it. A line from door to door has to cross 15 km of open water in one piece. It has to be an ocean: half of all within 48 km of its middle is sea, and nobody gets round it over land in 200 km. If there is no such pair nearby it looks farther out, up to some 8,000 km, and without any there is one start on each face, as before. `RULE` goes up when starts are chosen in another way, since they are kept in a file.
 
 `LEVELS` says which levels to come with, for each kind of land. Only the map reads it.
 
@@ -677,6 +679,7 @@ In `world_base/world`, which never needs a GPU (`world_base/view` does):
 | `biomes.py` | names for the land, and a gentle place to start |
 | `ruins.py` | where a ruin goes: ground that is kept free, though nothing stands there yet |
 | `starts.py` | the six places to begin, and how hard each land is |
+| `coasts.py` | the two of them that face each other over a sea |
 | `surface.py` | segments, signatures, agreement |
 | `runner.py` | the threading seam: Type Sister's `<I>` pool, or inline for tests |
 | `cells.py`, `edges.py`, `field.py` | the cube-field |

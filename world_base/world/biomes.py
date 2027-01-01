@@ -118,14 +118,21 @@ def gentle(seed: int, from_x: int, from_y: int, wide: int, grass: bool = False) 
         yard = grow(seed, ax, ay, wet=False)
         if yard.ravine.any() or yard.mountain.any() or yard.height.min() <= 8 * M:
             continue
-        # Lakes are welcome, but not over the door. It may stand a little to the side.
-        aside = np.arange(-100, 101, 10, dtype=np.int64)
-        ax, ay = (axis.ravel() for axis in np.meshgrid(aside, aside))
-        dry = grow(seed, x[n] + ax, y[n] + ay).water == 0
-        if dry.any():
-            door = np.where(dry, ax * ax + ay * ay, 1 << 40).argmin()
-            return int(x[n] + ax[door]) << QUAD_BITS, int(y[n] + ay[door]) << QUAD_BITS
+        door = doorstep(seed, int(x[n]), int(y[n]))
+        if door:
+            return door
     return None
+
+
+def doorstep(seed: int, x: int, y: int) -> tuple[int, int] | None:
+    """The nearest dry spot to this one, in quads. Lakes are welcome, but not over the door. It may stand a little to the side."""
+    aside = np.arange(-100, 101, 10, dtype=np.int64)
+    ax, ay = (axis.ravel() for axis in np.meshgrid(aside, aside))
+    dry = grow(seed, x + ax, y + ay).water == 0
+    if not dry.any():
+        return None
+    door = np.where(dry, ax * ax + ay * ay, 1 << 40).argmin()
+    return int(x + ax[door]) << QUAD_BITS, int(y + ay[door]) << QUAD_BITS
 
 
 def nearest(seed: int, x: int, y: int, name: str) -> tuple[int, int] | None:

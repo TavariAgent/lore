@@ -46,6 +46,7 @@ class Lots:
         self.all: dict[tuple[int, int, int], Lot] = {}
         self.gone: set[int] = set()  # pieces that a home began with, and that somebody took away
         self.put_up: dict[tuple[int, int, int], dict[int, Work]] = {}  # what each home began with, where that is worked out
+        self.barren: set[tuple[int, int, int]] = set()  # squares with no room for a home by nature: the sea, or a mountain. Found out as they are asked about
         self._yards: dict[tuple[int, int], list[Lot]] = {}
 
     def put(self, now: Lot | None, was: Lot | None) -> None:
@@ -95,7 +96,7 @@ def free(ground: "Ground", x: int, y: int) -> Iterator[tuple[int, int, int]]:
     lots = ground.lots
     for start in sorted(range(len(lots.starts)), key=lambda n: max(map(abs, apart(*lots.starts[n], x, y)))):
         for across, along in SQUARES:
-            if (start, across, along) not in lots.all:
+            if (start, across, along) not in lots.all and (start, across, along) not in lots.barren:
                 yield start, across, along
 
 
@@ -114,27 +115,34 @@ def spot(ground: "Ground", start: int, across: int, along: int) -> tuple[int, in
     n = np.arange(len(low)) - len(low) // 2
     far = np.maximum(np.abs(n[:, None]), np.abs(n[None, :])) * step * (1 << QUAD_BITS)
     cost = np.where((low > 2 * M) & (uneven <= LEVEL), uneven + far // 400, np.iinfo(np.int64).max)
+    in_use = False  # by somebody. That may change, and the land does not
     for _ in range(12):
         j, i = map(int, np.unravel_index(np.argmin(cost), cost.shape))
         if cost[j, i] == np.iinfo(np.int64).max:
-            return None
+            break
         x, y, _ = settled(int(qx[0, i + wide // 2]) << QUAD_BITS, int(qy[j + wide // 2, 0]) << QUAD_BITS, 0)
-        if _untouched(ground, x, y):
+        used = _used(ground, x, y)
+        if not used and _free(ground, x, y):
             return x, y
+        in_use |= used
         cost[max(j - 4, 0) : j + 5, max(i - 4, 0) : i + 5] = np.iinfo(np.int64).max
+    if not in_use:
+        ground.lots.barren.add((start, across, along))
     return None
 
 
-def _untouched(ground: "Ground", x: int, y: int) -> bool:
-    if ground.works.near(x, y, YARD):
-        return False
-    for dx in (-YARD, -YARD // 2, 0, YARD // 2, YARD):
-        for dy in (-YARD, -YARD // 2, 0, YARD // 2, YARD):
-            if home(x + dx, y + dy)[:2] != (x + dx, y + dy) or ruins.site(ground.seed, x + dx, y + dy) or ground.water(x + dx, y + dy) > ground.height(x + dx, y + dy) - M:
-                return False
-            if ground.broken(x + dx, y + dy):
-                return False
-    return True
+_YARDS: Final = tuple((dx, dy) for dx in (-YARD, -YARD // 2, 0, YARD // 2, YARD) for dy in (-YARD, -YARD // 2, 0, YARD // 2, YARD))
+
+
+def _used(ground: "Ground", x: int, y: int) -> bool:
+    """Has anybody built or dug there?"""
+    return bool(ground.works.near(x, y, YARD)) or any(ground.broken(x + dx, y + dy) for dx, dy in _YARDS)
+
+
+def _free(ground: "Ground", x: int, y: int) -> bool:
+    """Is it dry, and clear of old walls and of the edge of a face?"""
+    return not any(home(x + dx, y + dy)[:2] != (x + dx, y + dy) or ruins.site(ground.seed, x + dx, y + dy)
+                   or ground.water(x + dx, y + dy) > ground.height(x + dx, y + dy) - M for dx, dy in _YARDS)
 
 
 # ---- what stands there at first. Metres from the middle of the yard, east and north

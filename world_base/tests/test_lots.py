@@ -145,13 +145,37 @@ def test_one_can_walk_in(world):
 def test_there_is_room_for_homes_all_round_a_start(start):
     ground = LAND.twin()
     ground.lots.starts = START
-    for square in lots.SQUARES[::70]:
+    room = 0
+    for square in lots.SQUARES[::20]:
         at = lots.spot(ground, start, *square)
-        assert at is not None
+        assert (at is None) == ((start, *square) in ground.lots.barren)
+        if at is None:
+            continue  # one of the two lies by the sea on the one side, and the other on the other
+        room += 1
         found = ground.lots.square(*at)
         assert found[:3] == (start, *square) and found[3] >= lots.ROAD + lots.YARD - 8 * M
         heights = [ground.height(at[0] + dx * M, at[1] + dy * M) for dx in range(-32, 33, 8) for dy in range(-32, 33, 8)]
         assert max(heights) - min(heights) <= lots.LEVEL + M and min(heights) > 0
+    assert room > 0.6 * len(lots.SQUARES[::20])
+
+
+def test_squares_in_the_sea_use_up_nobodys_turn(monkeypatch):
+    """However many of them there are, whoever comes in gets the first home there is room for."""
+    world, real = World(), lots.spot
+    asked = []
+
+    def drowned(ground, start, across, along):
+        asked.append((start, across, along))
+        if len(set(asked)) <= 150:
+            ground.lots.barren.add((start, across, along))
+            return None
+        return real(ground, start, across, along)
+    monkeypatch.setattr(lots, "spot", drowned)
+    who = world.comes("Ada")
+    assert who.ground.lots.of(who.mark) is not None and len(asked) >= 151
+    before = len(asked)
+    world.comes("Bo")
+    assert not set(asked[before:]) & set(asked[:150])  # each is asked about only once
 
 
 def test_nobody_changes_anything_on_the_land_of_another(world):

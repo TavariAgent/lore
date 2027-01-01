@@ -2,11 +2,10 @@
 
 import numpy as np
 
-from world_base.world import terrain
-from world_base.world.biomes import find_home
+from world_base.world import coasts, lots, terrain
 from world_base.world.ground import Ground
 from world_base.world.planet import face_of
-from world_base.world.ring import QUAD_BITS
+from world_base.world.ring import FACE_QUADS, QUAD_BITS
 from world_base.world.ring import STEPS_PER_M as M
 from world_base.world.starts import LEVELS, RINGS_M, SHIPPED, _file, _rings, keep, kinds, round_about, starts
 
@@ -17,23 +16,53 @@ SIX = starts(SEED)
 def test_the_starts_that_come_with_the_game_are_of_this_land():
     """If this fails the land has changed: run python -m world_base.view.chart, and commit what it writes."""
     assert _file(SEED, SHIPPED).exists()
-    assert (SIX[0].x, SIX[0].y) == find_home(SEED)
+    assert face_of(SIX[0].x) == face_of(SIX[1].x) == 0
     for each in SIX:
         assert each.rings == _rings(SEED, each.x, each.y)
 
 
-def test_one_on_each_face_all_on_dry_grass():
+def _over_the_sea(seed, one, other):
+    """How much open water there is between two places, and how far it is from each to it, in km."""
+    spots = np.linspace(0, 1, 1200)
+    qx, qy = ((np.array(a + (b - a) * spots) / (1 << QUAD_BITS)).astype(np.int64) for a, b in zip(one, other, strict=True))
+    wet = terrain.grow(seed, qx, qy, wet=False).height < 0
+    whole = np.hypot(one[0] - other[0], one[1] - other[1]) / M / 1000
+    return wet.mean() * whole, np.argmax(wet) * whole / 1200, np.argmax(wet[::-1]) * whole / 1200
+
+
+def test_the_first_two_face_each_other_over_a_sea():
+    for seed, (one, other) in ((SEED, [(each.x, each.y) for each in SIX[:2]]), (11, coasts.facing(11, FACE_QUADS // 2, FACE_QUADS // 2))):
+        sea, *walks = _over_the_sea(seed, one, other)
+        assert sea >= coasts.SEA_KM and max(walks) <= coasts.WALK_KM + 0.5
+        assert sea + sum(walks) < 130  # an evening in a boat is enough
+        for x, y in (one, other):  # and there is room for homes on both sides
+            squares = np.arange(-lots.RINGS, lots.RINGS + 1, dtype=np.int64) * (lots.SIDE >> QUAD_BITS)
+            qx, qy = np.meshgrid((x >> QUAD_BITS) + squares, (y >> QUAD_BITS) + squares)
+            assert (terrain.grow(seed, qx, qy, wet=False).height > 2 * M).mean() > 0.5
+
+
+def test_without_such_a_sea_everybody_begins_inland(monkeypatch):
+    from world_base.world import starts as module
+    monkeypatch.setattr(module, "facing", lambda *_: None)
+    monkeypatch.setattr(module, "_on", lambda _, face: (SIX[2].x + face, SIX[2].y))
+    monkeypatch.setattr(module, "find_home", lambda _: (SIX[0].x, SIX[0].y))
+    found = module.find_starts(SEED)
+    assert len(found) == 6 and (found[0].x, found[0].y) == (SIX[0].x, SIX[0].y)
+
+
+def test_all_on_dry_grass():
     ground = Ground(SEED)
-    assert sorted(face_of(each.x) for each in SIX) == list(range(6)) and len({each.name for each in SIX}) == 6
+    assert len({face_of(each.x) for each in SIX}) == 5 and len({each.name for each in SIX}) == 6
     for each in SIX:
         assert ground.biome(each.x, each.y) == "Grassland" and not ground.water(each.x, each.y)
-        assert ground.height(each.x, each.y) > 8 * M
+        assert ground.height(each.x, each.y) > 3 * M
 
 
 def test_harder_the_farther_out():
     for each in SIX:
-        assert len(each.rings) == len(RINGS_M) and list(each.rings) == sorted(each.rings)
-        assert each.rings[0] <= 15
+        assert len(each.rings) == len(RINGS_M) and each.rings[0] <= 15
+    assert all(each.rings[0] <= 12 for each in SIX[:2])  # most begin by the sea, and half of what lies round them is water
+    assert all(list(each.rings) == sorted(each.rings) for each in SIX[2:])
     assert max(each.rings[-1] for each in SIX) > 20
 
 

@@ -2,6 +2,15 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.26
+
+It does not play with older releases. Two of the six starts have moved, so begin a new world: in one from before, homes are no longer where the starts are.
+
+- **Two starts face each other over an ocean.** They are the first two on the list, each a few kilometres from its own shore, and 101 km apart, 83 of them water with islands in it. Row across in about two hours, or fly. There is no short way round on foot. The land by both is mild.
+- There are still six. The other four are on other faces of the planet, and the one with the hardest land round it is gone.
+- **Homes by the sea:** squares that are all water are left out, so they use up nobody's place.
+- On the map where you choose, a white dot shows the start across the water.
+
 ## 0.4.25
 
 It does not play with older releases.

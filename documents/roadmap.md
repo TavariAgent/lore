@@ -21,7 +21,7 @@ hit.
 
 ## 2. Where players begin, and how dangerous it gets
 
-**Built.** Six starts, one on each face, all on grass. A new player chooses one on a map of the planet, which also shows the country round it and the levels
+**Built.** Six starts, all on grass: two that face each other over a sea, and four on other faces. A new player chooses one on a map of the planet, which also shows the country round it and the levels
 to come with.
 
 **Plan.** The game is freeform: Minecraft fused with The Lord of the Rings and myths from many cultures. From a start the land gets harder the

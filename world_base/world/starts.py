@@ -1,10 +1,11 @@
-"""Where players may begin: one place on each face of the planet, all of them grassland, and what lies round them.
+"""Where players may begin: two that face each other over a sea, one on each of four more faces of the planet, and what lies round them. All are grassland.
 
 The nearer to a start, the milder the land. How mild is told as levels: come with one of these, and what
 lives there is a fair match. Whatever hunts there is as strong as that (elites.py), and nobody is kept out.
 """
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import astuple, dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -12,6 +13,7 @@ from typing import Any, Final
 import numpy as np
 
 from .biomes import Biome, by_humidity, find_home, gentle
+from .coasts import facing
 from .noise import ONE, lattice
 from .planet import FACES
 from .ring import FACE_QUADS, I64, QUAD_BITS, STEPS_PER_M
@@ -29,6 +31,8 @@ LEVELS: Final[tuple[tuple[str, int, int], ...]] = (
 _OF: Final = {name: n for n, (name, _, _) in enumerate(LEVELS)}
 _NAMES: Final = ("Elderfield", "Harrowdown", "Mistleford", "Ravensgate", "Stonehollow", "Windmere", "Thornwick", "Ashenmoor",
                  "Larkrise", "Oldbarrow", "Fallowmere", "Greywater", "Hollin Vale", "Kestrel Heath", "Brackenholt", "Sallowfen")
+SIX: Final = 6  # that is how many there are
+RULE: Final = 2  # goes up when they are chosen in another way, or what was kept from before would still be used
 RINGS_M: Final = (3_000, 15_000, 60_000)  # near, a day out, and far
 
 
@@ -78,8 +82,6 @@ def _mild(x: int, y: int) -> bool:
 
 def _on(seed: int, face: int) -> tuple[int, int]:
     """The best place to begin on a face: on grass, with a great mountain to be seen if the face has one."""
-    if face == 0:
-        return find_home(seed)
     mx, my = 2 * FACE_QUADS * face + FACE_QUADS // 2, FACE_QUADS // 2
     great = sorted((each for each in giants(seed, mx, my, 16_000_000) if _mild(each.x, each.y)), key=lambda each: (each.tall < 30_000, (each.x - mx) ** 2 + (each.y - my) ** 2, each.x))
     for each in great[:40]:
@@ -95,18 +97,26 @@ def _on(seed: int, face: int) -> tuple[int, int]:
 
 
 def find_starts(seed: int) -> tuple[Start, ...]:
-    """All six, the mildest first. The first is where whoever says nothing begins. Takes a while: see `starts`."""
+    """All six: the two that face each other over a sea, and then the mildest first. Where whoever says nothing begins is the first. Takes a while: see `starts`.
+
+    There is one on each face, and a second by the sea. So the face with the hardest land goes without."""
     order: list[int] = np.argsort(lattice(seed, 96, np.arange(len(_NAMES)), np.zeros(len(_NAMES), dtype=np.int64)), kind="stable").tolist()
     found: list[Start] = []
-    for face in range(FACES):
-        x, y = _on(seed, face)
-        found.append(Start(_NAMES[order[face]], x, y, _rings(seed, x, y)))
-    # Home stays first. It is where everyone has begun until now.
-    return (found[0], *sorted(found[1:], key=lambda each: (tuple(reversed(each.rings)), each.x)))
+    with ThreadPoolExecutor(FACES, "starts") as hands:
+        others = [hands.submit(_on, seed, face) for face in range(1, FACES)]
+        coasts = facing(seed, FACE_QUADS // 2, FACE_QUADS // 2) or (find_home(seed),)
+        places = *coasts, *(each.result() for each in others)
+    for n, (x, y) in enumerate(places):
+        found.append(Start(_NAMES[order[n]], x, y, _rings(seed, x, y)))
+
+    def mild(each: Start) -> tuple[tuple[int, ...], int]:
+        return tuple(reversed(each.rings)), each.x
+
+    return (*sorted(found[: len(coasts)], key=mild), *sorted(found[len(coasts) :], key=mild))[:SIX]
 
 
 def _file(seed: int, folder: Path) -> Path:
-    return folder / f"starts_{seed}_v{GENERATOR_VERSION}.json"
+    return folder / f"starts_{seed}_v{GENERATOR_VERSION}_{RULE}.json"
 
 
 def keep(seed: int, found: tuple[Start, ...], folder: Path) -> None:
@@ -120,7 +130,7 @@ def starts(seed: int, folder: Path | None = None) -> tuple[Start, ...]:
         try:
             rows: Any = json.loads(_file(seed, where).read_text(encoding="utf-8")) if where else []
             old = tuple(Start(str(name), int(x), int(y), tuple(map(int, rings))) for name, x, y, rings in rows)
-            if len(old) == FACES:
+            if len(old) == SIX:
                 return old
         except (OSError, ValueError, TypeError):
             continue

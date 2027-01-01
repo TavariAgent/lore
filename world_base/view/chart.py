@@ -80,8 +80,12 @@ def marked(seed: int, places: tuple[Start, ...], chosen: int, size: int = 2) -> 
     """The planet with every start on it, numbered."""
     page = planet(seed).resize((4 * SIDE * size, 3 * SIDE * size), Image.Resampling.BILINEAR)
     pen = ImageDraw.Draw(page)
+    put: list[tuple[float, float]] = []
     for n, start in enumerate(places):
         x, y = (at * size for at in on_planet(start.x, start.y))
+        while any(abs(x - a) < 24 and abs(y - b) < 24 for a, b in put):  # two that face each other over a sea are one dot from out here
+            x += 24
+        put.append((x, y))
         wide = 13 if n == chosen else 10
         pen.ellipse((x - wide, y - wide, x + wide, y + wide), fill=GOLD[:3] if n == chosen else (24, 24, 30), outline=(255, 255, 255), width=2)
         pen.text((x, y), str(n + 1), font=face(16), anchor="mm", fill=(20, 18, 12) if n == chosen else (255, 255, 255))
@@ -89,14 +93,20 @@ def marked(seed: int, places: tuple[Start, ...], chosen: int, size: int = 2) -> 
 
 
 @lru_cache(maxsize=16)
-def country(seed: int, x: int, y: int, reach_m: int = CLOSE_M, across: int = 240) -> tuple[Image.Image, Image.Image]:
-    """The land round a place, and the levels to come there with."""
+def country(seed: int, x: int, y: int, others: tuple[tuple[int, int], ...] = (), reach_m: int = CLOSE_M, across: int = 240) -> tuple[Image.Image, Image.Image]:
+    """The land round a place, and the levels to come there with. Where others begin there is a white dot, or at the edge if it is farther than that."""
     land = round_about(seed, x, y, reach_m, across, wet=True)
     between = 2 * reach_m / across
     out = _shaded(_LANDS[kinds(land)], land, between / 3), _shaded(_of_levels(land), land, between / 3)
     for page in out:
         middle = across / 2
-        ImageDraw.Draw(page).ellipse((middle - 4, middle - 4, middle + 4, middle + 4), fill=GOLD[:3], outline=(20, 18, 12))
+        pen = ImageDraw.Draw(page)
+        for dx, dy in (apart(x, y, *each) for each in others):
+            px, py = middle + dx / STEPS_PER_M / between, middle - dy / STEPS_PER_M / between
+            if (dx or dy) and max(abs(dx), abs(dy)) < 3 * reach_m * STEPS_PER_M:  # over the edge, and it stands at the edge: that way it lies
+                px, py = (min(max(at, 5), across - 6) for at in (px, py))
+                pen.ellipse((px - 4, py - 4, px + 4, py + 4), fill=(255, 255, 255), outline=(20, 18, 12))
+        pen.ellipse((middle - 4, middle - 4, middle + 4, middle + 4), fill=GOLD[:3], outline=(20, 18, 12))
     return out
 
 

@@ -107,10 +107,10 @@ To test how something is *earned*, `anew` first and leave the rest alone.
 
 ## Six starts
 
-The planet has six faces, and one place to begin on each, all of them on grass. The map shows the planet unfolded, the 120 km round the start you point at,
+**The first two face each other over an ocean,** each a few kilometres from its own shore. It is 101 km from one to the other, 83 of them water, with islands on the way: about two hours in a rowing boat, and some minutes in a blimp. On foot it would be more than 200 km round, if there is a way at all. In between there are reefs and kelp. The other four lie on four more of the planet's six faces. All six are on grass. The map shows the planet unfolded, the 120 km round the start you point at,
 and how hard that country is: green for anyone, red for level 30 and up. **Nobody is kept out of anywhere.** The levels are only advice.
 
-The starts are months of running apart, and there are no portals. To play with a friend, begin where they did.
+Except for the first two, the starts are months of running apart, and there are no portals. To play with a friend, begin where they did, or across the water.
 
 ## The land
 

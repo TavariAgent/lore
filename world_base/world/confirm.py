@@ -33,7 +33,6 @@ from dataclasses import astuple, dataclass, field, fields, replace
 from functools import partial, wraps
 from operator import attrgetter
 from hashlib import blake2b
-from itertools import islice
 from random import Random
 from secrets import randbelow, randbits
 from typing import Any, Concatenate, Final, NamedTuple, Protocol
@@ -778,8 +777,10 @@ class Server:
         if (had := ground.lots.of(who)) is not None or not ground.lots.starts:
             return had
         self._take_back()
-        for square in islice(lots.free(ground, body.x, body.y), 60):
+        tried = 0
+        for square in lots.free(ground, body.x, body.y):
             at = lots.spot(ground, *square)
+            tried += square not in ground.lots.barren  # by the sea there are many of those, and each is asked about only once
             if at is not None:
                 lot = Lot(*square, who, name, *at, ground.height(*at))
                 made = Grant(lot, None)
@@ -787,6 +788,8 @@ class Server:
                 ground.furnish(lot)
                 self._pass_on(0, [made])
                 return lot
+            if tried == 60:
+                break
         return None
 
     def _take_back(self) -> None:

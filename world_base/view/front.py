@@ -244,7 +244,7 @@ class Front:
         try:
             self._places = self._places or starts(SEED, SAVES)
             start = self._places[place]
-            self._maps[place] = marked(SEED, self._places, place), *country(SEED, start.x, start.y)
+            self._maps[place] = marked(SEED, self._places, place), *country(SEED, start.x, start.y, tuple((each.x, each.y) for each in self._places))
         except Exception as why:  # it runs to one side, where nobody would hear of it
             self._maps[place], self._sorry = (), f"No maps: {why}"
         finally:
@@ -269,8 +269,8 @@ class Front:
         seen = self._place + 1
         waiting = Entry("Drawing...", ink=FAINT)
         planet = (Entry("", view=maps[0], seen=seen) if maps else waiting,
-                  Entry("The planet has six faces, laid out here as if unfolded, and one start on each. They are months of running apart, and there are no "
-                        "portals: whoever wants to meet begins at the same one, or builds a way.", ink=FAINT, size=13))
+                  Entry("The planet has six faces, laid out here as if unfolded. 1 and 2 look at each other over an ocean, about two hours in a rowing boat. The others are months of "
+                        "running apart, and there are no portals: whoever wants to meet begins at the same one, or builds a way.", ink=FAINT, size=13))
         around = (Entry("", view=maps[1], seen=seen), Entry("", view=maps[2], seen=seen), Entry(
             "120 km across. Below, how hard the land is: green for anyone, red for level 30 and up. Nobody is kept out of anywhere.",
             ink=FAINT, size=12)) if maps else (waiting,)
