@@ -2,13 +2,15 @@
 
 import math
 import re
+from collections import Counter
 
 import numpy as np
 import pytest
 
 from world_base.tests.test_confirm import HOME, LAND, Table
 from world_base.view.hands import aimed
-from world_base.view.shaders import GROUND_FRAGMENT
+from world_base.view.shaders import GROUND_FRAGMENT, WOOD_VERTEX
+from world_base.view.woods import CUT, SKIRT, _drawn
 from world_base.world import plants, terrain, things
 from world_base.world.crafts import gather
 from world_base.world.ground import Ground
@@ -102,6 +104,22 @@ def test_a_patch_of_it_can_be_aimed_at_and_mined_and_both_sides_agree():
     assert not who.ground.stands(found) and not there.ground.stands(found)
     assert who.life.bag != before and things.STONE in who.life.bag[::2] and who.life.bag == there.life.bag
     assert not link.refused and not table.guest(link).flags
+
+
+@pytest.mark.parametrize("climb", [(0.0, 0.0), (1.2, 0.3), (-0.7, 2.5)], ids=["flat", "steep", "steepest"])
+def test_the_small_blocks_are_one_skin_without_holes(climb):
+    assert WOOD_VERTEX.count(f"{CUT}, {CUT}") == 1  # the card cuts as far as the shape does
+    near, middle, far = _drawn(CLIFFS[0], 0)
+    assert len(near) // 3 < 700 and len(middle) // 3 < 250 and len(far) // 3 < 70  # a box for each was 1,080, 360 and 90
+    for rows in (near, middle, far):
+        mine, other = (height + sum(climb[a] * ((whose.astype(int) >> 6 * a & 63) / 8 - 4) for a in (0, 1)) for height, whose in ((rows[:, 2], rows[:, 4]), (rows[:, 3], rows[:, 5])))
+        z = mine + np.clip((other - mine) / 2, -CUT, CUT)  # as WOOD_VERTEX does
+        at = [tuple(each) for each in np.round(np.stack([rows[:, 0], rows[:, 1], z], axis=1) * 512).astype(int).tolist()]
+        edges = Counter(frozenset(pair) for n in range(0, len(at), 3) for pair in ((at[n], at[n + 1]), (at[n + 1], at[n + 2]), (at[n + 2], at[n])) if pair[0][:2] != pair[1][:2])
+        single = [each for each, times in edges.items() if times % 2]
+        rim = 4 * round(math.sqrt(len(set(rows[:, 4].tolist()))))
+        assert len(single) == rim  # only the lowest ones all round, deep in the hill
+    assert SKIRT > 2
 
 
 def test_there_are_a_tenth_of_the_boulders(monkeypatch):

@@ -78,7 +78,7 @@ BARE: Final = 40  # and of so many of those spots nothing else makes use
 CLIFF: Final = STEPS_PER_M << QUAD_BITS - 10  # a quad that climbs this much is at 45 degrees. From there on there is only ore, and two degrees on it is a cliff
 # What juts out of a cliff comes in clumps round points of chance, one for each so many cells each way: large blocks in the middle, small ones
 # further out, and a few on their own in between. Some clumps have ore in them.
-RAISED: Final = 3 * STEPS_PER_M // 4
+RAISED: Final = 3 * STEPS_PER_M // 2
 COVERED: Final = 236  # chances of 256 that a cell of a cliff has its small blocks
 CLUMP: Final = 5
 _WIDE: Final = (260, 760)  # how far a clump reaches, in 256ths of a cell of 8 m

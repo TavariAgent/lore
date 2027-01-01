@@ -2,6 +2,13 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.20
+
+It does not play with older releases.
+
+- **The small blocks of a cliff are one skin now,** as the walls of caves are: edges that stick out are cut, notches are filled, and nothing is drawn where two blocks touch. That is a quarter fewer triangles on a mountain.
+- They stand out further, so that less bare ground shows between them, and so does the ore.
+
 ## 0.4.19
 
 It does not play with older releases.

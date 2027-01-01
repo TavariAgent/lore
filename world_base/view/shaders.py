@@ -2009,23 +2009,25 @@ void main() {
     v_layer = floor(in_look.y);
     v_turn = turn;
     vec3 foot = in_spot.xyz + shift;
+    bool skin = (more & 8) != 0 && fract(in_look.y) > 0.25;       // small blocks that are one skin: see `_patch` in woods.py
     vec3 at = in_position * smoothstep(far, far * 0.86, length(foot.xy));     // the farthest rise out of the ground
-    v_cell = in_position - in_normal * 0.01;
-    v_side = in_normal;
     at.xy = turned(at.xy, turn);
-    if (climb != vec2(0.0)) {   // each block keeps its shape, and stands as high as the slope is under its middle
-        int packed_ = int(fract(in_look.y) * 4096.0 + 0.5);
-        vec2 middle = vec2(packed_ & 63, packed_ >> 6) / 8.0 - 4.0;
-        at.z += dot(turned(middle, turn), climb) - (middle == vec2(0.0) ? 0.0 : 5.0 * smoothstep(200.0, 258.0, length(foot.xy)));    // and far off the small ones sink into it
+    if (skin) {                 // each block stands as high as the slope is under its middle. Between two the edge of the higher is cut, and the notch of the lower filled
+        ivec2 whose = ivec2(in_normal.yz + 0.5);
+        float mine = at.z + dot(turned(vec2(whose.x & 63, whose.x >> 6) / 8.0 - 4.0, turn), climb);
+        float other = in_normal.x + dot(turned(vec2(whose.y & 63, whose.y >> 6) / 8.0 - 4.0, turn), climb);
+        at.z = mine + clamp(0.5 * (other - mine), -0.17, 0.17) - 5.0 * smoothstep(200.0, 258.0, length(foot.xy));    // and far off they sink into the hill
     }
+    v_cell = skin ? vec3(in_position.xy, at.z) : in_position - in_normal * 0.01;
+    v_side = skin ? vec3(0.0) : in_normal;
     if (leaf) at += vec3(0.035, 0.03, 0.02) * sin(time * vec3(1.3, 1.1, 1.7) + dot(foot.xy, vec2(0.7, 0.9)) + in_position.z * 1.5);
     v_flat = foot + at;
     v_normal = vec3(turned(in_normal.xy, turn), in_normal.z);
-    if ((more & 8) != 0) v_normal = normalize(v_normal + 1.1 * normalize(vec3(-climb, 1.0)));     // light falls on it as on the slope it is part of, or cliffs would be black at noon
+    if ((more & 8) != 0) v_normal = normalize((skin ? vec3(0.0) : v_normal) + 1.1 * normalize(vec3(-climb, 1.0)));     // light falls on it as on the slope it is part of, or cliffs would be black at noon
     vec3 eye = view * v_flat;
     v_depth = eye.z - fract(in_spot.w) * 64.0 * (0.0001 + 0.00002 * eye.z);    // where two pieces share a face, the same one is always seen
     gl_Position = vec4(eye.xy * lens, eye.z - 0.05, eye.z);
-    if ((more & 8) != 0 && dot(vec3(turned(in_normal.xy, turn), in_normal.z), v_flat) > 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);    // rock has no holes, so what looks away is not seen
+    if ((more & 8) != 0 && !skin && dot(vec3(turned(in_normal.xy, turn), in_normal.z), v_flat) > 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);    // rock has no holes, so what looks away is not seen
 }
 """
 
@@ -2059,6 +2061,13 @@ vec2 out_(vec2 at) {
 }
 void main() {
     vec3 normal = normalize(v_normal), side = abs(v_side), suit = suits[int(v_layer + 0.5)];
+    bool skin = side == vec3(0.0);
+    if (skin) {                 // which way it looks follows from the triangle itself
+        vec3 own = normalize(cross(dFdx(v_flat), dFdy(v_flat)));
+        own = dot(own, v_flat) > 0.0 ? -own : own;
+        side = abs(vec3(back(own.xy), own.z)) * vec3(1.1, 1.0, 1.25);      // edges are cut at 45 degrees, and would flicker between two pictures
+        normal = normalize(own + 1.1 * normal);
+    }
     int face = side.z > max(side.x, side.y) ? 2 : side.x > side.y ? 0 : 1;      // the way it faces most
     vec2 uv = (face == 2 ? v_cell.xy : face == 0 ? v_cell.yz : v_cell.xz) * suit.x;
     vec2 uv_x = dFdx(uv), uv_y = dFdy(uv);
@@ -2089,7 +2098,7 @@ void main() {
         vec3 own = face == 2 ? vec3(lean, 0.0) : face == 0 ? vec3(0.0, lean) : vec3(lean.x, 0.0, lean.y);
         normal = normalize(normal + vec3(out_(own.xy), own.z));
     }
-    if (!gl_FrontFacing) normal = -normal;
+    if (!skin && !gl_FrontFacing) normal = -normal;
     vec3 lit = 1.2 * dot_.rgb * gathered(Shade(v_open, v_open * v_open, mix(1.0, 0.60 + 0.46 * form.z, fine)), normal, sun, v_flat);
     if (fine > 0.0 && form.w > 0.02) {
         vec3 half_way = normalize(toward + sun);

@@ -179,7 +179,7 @@ def _crust(d: Dice) -> Shape:
     for i in range(CRUST):
         for j in range(CRUST):
             x, y, a, b = i * 64 // CRUST - 27 + d.roll(-2, 2), j * 64 // CRUST - 27 + d.roll(-2, 2), wide // 2 + d.roll(0, 3), wide // 2 + d.roll(0, 3)
-            up = d.roll(-3, 6) + (d.roll(2, 7) if d.roll(0, 3) == 0 else 0)
+            up = d.roll(4, 13) + (d.roll(2, 7) if d.roll(0, 3) == 0 else 0)
             shape.solid.append((x - a, y - b, up - 34, x + a, y + b, up))
     return shape
 
