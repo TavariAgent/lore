@@ -95,7 +95,10 @@ def _fly(body: Body, intent: Intent, ground: Ground) -> None:
     if clearance < 0 and ground.broken(body.x, body.y):
         clearance = 0
     speed = max(FLY_SLOWEST, abs(clearance)) * (FLY_BOOST if intent.fast else 1)
+    free, was = not open_air and not ground.within(body.x, body.y, body.z), (body.x, body.y, body.z)
     for x, y in _slides(body, _travel(intent.east, speed), _travel(intent.north, speed)):
+        if free and ground.within(x, y, max(body.z, ground.height(x, y))):
+            continue  # the rock of a cliff is flown round, or over
         # Open land may be flown up and over; the wall of a hole may not.
         if body.z > ground.height(x, y) or not ground.broken(x, y) or (
             ground.footing(x, y, body.z) - body.z <= STEP_UP and ground.fits(x, y, body.z)
@@ -106,10 +109,12 @@ def _fly(body: Body, intent: Intent, ground: Ground) -> None:
     if z > body.z and not ground.fits(body.x, body.y, z):
         z = body.z
     top = SEA_LEVEL if z > ground.lid(body.x, body.y) else ground.height(body.x, body.y)
-    floor = top if z > top else ground.footing(body.x, body.y, body.z)
+    floor = top if z > top and (open_air or not ground.rock(body.x, body.y, z, tall=max(body.z - z, 0))) else ground.footing(body.x, body.y, body.z)  # over a block too, and not through it
     body.z = max(z, floor)
-    body.rise = 0
     body.grounded = body.z == floor
+    if free and ground.within(body.x, body.y, body.z):
+        body.x, body.y, body.z = was  # under a shelf, or into a gap too narrow
+    body.rise = 0
 
 
 def _footing(ground: Ground, x: int, y: int, z: int, treads: bool = False) -> int:
@@ -178,12 +183,15 @@ def _walk(body: Body, intent: Intent, ground: Ground) -> None:
     reach = max(abs(dx), abs(dy))  # climb no steeper than about 45 degrees
     # Blocked by a wall? Try sliding along it, one axis at a time.
     stuck = ground.barred(body.x, body.y, body.z) is not None  # grown or put into something: then anywhere is better
-    floor = None
+    deep = stuck and ground.within(body.x, body.y, body.z)  # of a cliff only to who is in the middle of it. Nobody gets through one by a shoulder
+    floor, ledge = None, ground.ledge(body.x, body.y, body.z)
     for x, y in _slides(body, dx, dy):
-        if not stuck and ground.barred(x, y, body.z) is not None:
+        if (not stuck or not deep and ground.within(x, y, body.z)) and ground.barred(x, y, body.z) is not None:
             continue
-        climb = max(reach, STEP_UP) if ground.rough(x, y) else reach
         holds = _footing(ground, x, y, body.z, treads)
+        if not stuck and holds > body.z and ground.ledge(x, y, holds) and ground.barred(x, y, holds) is not None:
+            continue  # the step would be there, but no room over it
+        climb = max(reach, STEP_UP) if ground.rough(x, y) or holds - body.z > reach and ground.ledge(x, y, holds) else reach
         if holds - body.z <= climb and ground.fits(x, y, body.z):
             body.x, body.y, floor = x, y, holds
             break
@@ -199,9 +207,12 @@ def _walk(body: Body, intent: Intent, ground: Ground) -> None:
         z, body.rise = body.z, 0  # bumped a ceiling
     if floor is None:
         floor = _footing(ground, body.x, body.y, body.z, treads)
+    if floor > max(z, body.z) and ground.within(body.x, body.y, floor):
+        floor = z  # a block to stand on, and another right over it
     body.z = z
     # Walking downhill stays on the hill instead of hopping off it.
-    drop = max(reach, STEP_UP) if ground.rough(body.x, body.y) else reach
+    steps = ground.rough(body.x, body.y) or was_grounded and z - floor > reach and (ledge or ground.ledge(body.x, body.y, floor))
+    drop = max(reach, STEP_UP) if steps else reach
     body.grounded = body.z <= floor or (was_grounded and body.z - floor <= drop)
     if body.grounded:
         body.z, body.rise = floor, 0

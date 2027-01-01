@@ -5,16 +5,15 @@ It is painted as the land is, by the same shader, so one cannot tell where the o
 """
 
 import math
-from collections.abc import Callable
 from functools import partial
 from typing import Final, NamedTuple, Protocol
 
 import numpy as np
 import numpy.typing as npt
 
-from ..world.bluffs import NOTHING, SIZES, STANDS, TAKEN, WIDE_BITS, Crust, Square, crust
+from ..world.bluffs import AROUND, SIZES, WIDE_BITS, Crust, Shell, Square, Told, crust, is_any
 from ..world.plants import CELL_BITS as PATCH_BITS
-from ..world.ring import FACE_QUADS, I64, QUAD_BITS, STEPS_PER_M
+from ..world.ring import FACE_QUADS, QUAD_BITS, STEPS_PER_M
 from ..world.runner import Runner, SisterRunner
 from . import gl
 
@@ -25,7 +24,6 @@ _LOOKS: Final = 12  # in one frame so many squares look up what they are made of
 _TAKES: Final = 2  # and so many go to the card
 _STEP: Final = 2 * STEPS_PER_M  # one has to go so far before the sizes are chosen anew
 
-type Told = tuple[I64, I64, I64]  # what each patch of 8 m is, where ore sits, and what juts out: see `build`
 
 
 class Grown(Protocol):
@@ -35,6 +33,7 @@ class Grown(Protocol):
 
     def stamp(self, across: int, along: int, many: int) -> tuple[int, ...] | None: ...  # another one whenever just this may have changed
     def patches(self, across: int, along: int, many: int) -> Told | None: ...
+    def learn_rock(self, patch: tuple[int, int], key: bytes, made: Shell | None) -> object: ...  # so that nobody who walks there has to work it out again
 
 
 class _Made(NamedTuple):
@@ -73,6 +72,8 @@ class Bluffs:
             if number in self._asked:
                 square, told = self._asked.pop(number)
                 self._take_in(square, told, made)
+                if not square[0]:
+                    grown.learn_rock(square[1:], told, made.shell)
                 new = True
         del self._come[:_TAKES]
         if not new and not self._wanted and far == self._far and self._at and grown.as_of == self._as_of and max(abs(x - self._at[0]), abs(y - self._at[1])) < _STEP:
@@ -133,7 +134,7 @@ class Bluffs:
         """Does it stand as it should? If not, it is wanted."""
         known = self._told.get(square)
         shift = WIDE_BITS[square[0]] - PATCH_BITS
-        where = (square[1] << shift) - 1, (square[2] << shift) - 1, (1 << shift) + 2
+        where = (square[1] << shift) - AROUND, (square[2] << shift) - AROUND, (1 << shift) + 2 * AROUND
         stamp = grown.stamp(*where)
         if stamp is None:  # what grows there is not known yet
             self._wanted[square] = 1e9
@@ -148,7 +149,7 @@ class Bluffs:
         made = self._made.get(square)
         if made and made.told == known[1]:
             return True
-        if not (known[2][0] == STANDS).any() and not len(known[2][2]):
+        if not is_any(known[2]):
             self._take_in(square, known[1], None)
             return True
         if (square, known[1]) not in self._asked.values():
@@ -160,7 +161,7 @@ class Bluffs:
         if known is not None and self._wanted[square] < 1e9:
             self._number += 1
             self._asked[self._number] = square, known[1]
-            self._jobs.submit(partial(crust, self._seed, square, *known[2], self._number))
+            self._jobs.submit(partial(crust, self._seed, square, known[2], self._number))
 
     def _take_in(self, square: Square, told: bytes, made: Crust | None) -> None:
         self._let_go(square)
@@ -203,19 +204,3 @@ class Bluffs:
     def release(self) -> None:
         for square in list(self._made):
             self._let_go(square)
-
-
-def closed(patches: I64, corner: tuple[int, int], is_open: Callable[[int, int], bool]) -> I64:
-    """The same, but what runs out over the edge of a cliff is not to run over a hole, nor into somebody's yard."""
-    beside = np.zeros_like(patches, dtype=np.bool_)
-    stands = np.pad(patches == STANDS, 1)
-    for i in (-1, 0, 1):
-        for j in (-1, 0, 1):
-            beside |= stands[1 + i : stands.shape[0] - 1 + i, 1 + j : stands.shape[1] - 1 + j]
-    quad, half = 1 << QUAD_BITS, 1 << QUAD_BITS - 1
-    out = patches.copy()
-    for i, j in np.argwhere(beside & (patches == NOTHING)).tolist():
-        x, y = corner[0] + i << PATCH_BITS, corner[1] + j << PATCH_BITS
-        if any(is_open(x + half + a * quad, y + half + b * quad) for a in (0, 1) for b in (0, 1)):
-            out[i, j] = TAKEN
-    return out

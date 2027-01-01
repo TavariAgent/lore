@@ -846,8 +846,7 @@ centroid out float v_polar;
 void main() {
     int climate = int(in_climate), look = int(in_look);
     v_flat = in_position + corner;
-    // Nobody is to look out of a rock, so right before the eye it lies down, a hand under the ground. And the farthest of it rises out of the land.
-    float off = length(v_flat), down = (in_above + 0.25) * max(1.0 - smoothstep(0.9, 2.2, off), smoothstep(215.0, 255.0, length(v_flat.xy)));
+    float down = (in_above + 0.25) * smoothstep(215.0, 255.0, length(v_flat.xy));     // the farthest of it rises out of the land
     v_flat.z -= down;
     vec2 lean = (vec2(look & 255, look >> 8 & 255) - 128.0) / 127.0;
     v_normal = vec3(lean, sqrt(max(1.0 - dot(lean, lean), 0.01)));

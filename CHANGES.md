@@ -2,6 +2,15 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.24
+
+It does not play with older releases.
+
+- **The blocks of cliffs are solid,** every one of them, for people, creatures and blimps. Nobody can hide in them any more, on foot or flying. You stand on what you see.
+- So cliffs can be climbed: a shelf up to 60 cm high is a step, and a higher one takes a jump.
+- **Corners are cut off.** Where three sides of a large block meet there is a flat face of slate now, half a metre to two and a half along each edge. Nothing small grows over it.
+- The thin rock past the edge of a cliff can be mined too. It belongs to the patch beside it.
+
 ## 0.4.23
 
 It does not play with older releases.

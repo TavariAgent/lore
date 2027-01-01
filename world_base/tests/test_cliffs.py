@@ -3,6 +3,7 @@
 import math
 import re
 from collections import Counter
+from itertools import product
 
 import numpy as np
 import pytest
@@ -11,14 +12,17 @@ from world_base.tests.test_confirm import HOME, LAND, Table
 from world_base.view.hands import aimed
 from world_base.view import bluffs as drawn
 from world_base.view import gl, shaders
-from world_base.view.bluffs import closed
 from world_base.view.shaders import GROUND_FRAGMENT
-from world_base.world import bluffs, plants, terrain, things
+from world_base.view.woods import Woods
+from world_base.world import bluffs, edges, plants, terrain, things
+from world_base.world.body import Body, Intent, advance
 from world_base.world.crafts import gather
 from world_base.world.ground import Ground
 from world_base.world.plants import BY_NAME, CELL_BITS, CLIFFS, KINDS, PLOT_BITS, girth, plot
+from world_base.world.plots import find
 from world_base.world.ring import QUAD_BITS, STEPS_PER_M
 from world_base.world.things import PICK, gear
+from world_base.world.works import Taken
 
 SEED = 1
 RAVINE, MOUNTAIN = (9212807 >> PLOT_BITS - QUAD_BITS, 8383585 >> PLOT_BITS - QUAD_BITS), (9211530 >> PLOT_BITS - QUAD_BITS, 8381661 >> PLOT_BITS - QUAD_BITS)
@@ -99,9 +103,29 @@ def test_a_patch_of_it_can_be_aimed_at_and_mined_and_both_sides_agree():
     assert not link.refused and not table.guest(link).flags
 
 
+def test_the_rock_past_the_edge_of_a_patch_belongs_to_that_patch_and_can_be_mined():
+    table = Table()
+    who, link = table.sit()
+    there, ground = table.guest(link).person, who.ground
+    at = ground.field.caves.nearest_mine(*HOME)  # a mine is dug where it is steep
+    i, j = at[0] >> CELL_BITS, at[1] >> CELL_BITS
+    bare = [(i + a, j + b) for a, b in product(range(-40, 40), repeat=2) if ground._cliffy((i + a, j + b)) and not any(KINDS[each.kind].name in CLIFFS for each in ground._cliff((i + a, j + b)))]
+    spot = next((x, y, z) for a, b in bare for u, v in product(range(1, 8, 2), repeat=2) for x, y in [((a << CELL_BITS) + u * STEPS_PER_M, (b << CELL_BITS) + v * STEPS_PER_M)]
+                for z in [ground.height(x, y) + STEPS_PER_M // 2] if ground.rock(x, y, z))
+    owner = ground.patch_of(*spot)
+    below = LAND.twin()
+    assert below.barred(spot[0], spot[1], spot[2] - 40 * STEPS_PER_M) is None and not below._shells  # in a mine under it nobody has it worked out
+    assert owner is not None and ground.stands(owner) and (spot[0] >> CELL_BITS, spot[1] >> CELL_BITS) != owner.name[:2]
+    for each in (who, there):
+        each.body.x, each.body.y, each.body.z = spot[0], spot[1], spot[2] + STEPS_PER_M
+        each.life.bag = (gear(PICK, 3), 1)
+    assert aimed(who, (spot[0], spot[1], spot[2] + STEPS_PER_M), (0, 0, -1000)).plant is not None
+    assert any(gather(who, *owner.name) or table.pass_time(who, ticks=8, wish=(0, 0, 0, False, False, True, False)) for _ in range(6))
+
+
 def told(square, patches=None):
     """What a square is made of, with this on each patch: everything stands unless one says otherwise."""
-    many = (1 << bluffs.WIDE_BITS[square[0]] - CELL_BITS) + 2
+    many = (1 << bluffs.WIDE_BITS[square[0]] - CELL_BITS) + 2 * bluffs.AROUND
     nothing = np.zeros((0, 2), dtype=np.int64), np.zeros((0, 6), dtype=np.int64)
     return np.full((many, many), bluffs.STANDS) if patches is None else patches, *nothing
 
@@ -121,7 +145,7 @@ def open_edges(made):
 
 @pytest.mark.parametrize("size", range(bluffs.SIZES))
 def test_the_rock_of_a_cliff_is_one_skin_without_holes_and_squares_of_it_meet(size):
-    made, beside = bluffs.build(SEED, steep(size), *told(steep(size))), bluffs.build(SEED, steep(size, 1), *told(steep(size, 1)))
+    made, beside = bluffs.build(SEED, steep(size), told(steep(size))), bluffs.build(SEED, steep(size, 1), told(steep(size, 1)))
     wide, cell = (1 << bluffs.WIDE_BITS[size]) / STEPS_PER_M, (1 << bluffs.FINEST + size) / STEPS_PER_M
     assert len(made.faces) > 1000 and made.corners[:, 3].max() > 0.5
     edges = open_edges(made)
@@ -141,15 +165,13 @@ def test_the_rock_of_a_cliff_is_one_skin_without_holes_and_squares_of_it_meet(si
 
 
 def test_it_runs_on_a_metre_and_more_past_every_edge_of_a_cliff():
-    patches = np.zeros((4, 4), dtype=np.int64)
-    patches[1, 1] = bluffs.STANDS
     sides = np.zeros(4)
     for east in range(-2, 3):  # one patch by itself, in the middle of four
         size, i, j = steep(1, east)
         for a, b in ((0, 0), (1, 0), (0, 1), (1, 1)):
-            here = np.zeros((4, 4), dtype=np.int64)
-            here[1 + a, 1 + b] = bluffs.STANDS
-            made = bluffs.build(SEED, (size, i, j), *told((size, i, j), here))
+            here = np.zeros((6, 6), dtype=np.int64)
+            here[2 + a, 2 + b] = bluffs.STANDS
+            made = bluffs.build(SEED, (size, i, j), told((size, i, j), here))
             stands = made.corners[made.corners[:, 3] > 0.1][:, :2] - np.array([a, b]) * 8.0
             sides = np.maximum(sides, [-stands[:, 0].min(), stands[:, 0].max() - 8, -stands[:, 1].min(), stands[:, 1].max() - 8])
             assert np.hypot(*np.maximum(np.abs(stands - 4) - 4, 0).T).max() < bluffs.BEYOND[1] / STEPS_PER_M + 3.5  # and half of the largest block
@@ -159,8 +181,8 @@ def test_it_runs_on_a_metre_and_more_past_every_edge_of_a_cliff():
 def test_what_was_mined_is_open_and_ore_is_not_hidden():
     square = steep(1)
     patches = told(square)[0].copy()
-    patches[1, 1] = bluffs.TAKEN
-    made, whole = bluffs.build(SEED, square, *told(square, patches)), bluffs.build(SEED, square, *told(square))
+    patches[2, 2] = bluffs.TAKEN
+    made, whole = bluffs.build(SEED, square, told(square, patches)), bluffs.build(SEED, square, told(square))
 
     def inside(one, by):
         return one.corners[((one.corners[:, :2] > by) & (one.corners[:, :2] < 8 - by)).all(axis=1), 3].max(initial=0)
@@ -170,12 +192,12 @@ def test_what_was_mined_is_open_and_ore_is_not_hidden():
 
     def over(one):
         return one.corners[np.hypot(one.corners[:, 0] - 8, one.corners[:, 1] - 8) < 1, 3].max()
-    assert over(bluffs.build(SEED, square, told(square)[0], ore, told(square)[2])) < 1.2
+    assert over(bluffs.build(SEED, square, (told(square)[0], ore, told(square)[2]))) < 1.2
 
 
 def test_what_runs_over_the_edge_covers_no_hole_and_no_yard():
     patches = np.array([[bluffs.STANDS, bluffs.NOTHING, bluffs.NOTHING, bluffs.NOTHING]] * 3)
-    shut = closed(patches, (0, 0), lambda x, y: x >> CELL_BITS == 1)
+    shut = bluffs.closed(patches, (0, 0), lambda x, y: x >> CELL_BITS == 1)
     assert shut[1].tolist() == [bluffs.STANDS, bluffs.TAKEN, bluffs.NOTHING, bluffs.NOTHING] and shut[0, 1] == bluffs.NOTHING
 
 
@@ -194,6 +216,9 @@ class Everywhere:
             out[self.mined[0] - across, self.mined[1] - along] = bluffs.TAKEN
         return out, *told((0, 0, 0))[1:]
 
+    def learn_rock(self, patch, key, made):
+        pass
+
 
 def test_each_square_is_made_once_and_again_only_if_something_near_it_was_mined(ctx, monkeypatch):
     made = Counter()
@@ -207,7 +232,7 @@ def test_each_square_is_made_once_and_again_only_if_something_near_it_was_mined(
             square, number = job.args[1], job.args[-1]
             made[square] += 1
             corners, faces = np.array([[0, 0, 0, 1, 0, 0], [1, 0, 0, 1, 0, 0], [0, 1, 1, 1, 0, 0]], dtype=np.float32), np.array([[0, 1, 2]], dtype=np.int32)
-            self.done.append((number, bluffs.Crust(square, 0, corners, faces)))
+            self.done.append((number, bluffs.Crust(square, 0, corners, faces, None)))
 
         def drain(self):
             done, self.done = self.done, []
@@ -235,12 +260,141 @@ def test_each_square_is_made_once_and_again_only_if_something_near_it_was_mined(
     everywhere.mined = x >> CELL_BITS, y >> CELL_BITS
     everywhere.as_of, everywhere.since[x >> CELL_BITS + 4, y >> CELL_BITS + 4] = 2, 2
     settle()
-    assert 0 < len(made) < 12 and all(abs((i * 2 + 1 << bluffs.WIDE_BITS[size] - 1) - x) < 1 << bluffs.WIDE_BITS[size] + 1 for size, i, _ in made)
+    assert 0 < len(made) < 30 and all(abs((i * 2 + 1 << bluffs.WIDE_BITS[size] - 1) - x) < (1 << bluffs.WIDE_BITS[size]) + (3 << CELL_BITS) for size, i, _ in made)
     rock.update(x, y, everywhere, far=True)
     assert not rock.shown and rock.settled
     settle()
     assert rock.shown  # straight up and straight down again
     rock.release()
+
+
+def test_where_three_sides_meet_the_corner_is_one_flat_face():
+    """A block of 4 m by itself in the air: eight corners, and each is cut off by a plane."""
+    cell = 1 << bluffs.FINEST
+    solid = np.zeros((24, 24, 24), dtype=np.bool_)
+    solid[4:20, 4:20, 4:20] = True
+    whole = solid.sum()
+    cuts = np.array([(*(20 if sign > 0 else 4 for sign in signs), *signs, 2 * STEPS_PER_M) for signs in bluffs._SIGNS])
+    bluffs._cut(solid, cuts, cell)
+    assert whole - solid.sum() == 8 * 84
+    shift, flat = bluffs._flatten(solid, cuts, cell)
+    made = edges.wall(solid, np.where(flat, 0, 60), cell, shift=shift)
+    for cut in cuts:
+        signs = np.array(cut[3:6])
+        off = (((np.array(cut[:3]) - 1) * cell - made) * signs).sum(axis=2) - cut[6]  # how far past the plane, for each corner of each triangle
+        on = (np.abs(off) <= 3).all(axis=1)
+        across = np.cross(made[on][:, 1] - made[on][:, 0], made[on][:, 2] - made[on][:, 0])
+        size = np.linalg.norm(across, axis=1)
+        assert size.sum() / 2 == pytest.approx(math.sqrt(3) / 2 * cut[6] ** 2, rel=0.01)  # all of the triangle it should be, and nothing twice
+        assert ((across / size[:, None]) @ signs / math.sqrt(3) > 0.99).all() and off.min() > -cell  # it looks straight out
+    flat_ = made.reshape(-1, 3)
+    _, which = np.unique(flat_, axis=0, return_inverse=True)
+    sides = np.sort(np.concatenate([which.reshape(-1, 3)[:, pair] for pair in ([0, 1], [1, 2], [2, 0])]), axis=1)
+    assert (np.unique(sides, axis=0, return_counts=True)[1] % 2 == 0).all()  # and no hole
+
+
+def test_what_is_drawn_and_what_one_walks_into_are_made_of_the_same():
+    """The view knows plots by rows, the ground by plants. Both have to come to the very same bytes, or one would see other rock than one touches."""
+    woods, ground = Woods.__new__(Woods), Ground(SEED)
+    woods._ground, woods._nature, woods._plots, woods._asked, woods._cliffs, woods._as_of, woods.as_of = ground, ground.twin(), {}, set(), {}, {}, 0
+    woods._middle, woods._stale = RAVINE, False
+    for i in (-1, 0, 1):
+        for j in (-1, 0, 1):
+            woods._take_in(*find(woods._nature, (False, RAVINE[0] + i, RAVINE[1] + j)))
+    crusts = [each for each in around(RAVINE, 0) if each.kind == BY_NAME["crust"]]
+    for each in crusts[:3]:
+        ground.taken.add(each.name)
+    woods.changed()
+    seen = 0
+    for i in range(RAVINE[0] * 16 - 2, RAVINE[0] * 16 + 16, 3):
+        for j in range(RAVINE[1] * 16 - 2, RAVINE[1] * 16 + 16, 3):
+            mine, theirs = ground.told(i - 2, j - 2, 5), woods.patches(i - 2, j - 2, 5)
+            assert [each.tobytes() for each in mine] == [each.tobytes() for each in theirs]
+            seen += bool(len(mine[1])) + bool(len(mine[2]))
+    assert seen > 15
+    square = 0, crusts[9].name[0], crusts[9].name[1]
+    drawn_ = bluffs.build(SEED, square, ground.told(square[1] - 2, square[2] - 2, 5))
+    assert (drawn_.shell.solid == ground.shell(*square[1:]).solid).all()
+
+
+def test_the_blocks_of_a_cliff_hold_and_stop_whoever_walks_there():
+    ground, x, y = Ground(SEED), STEEP[0] << QUAD_BITS, STEEP[1] << QUAD_BITS
+    held = 0
+    for n in range(12):
+        at = x + (n * 7 - 40) * STEPS_PER_M, y + (n * 5 - 30) * STEPS_PER_M
+        body, way = Body(*at, ground.height(*at) + 12 * STEPS_PER_M), n * math.tau / 12
+        for tick in range(64 * 5):
+            advance(body, Intent(east=int(1000 * math.sin(way)), north=int(1000 * math.cos(way)), jump=tick % 50 == 0), ground)
+            assert tick < 150 or not ground.within(body.x, body.y, body.z)  # nobody is ever inside of one
+        held += body.grounded and body.z > ground.height(body.x, body.y) + STEPS_PER_M // 8
+    assert held > 2  # they stand on blocks, and not on the slope under them
+    flyer = Body(x, y, ground.height(x, y) + 20 * STEPS_PER_M)
+    for _ in range(400):
+        advance(flyer, Intent(fly=True, up=-1000), ground)
+    assert not ground.rock(flyer.x, flyer.y, flyer.z + 8)
+    for n in range(8):
+        flyer = Body(x + (n * 9 - 36) * STEPS_PER_M, y, ground.height(x + (n * 9 - 36) * STEPS_PER_M, y) + 14 * STEPS_PER_M)
+        for tick in range(150):
+            advance(flyer, Intent(fly=True, up=-600, east=int(300 * math.sin(n)), north=int(300 * math.cos(n))), ground)
+            assert not ground.within(flyer.x, flyer.y, flyer.z)
+
+
+def test_a_mined_patch_holds_nobody_at_once_and_its_neighbours_stay():
+    ground = Ground(SEED)
+    patch = next(each for each in around(RAVINE, 0) if each.kind == BY_NAME["crust"] and (made := ground.shell(*each.name[:2])) and made.solid.any())
+    i, j, _ = patch.name
+
+    def over():
+        """Cells of it over the land, two metres in from every side."""
+        made, many = ground.shell(i, j), 0
+        for a, b in product(range(8, 24, 3), repeat=2):
+            at = (i << CELL_BITS) + a * 256 + 128, (j << CELL_BITS) + b * 256 + 128
+            top = made.floor(*at, ground.height(*at) + 9 * STEPS_PER_M, True) if made else None
+            many += top is not None and top > ground.height(*at) + 128
+        return many
+    assert over() > 20
+    before = ground.shell(i + 5, j)
+    ground.apply(Taken(i, j, patch.name[2], False))
+    assert over() == 0 and ground.shell(i + 5, j) is before
+    ground.apply(Taken(i, j, patch.name[2], True))
+    assert over() > 20
+
+
+def test_nobody_waits_for_rock_that_was_worked_out_ahead_or_has_changed():
+    """On a server one of these takes as long as everything else in a tick."""
+    class Later:
+        room = 9
+
+        def __init__(self):
+            self.jobs = []
+
+        def submit(self, job, wanted=None):
+            self.jobs.append(job)
+
+        def drain(self):
+            return []
+
+        def work(self):
+            done, self.jobs = [job() for job in self.jobs], []
+            self.drain = lambda: [done.pop(0) for _ in range(len(done))]
+
+    aside, alone = Later(), Ground(SEED)
+    ground = Ground(SEED, hewers=aside)
+    patch = next(each for each in around(RAVINE, 0) if each.kind == BY_NAME["crust"])
+    i, j, _ = patch.name
+    for _ in range(9):
+        ground.rock_ahead(patch.x, patch.y, ground.height(patch.x, patch.y))
+    assert 0 < len(aside.jobs) <= 25 and ground.shell(i, j, waits=False) is None
+    aside.work()
+    made = ground.shell(i, j, waits=False)
+    assert (made.solid == alone.shell(i, j).solid).all() and not aside.jobs
+    for each in (ground, alone):
+        each.apply(Taken(*patch.name, False))
+    assert ground.shell(i, j) is made and ground.shell(i, j) is made and len(aside.jobs) == 1  # the old holds, and it is asked for once
+    aside.work()
+    now = ground.shell(i, j)
+    assert (now is None) == (alone.shell(i, j) is None) and (now is None or (now.solid == alone.shell(i, j).solid).all() and now is not made)
+    assert ground.shell(i, j) is now and not aside.jobs
 
 
 def test_there_are_a_tenth_of_the_boulders(monkeypatch):

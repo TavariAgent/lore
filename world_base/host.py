@@ -29,6 +29,7 @@ from typing import Any, Final
 
 from .release import called, page_of
 from .settings import FILE, LIVE, Settings, add_flags, all_of, change, clash, given, made_of, read, shown
+from .world.bluffs import Hewn
 from .world.body import Body
 from .world.confirm import Server
 from .world.creatures import Wild
@@ -54,7 +55,7 @@ OURS: Final = "# where this server is now"  # ends our line on a signpost
 def open_host(seed: int = SEED, bind: str = "", port: int = PORT, password: str = "", admins: tuple[str, ...] = (), most: int = 32,
               keep: bool = True, dev: bool = False, survival: bool = False, pvp: bool = True, warp: bool = False, homes: bool = True) -> Host:
     store = Store(seed, SAVES / ("hosted-survival" if survival else "hosted") if keep else None)
-    land = Ground(seed)
+    land = Ground(seed, hewers=SisterRunner[Hewn]("rock"))
     places = starts(seed, SAVES)
 
     def start(place: int) -> Body:

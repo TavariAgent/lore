@@ -30,7 +30,8 @@ def test_a_pole_is_frozen_whether_there_is_land_or_sea_under_it(pole):
     for far in (0, 800 * KM, 2500 * KM, 4000 * KM):
         for x, y in round_about(pole, far, 24):
             assert LAND.cold(x, y) >= FROZEN and LAND.frozen(x, y), far
-            assert LAND.stand(x, y, LAND.top(x, y)) == LAND.top(x, y)  # one walks everywhere
+            stands, top = LAND.stand(x, y, LAND.top(x, y)), LAND.top(x, y)
+            assert stands == top or stands > top and LAND.rock(x, y, stands - 1, M // 2)  # one walks everywhere, and on a cliff over its blocks
             assert LAND.biome(x, y).startswith("Polar"), LAND.biome(x, y)
             wet = LAND.height(x, y) < LAND.water(x, y)
             land, sea = land + (not wet), sea + wet

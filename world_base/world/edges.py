@@ -139,7 +139,7 @@ FANS: Final[list[list[tuple[int, int, int]]]] = _FANS
 type Pair = tuple[bool, bool]
 
 
-def wall(solid: Bools, bevel: I64, cell: int, low: Pair = (True, True), high: Pair = (False, False)) -> I64:
+def wall(solid: Bools, bevel: I64, cell: int, low: Pair = (True, True), high: Pair = (False, False), shift: I64 | None = None) -> I64:
     """Triangles between solid and empty cells, as (n, 3, 3) points in steps.
 
     `solid` has one extra cell on every side; the origin is the first inner cell's low
@@ -148,7 +148,7 @@ def wall(solid: Bools, bevel: I64, cell: int, low: Pair = (True, True), high: Pa
 
     What stands exactly on a side shared with the next block belongs to only one of them:
     to us on our low sides and not on our high ones, unless `low` and `high`, for x and y,
-    say otherwise.
+    say otherwise. `shift` moves whole grid corners, in steps, and whatever hangs on them comes along.
     """
     nx, ny, nz = (n - 2 for n in solid.shape)
     planes = [range(0 if low[0] else 1, nx + high[0]), range(0 if low[1] else 1, ny + high[1]), range(nz)]
@@ -161,7 +161,7 @@ def wall(solid: Bools, bevel: I64, cell: int, low: Pair = (True, True), high: Pa
         """Grid corners pulled by a table entry."""
         wide: I64 = bevel[at[:, 0], at[:, 1], at[:, 2]]
         out: I64 = at * cell + move * wide[:, None]
-        return out
+        return out if shift is None else out + shift[at[:, 0], at[:, 1], at[:, 2]]
 
     def case_at(at: I64) -> I64:
         out: I64 = case[at[:, 0], at[:, 1], at[:, 2]]
@@ -226,6 +226,9 @@ def wall(solid: Bools, bevel: I64, cell: int, low: Pair = (True, True), high: Pa
             triangles.append(np.stack([middle, a, z], axis=1))
 
     every = np.concatenate(triangles)
+    if shift is not None:  # three corners in a line stay, for whoever bends that line later would tear it open
+        whole: I64 = every[(every != every[:, [1, 2, 0]]).any(axis=2).all(axis=1)]
+        return whole
     flat = np.cross(every[:, 1] - every[:, 0], every[:, 2] - every[:, 0])
     kept: I64 = every[(flat != 0).any(axis=1)]
     return kept

@@ -10,6 +10,7 @@ from typing import Final
 
 from . import gems, grass, injuries, mods, ruins, runes, skills, things, tonics, totems, wagons, wards
 from .blade import LOOK, is_look
+from .bluffs import BEYOND
 from .body import EYE, TICKS
 from .combat import DAGGERS, EMBER_STAFF, GREATSWORD, SWORDS, MOSS_STAFF, TIDE_STAFF, Rite, use_up
 from .confirm import Person, confirm
@@ -50,10 +51,11 @@ def _reaches(who: Person, x: int, y: int, z: int, far: int = ARMS) -> bool:
 
 
 def _at_hand(who: Person, plant: Plant) -> bool:
-    """Of a cliff one reaches the side, and not the middle."""
+    """Of a cliff one reaches the side, and not the middle. Its small blocks run on past their patch."""
     if KINDS[plant.kind].name not in CLIFFS:
         return _reaches(who, plant.x, plant.y, plant.z)
     half, (dx, dy) = girth(plant), apart(who.body.x, who.body.y, plant.x, plant.y)
+    half += 0 if plant.stems else BEYOND[1]
     return max(abs(dx), abs(dy)) <= ARMS + half and abs(plant.z - who.body.z) <= ARMS + 3 * half
 
 

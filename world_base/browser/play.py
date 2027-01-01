@@ -43,7 +43,7 @@ class Line:
 
 def _play(name: str, password: str, place: int) -> Generator[None]:
     js.lore.say("Knocking ...")
-    ground = Ground(SEED, SisterRunner("cut"), Caves(SEED, SisterRunner("caves")))
+    ground = Ground(SEED, SisterRunner("cut"), Caves(SEED, SisterRunner("caves")), SisterRunner("rock"))
     pipe = Pipe(Line(), FROM_SERVERS)
     SAVES.mkdir(parents=True, exist_ok=True)
     me, link = yield from entering(pipe, name, own_key(SAVES), ground, password, 0, place)

@@ -80,6 +80,7 @@ def test_walking_hugs_hills_and_never_sinks(on):
 
 def test_cliff_blocks_and_slides(on):
     ground, body = on(cliff), Body(9 * QUAD, 0, 0, grounded=True)
+    ground._cliffy = lambda patch: False  # the bare slope: what stands on one is in test_cliffs.py
     for _ in range(60 * TICKS):
         advance(body, Intent(east=724, north=724, fast=True), ground)
     assert body.x < 10 * QUAD + QUAD // 4

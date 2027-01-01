@@ -14,11 +14,12 @@ import numpy as np
 from . import grass, lots, terrain, veins
 from .air import LAKES_KEEP_ICE, mean
 from .biomes import COLD_BITS, name_at, pack
+from .bluffs import AROUND, STANDS, TAKEN, Hewn, Shell, Told, hew, shell, tell
 from .cells import CELL_BITS
 from .caves import Caves, those_of
 from .changes import Changes
 from .field import Field, Job
-from .plants import girth, CELL_BITS as PLANT_BITS, CLIFFS, KINDS, PLACES, PLOT_BITS, Name, Plant, Plot, plot
+from .plants import girth, CELL_BITS as PLANT_BITS, CLIFFS, KINDS, ORES, PLACES, PLOT_BITS, Name, Plant, Plot, plot
 from .kept import Kept
 from .planet import apart, home
 from .ring import LOCAL_BITS, QUAD_BITS, QUADS_PER_TILE, STEPS_PER_M
@@ -27,7 +28,7 @@ from .terrain import FROZEN, SEA_LEVEL
 from .works import Deed, Grant, Lot, Mark, Rest, Taken, Work, Works, looks_the_same
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
 _LOCAL: Final = (1 << QUAD_BITS) - 1
 
@@ -47,6 +48,12 @@ FROZEN_FROM: Final = np.array([next(z for z in range(_WARM_BELOW, 1 << 30, 8 * S
 _FROM: Final[list[int]] = FROZEN_FROM.tolist()
 
 _WIDELY: Final = 19  # 512 m
+_ORES: Final = {name for name, *_ in ORES}
+_SHELLS: Final = 1024  # patches of a cliff whose rock is kept. Each takes some 16 KB
+_AHEAD: Final = 6  # of them are asked for at once
+_AIRY: Final = 60 * STEPS_PER_M  # and for nobody this far over the land
+_ROUND: Final = sorted(((a, b) for a in range(-2, 3) for b in range(-2, 3)), key=lambda at: at[0] ** 2 + at[1] ** 2)
+_FELT: Final = AROUND + 2  # so many patches off something that changes may still matter to one
 _HIGH: Final = 1500 * STEPS_PER_M  # more than any slope climbs over that
 
 type Corners = tuple[int, int, int, int]  # (0,0) (1,0) (0,1) (1,1)
@@ -80,7 +87,7 @@ class Ground:
     `walls` builds what can be seen of the holes; leave it out where nobody looks.
     """
 
-    def __init__(self, seed: int, walls: Runner[Job] | None = None, caves: Caves | None = None) -> None:
+    def __init__(self, seed: int, walls: Runner[Job] | None = None, caves: Caves | None = None, hewers: Runner[Hewn] | None = None) -> None:
         self.seed = seed
         self.field = Field(seed, walls, caves)
         self._tile = lru_cache(maxsize=1024)(self._read)
@@ -89,6 +96,11 @@ class Ground:
         self._veins: Kept[tuple[int, int], Plot] = Kept(lambda at: veins.plot(seed, self.field, self.height, *at), 512)
         self._lush = lru_cache(maxsize=32768)(partial(grass.lush, self))
         self._stems = lru_cache(maxsize=16384)(self._stout)
+        self._cliff = lru_cache(maxsize=65536)(self._find_cliff)
+        self._cliffy = lru_cache(maxsize=32768)(self._is_cliff)
+        self._shells: dict[tuple[int, int], tuple[bytes, bool, Shell | None]] = {}  # by patch: of what it was made, whether that still holds, and the rock
+        self._looked = 0, 0
+        self._hewers, self._hewn = hewers, set[tuple[int, int]]()  # who works rock out aside, and which patches they are at
         self.works = Works()
         self.taken: set[Name] = set()  # what grew here and does not any more
         self.log = Changes()  # deeds done and where, for whoever draws them
@@ -102,10 +114,11 @@ class Ground:
         """How many deeds have changed how the land looks."""
         return self.log.count
 
-    def twin(self) -> "Ground":
+    def twin(self, hewers: Runner[Hewn] | None = None) -> "Ground":
         """The same land and caves with its own digging. Nature is worked out once for both."""
-        other = Ground(self.seed, caves=self.field.caves)
+        other = Ground(self.seed, caves=self.field.caves, hewers=hewers)
         other._tile, other._plot, other._veins, other._lush, other._stems = self._tile, self._plot, self._veins, self._lush, self._stems
+        other._cliff, other._cliffy = self._cliff, self._cliffy
         return other
 
     def __reduce__(self) -> "tuple[Callable[[int], Ground], tuple[int]]":
@@ -181,8 +194,8 @@ class Ground:
         return climate >> COLD_BITS >= FROZEN or level > _WARM_BELOW and level >= _FROM[climate & 0xFF]
 
     def solid(self, x: int, y: int, z: int) -> bool:
-        """Ground, or something built."""
-        return self.earth(x, y, z) or self.works.at(x, y, z, solid=True) is not None
+        """Ground, the rock of a cliff, or something built."""
+        return self.earth(x, y, z) or self.rock(x, y, z) or self.works.at(x, y, z, solid=True) is not None
 
     def earth(self, x: int, y: int, z: int) -> bool:
         return z < self.height(x, y) and not self.field.gone(x, y, z)
@@ -198,14 +211,15 @@ class Ground:
 
     def seems(self, x: int, y: int, z: int) -> int:
         """`footing` for whoever only draws: the simple surface, as long as nothing else is known."""
-        return self.footing(x, y, z) if self.known(x, y, STEPS_PER_M) else self.height(x, y)
+        return self.footing(x, y, z, waits=False) if self.known(x, y, STEPS_PER_M) else self.height(x, y)
 
-    def footing(self, x: int, y: int, z: int) -> int:
+    def footing(self, x: int, y: int, z: int, waits: bool = True) -> int:
         """What feet at height z stand on: the first floor below, or the top of the wall they
-        are in. Untouched ground answers with its surface at once."""
+        are in. Untouched ground answers with its surface at once. Who does not wait goes without the blocks of a cliff, as long as nobody knows them."""
         built = self.works.floor(x, y, z, STEP_UP, _GIRTH) if self.works.all else None
         under = self._under(x, y, z)
-        return under if built is None else max(under, built)
+        block = self._block(x, y, z, waits)
+        return max(under, *(each for each in (built, block) if each is not None)) if built is not None or block is not None else under
 
     def stand(self, x: int, y: int, z: int) -> int | None:
         """What something that does not swim walks on here: a floor, or ice. Nothing where there is only water."""
@@ -235,7 +249,155 @@ class Ground:
     def fits(self, x: int, y: int, z: int) -> bool:
         """Is there room for a head here?"""
         # The sky is asked about far more often than caves are, and caves are slow to answer.
+        if self.rock(x, y, z + TALL):
+            return False
         return z + TALL >= self.height(x, y) or not self.broken(x, y) or not self.earth(x, y, z + TALL)
+
+    # The rock of cliffs. It stands on the land and is no part of it, so `height` and `earth` know nothing of it.
+
+    def told(self, across: int, along: int, many: int) -> Told:
+        """What makes the rock of so many patches of 8 m each way: see bluffs.py."""
+        out, ores, rocks = np.zeros((many, many), dtype=np.int64), list[tuple[int, int]](), list[tuple[int, ...]]()
+        for i in range(across - 1, across + many + 1):
+            for j in range(along - 1, along + many + 1):
+                for plant in self._cliff((i, j)):
+                    name, there = KINDS[plant.kind].name, self.stands(plant)
+                    if name == CLIFFS[0]:
+                        if 0 <= i - across < many and 0 <= j - along < many:
+                            out[i - across, j - along] = STANDS if there else TAKEN
+                    elif there and name in CLIFFS:
+                        rocks.append((plant.x, plant.y, plant.z, plant.kind, plant.shape, plant.turn))
+                    elif there:
+                        ores.append((plant.x, plant.y))
+        return tell(out, np.array(ores, dtype=np.int64).reshape(-1, 2), np.array(rocks, dtype=np.int64).reshape(-1, 6), (across, along), self.covered)
+
+    def covered(self, x: int, y: int) -> bool:
+        """Is this a place that no rock may run over from beside it?"""
+        return self.broken(x, y) or bool(self.lots.all) and self.lots.yard(x, y)
+
+    def _find_cliff(self, patch: tuple[int, int]) -> tuple[Plant, ...]:
+        """What nature put there of a cliff, and the ore on it."""
+        i, j = patch
+        x, y = i << PLANT_BITS, j << PLANT_BITS
+        if home(x, y)[:2] != (x, y):
+            return ()  # on the next face: it is there once we are
+        here = self.grown(i >> PLOT_BITS - PLANT_BITS, j >> PLOT_BITS - PLANT_BITS)
+        found = (here.get((i, j, place)) for place in range(3))
+        return tuple(plant for plant in found if plant and (KINDS[plant.kind].name in CLIFFS or KINDS[plant.kind].name in _ORES))
+
+    def _is_cliff(self, patch: tuple[int, int]) -> bool:
+        """Could any of its rock reach here?"""
+        i, j = patch
+        return any(KINDS[plant.kind].name in CLIFFS for a in range(-AROUND, AROUND + 1) for b in range(-AROUND, AROUND + 1) for plant in self._cliff((i + a, j + b)))
+
+    def shell(self, i: int, j: int, waits: bool = True) -> Shell | None:
+        """The rock on this patch as it is now, if there is any. Where it has changed, and somebody else can work it out, the old one holds until they have."""
+        if not self._cliffy((i, j)):
+            return None
+        self._look_again()
+        had = self._shells.get((i, j))
+        if had and (had[1] or (i, j) in self._hewn):
+            return had[2]
+        if had is None and not waits and (i, j) in self._hewn:
+            return None
+        begun = self.log.count, self.field.log.count
+        told = self.told(i - AROUND, j - AROUND, 1 + 2 * AROUND)
+        key = b"|".join(each.tobytes() for each in told)
+        if had and had[0] == key:
+            return self.learn_rock((i, j), key, had[2], begun == (self.log.count, self.field.log.count))
+        if self._hewers is not None and (had or not waits):
+            self._hewn.add((i, j))
+            self._hewers.submit(partial(hew, self.seed, (i, j), key, told))
+            return had[2] if had else None
+        return self.learn_rock((i, j), key, shell(self.seed, i, j, told), begun == (self.log.count, self.field.log.count))
+
+    def learn_rock(self, patch: tuple[int, int], key: bytes, made: Shell | None, sure: bool = False) -> Shell | None:
+        """Somebody has worked it out, from that. Unless they are `sure`, whoever asks first looks whether it still is so."""
+        self._shells.pop(patch, None)
+        self._shells[patch] = key, sure, made
+        while len(self._shells) > _SHELLS:
+            del self._shells[next(iter(self._shells))]
+        return made
+
+    def rock_ahead(self, x: int, y: int, z: int) -> None:
+        """Have the rock round somebody worked out before they get there, the nearest first and a few at a time."""
+        if self._hewers is None or abs(z - self.height(x, y)) > _AIRY:
+            return
+        x, y, _ = home(x, y)
+        asked = 0
+        for a, b in _ROUND:
+            patch = (x >> PLANT_BITS) + a, (y >> PLANT_BITS) + b
+            if patch not in self._shells and patch not in self._hewn and self._cliffy(patch):
+                self.shell(*patch, waits=False)
+                asked += 1
+                if asked == _AHEAD:
+                    return
+
+    def _look_again(self) -> None:
+        """Take in what was worked out. And where something was taken, dug or settled, the rock may be another."""
+        if self._hewn and self._hewers is not None:
+            for patch, key, made in self._hewers.drain():
+                self._hewn.discard(patch)
+                self.learn_rock(patch, key, made)
+        now = self.log.count, self.field.log.count
+        if now == self._looked:
+            return
+        places = self.log.since(self._looked[0]), self.field.log.since(self._looked[1])
+        if places[0] is None or places[1] is None:
+            self._shells = {patch: (key, False, made) for patch, (key, _, made) in self._shells.items()}
+        else:
+            for x, y in places[0] + places[1]:
+                x, y, _ = home(x, y)
+                for i in range((x >> PLANT_BITS) - _FELT, (x >> PLANT_BITS) + _FELT + 1):
+                    for j in range((y >> PLANT_BITS) - _FELT, (y >> PLANT_BITS) + _FELT + 1):
+                        if (had := self._shells.get((i, j))):
+                            self._shells[i, j] = had[0], False, had[2]
+        self._looked = now
+
+    def _rocks(self, x: int, y: int, girth: int, waits: bool = True) -> Iterator[tuple[int, int, Shell]]:
+        """The rock under a body, and where it is in that."""
+        x, y, _ = home(x, y)
+        for i in range(x - girth >> PLANT_BITS, (x + girth >> PLANT_BITS) + 1):
+            for j in range(y - girth >> PLANT_BITS, (y + girth >> PLANT_BITS) + 1):
+                if (made := self.shell(i, j, waits)):
+                    yield x, y, made
+
+    def rock(self, x: int, y: int, z: int, girth: int = 0, tall: int = 0) -> bool:
+        """Is there rock of a cliff here, over the land?"""
+        if z + tall < self.height(x, y):
+            return False  # and nobody down in a mine has it worked out
+        return any(made.any((at_x - girth, at_x + girth), (at_y - girth, at_y + girth), (z, z + tall)) for at_x, at_y, made in self._rocks(x, y, girth))
+
+    def within(self, x: int, y: int, z: int) -> bool:
+        """Is the middle of a body with its feet at z in the rock of a cliff?"""
+        return self.rock(x, y, z + STEP_UP, 0, TALL - STEP_UP)
+
+    def _block(self, x: int, y: int, z: int, waits: bool) -> int | None:
+        """The top of the block that holds feet at z, if one does."""
+        x, y, _ = home(x, y)
+        if not self._cliffy((x >> PLANT_BITS, y >> PLANT_BITS)) or z + STEP_UP < (land := self.height(x, y)):
+            return None
+        best = None
+        for dx, dy in ((0, 0), (_GIRTH, 0), (-_GIRTH, 0), (0, _GIRTH), (0, -_GIRTH)):
+            made = self.shell(x + dx >> PLANT_BITS, y + dy >> PLANT_BITS, waits)
+            top = made.floor(x + dx, y + dy, z + STEP_UP, not dx and not dy) if made else None
+            if top is not None and top > max(land, best or land) and (not (dx or dy) or top > self.height(x + dx, y + dy)):
+                best = top
+        return best
+
+    def patch_of(self, x: int, y: int, z: int) -> Plant | None:
+        """Whose rock this is: of one that juts out, or else of the nearest patch that stands."""
+        x, y, _ = home(x, y)
+        i, j = x >> PLANT_BITS, y >> PLANT_BITS
+        near = [plant for a in range(-1, 2) for b in range(-1, 2) for plant in self._cliff((i + a, j + b)) if KINDS[plant.kind].name in CLIFFS and self.stands(plant)]
+
+        def off(plant: Plant) -> tuple[int, int]:
+            half = girth(plant)
+            away = max(abs(plant.x - x) - half, abs(plant.y - y) - half, 0)
+            if plant.stems and z > plant.z + max(tall for *_, tall in plant.stems) + STEPS_PER_M // 2:
+                away = max(away, STEPS_PER_M)
+            return away, 0 if plant.stems else 1
+        return min(near, key=off, default=None)
 
     def grown(self, across: int, along: int) -> Plot:
         """What nature put on a plot, whatever became of it since."""
@@ -397,6 +559,11 @@ class Ground:
         """Is this in the water of a lake or a sea?"""
         return z < (water := self.water(x, y)) and self.height(x, y) < water
 
+    def ledge(self, x: int, y: int, z: int) -> bool:
+        """Do feet at z stand on a block of a cliff here, and not on the slope?"""
+        x, y, _ = home(x, y)
+        return self._cliffy((x >> PLANT_BITS, y >> PLANT_BITS)) and z > max(self.height(x, y), self.water(x, y))
+
     def rough(self, x: int, y: int) -> bool:
         """Somewhere a walker has to climb steps and not slopes."""
         return self.broken(x, y) or bool(self.works.near(x, y))
@@ -412,13 +579,15 @@ class Ground:
                 if (max(abs(plant.x + east - x), abs(plant.y + north - y)) < half + girth and plant.z - TALL < z < plant.z + tall
                         and max(abs(plant.x - at_x), abs(plant.y - at_y)) <= _STOUT and self.stands(plant)):
                     return plant
+        if self._cliffy((at_x >> PLANT_BITS, at_y >> PLANT_BITS)) and self.rock(x, y, z + STEP_UP, girth, TALL - STEP_UP):
+            return self.patch_of(x, y, z + TALL // 2)
         return None
 
     def _stout(self, west: int, east: int, south: int, north: int) -> tuple[Plant, ...]:
         """What nature put into these cells that one can walk into, whatever became of it since."""
         cells = ((i, j) for i in range(west, east + 1) for j in range(south, north + 1))
         found = (self.grown(i >> PLOT_BITS - PLANT_BITS, j >> PLOT_BITS - PLANT_BITS).get((i, j, place)) for i, j in cells for place in range(3))
-        return tuple(plant for plant in found if plant and plant.stems)
+        return tuple(plant for plant in found if plant and plant.stems and KINDS[plant.kind].name not in CLIFFS)  # those are in `rock`
 
     def lid(self, x: int, y: int) -> int:
         """Higher than anything that stands here, in steps, without working out what does."""

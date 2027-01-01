@@ -16,8 +16,8 @@ import numpy.typing as npt
 from ..world.cells import CHUNK, CHUNK_BITS
 from ..world.ground import Ground
 from ..world.planet import home
-from ..world.bluffs import STANDS as STANDS_, TAKEN
-from ..world.plants import ACROSS, BY_NAME, CELL_BITS, CLIFFS, KINDS, ORES, PLOT_BITS, Plant
+from ..world.bluffs import STANDS as STANDS_, TAKEN, Shell, Told, tell
+from ..world.plants import ACROSS, BY_NAME, CLIFFS, KINDS, ORES, PLOT_BITS, Plant
 from ..world.plots import LEVELS, STANDS, Found, Name, What, find
 from ..world.ring import I64, STEPS_PER_M
 from ..world.runner import Runner, SisterRunner
@@ -25,7 +25,6 @@ from ..world.segments import WIDTH_M
 from ..world.shapes import SHAPES, Leaves, shapes
 from ..world.stream import Key
 from . import gl
-from .bluffs import Told, closed
 from .fire import Light, shine
 from .scene import Sight, aim, in_sight
 from .shaders import WOOD_FRAGMENT, WOOD_VERTEX
@@ -275,8 +274,8 @@ class Woods:
     def stamp(self, across: int, along: int, many: int) -> tuple[int, ...] | None:
         """Another one whenever what `patches` says of these may have changed. None if some of that is not known yet."""
         out = list[int]()
-        for a in range(across // ACROSS, (across + many - 1) // ACROSS + 1):
-            for b in range(along // ACROSS, (along + many - 1) // ACROSS + 1):
+        for a in range((across - 1) // ACROSS, (across + many) // ACROSS + 1):
+            for b in range((along - 1) // ACROSS, (along + many) // ACROSS + 1):
                 since, corner = self._as_of.get((a, b)), (a << PLOT_BITS, b << PLOT_BITS)
                 if since is None and home(*corner)[:2] == corner:
                     return None
@@ -286,8 +285,8 @@ class Woods:
     def patches(self, across: int, along: int, many: int) -> Told | None:
         """Of so many patches of 8 m each way what they are, and what sits among them. None if some of that is not known yet."""
         out, ores, rocks = np.zeros((many, many), dtype=np.int64), [np.zeros((0, 2), dtype=np.int64)], [np.zeros((0, 6), dtype=np.int64)]
-        for a in range(across // ACROSS, (across + many - 1) // ACROSS + 1):
-            for b in range(along // ACROSS, (along + many - 1) // ACROSS + 1):
+        for a in range((across - 1) // ACROSS, (across + many) // ACROSS + 1):  # what stands at its edge may be named after the patch beside it
+            for b in range((along - 1) // ACROSS, (along + many) // ACROSS + 1):
                 had = self._cliffs.get((a, b))
                 if had is None:
                     corner = a << PLOT_BITS, b << PLOT_BITS
@@ -295,14 +294,15 @@ class Woods:
                         return None
                     continue  # on the next face: it shows once we are there
                 i, j = a * ACROSS - across, b * ACROSS - along
-                out[max(i, 0) : i + ACROSS, max(j, 0) : j + ACROSS] = had[0][max(-i, 0) : many - i, max(-j, 0) : many - j]
+                if -ACROSS < i < many and -ACROSS < j < many:
+                    out[max(i, 0) : i + ACROSS, max(j, 0) : j + ACROSS] = had[0][max(-i, 0) : many - i, max(-j, 0) : many - j]
                 ores.append(had[1])
                 rocks.append(had[2])
-        ground = self._ground
-        out = closed(out, (across, along), lambda x, y: ground.broken(x, y) or bool(ground.lots.all) and ground.lots.yard(x, y))
-        low = np.array([across, along]) << CELL_BITS
-        ore, rock = (each[((each[:, :2] >= low) & (each[:, :2] < low + (many << CELL_BITS))).all(axis=1)] for each in (np.concatenate(ores), np.concatenate(rocks)))
-        return out, ore, rock
+        return tell(out, np.concatenate(ores), np.concatenate(rocks), (across, along), self._ground.covered)
+
+    def learn_rock(self, patch: Name, key: bytes, made: Shell | None) -> object:
+        """Whoever walks on this ground takes the rock that was made to be drawn."""
+        return self._ground.learn_rock(patch, key, made)
 
     def resettled(self) -> None:
         """The land that is drawn has changed, and what stands on it may have to move."""

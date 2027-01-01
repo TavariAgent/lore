@@ -10,7 +10,7 @@ from ..world.crafts import ARMS, FAR_PLAN, allowed, barring, burns_for, force, h
 from ..world.creatures import Glimpse, Mood
 from ..world.herds import SHEEP
 from ..world.planet import apart
-from ..world.plants import CLIFFS, KINDS, Plant, girth
+from ..world.plants import CLIFFS, KINDS, Plant
 from ..world.ring import STEPS_PER_M
 from ..world.life import POINT, Life
 from ..world.needs import at_water
@@ -51,11 +51,8 @@ def aimed(who: Person, eye: Place, look: tuple[int, int, int], magma_at: Callabl
     """The first thing along the way one looks that hands could do something with."""
     ground = who.ground
     near: list[Plant] = []
-    rock: list[Plant] = []
-    for plant in ground.plants_near(who.body.x, who.body.y, ARMS + 6 * STEPS_PER_M):
-        if KINDS[plant.kind].name in CLIFFS:
-            rock.append(plant)
-        elif max(map(abs, apart(plant.x, plant.y, who.body.x, who.body.y))) <= ARMS:
+    for plant in ground.plants_near(who.body.x, who.body.y, ARMS):
+        if KINDS[plant.kind].name not in CLIFFS:
             near.append(plant)
     if ground.mapped(*eye[:2], ARMS):
         near += ground.veins_near(*eye, ARMS)
@@ -77,10 +74,8 @@ def aimed(who: Person, eye: Place, look: tuple[int, int, int], magma_at: Callabl
                 continue
             if abs(dx) < wide and abs(dy) < wide and -STEPS_PER_M // 2 < z - plant.z < (5 if plant.is_tree else 1) * STEPS_PER_M + STEPS_PER_M // 4:
                 return Aim(plant=plant)
-        for plant in rock:  # after the ore that sits in it
-            half, low = girth(plant), ground.height(x, y) if not plant.stems else plant.z - 2 * girth(plant)
-            if max(map(abs, apart(plant.x, plant.y, x, y))) <= half and low < z < (low + STEPS_PER_M if not plant.stems else plant.z + plant.stems[0][3] + STEPS_PER_M // 4):
-                return Aim(plant=plant)
+        if ground.rock(x, y, z):  # after the ore that sits in it
+            return Aim(plant=ground.patch_of(x, y, z))
         if ground.earth(x, y, z):
             patch = x >> grass.BITS, y >> grass.BITS
             if ground.grass(*patch) >= grass.WAIST:
