@@ -748,7 +748,9 @@ pictures and the bodies all read the same number, and a new tier or family is on
   chest: now and then, and only how it is. The seconds are left out of the seal (`_agreed`), since news of them is always a moment late, and whoever smelts is told what is left as well. **Whether something gives light is `Work.glow`,** not `Piece.glow`: the second says what it would give. `looks_the_same` says when a change is worth drawing, and a fire is only as it goes on or out.
 - **A bag** is a row of numbers, thing and count by turns, inside `Life`, so it is under the seal with everything else. Nobody can have
   what they did not come by.
-- **Tiers** are wooden, stone, bronze, iron, steel and mithril. `WORTH` is what a weapon does in each, in percent of bronze. In the
+- **Tiers** are wooden, stone, bronze, iron, steel and mithril, and then the metals of the deep. A piece knows its stuff by the place in `TIERS`, so new ones go last, and **the place says nothing about which is better: that is `RANK`.** Two
+  of the same rank are a choice, and darksteel, the last in the row, is no better than steel. What asks for better or worse asks for `rank_of`. What asks for looks, worth or wear asks for `tier_of`. A new stuff is one more number in `TIERS`, `STUFF`, `RANK`,
+  `SMITHING`, `WORTH`, `LASTS`, `figures.STUFFS` and `wagons._GEAR`, and its recipes go to the end of `RECIPES`, which are known by their place as well. `FOUND_MOST` is the best that anybody but a player carries. `WORTH` is what a weapon does in each, in percent of bronze. In the
   tutorial nothing is worse than bronze, so what it hands over never has to be made.
 - **Armour** takes its share by `40 / (40 + guard)`, so more always helps and never makes anyone safe.
 - **A piece of gear is still one number.** Its plain self is the low 12 bits. Above them, by turns, lie its quality, its slots, up to three gems with what each turned out to do and how strongly, and its

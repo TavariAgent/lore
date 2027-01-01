@@ -14,7 +14,7 @@ from typing import Final
 from . import mods
 from .life import Life
 from .things import (AMBER, ARMOUR, AXE, DIAMOND, EMERALD, FISTS, GEAR, HAMMER, LEGENDARY, MAGICAL, MOSS_STAFF, MOST_SLOTS, MYTHIC, ORB, PICK, QUARTZ, RARE, RUBY, SAPPHIRE, SHIELD, SHOVEL, UNIQUE, WEAPONS, Make,
-                     Set, broken, chosen, family_of, make_of, plain, tier_of)
+                     Set, broken, chosen, family_of, make_of, plain, rank_of)
 
 MYTHIC_ODDS: Final = 3000  # one piece in so many is, and more often the more one knows
 HANDS, ARMS, BODY, TOOLS = "weapon", "shield", "armour", "tool"
@@ -115,13 +115,15 @@ LINED: Final = 40  # more of a hundred that come out magical with a hide in them
 def forged(thing: int, level: int, dice: Random, lining: int = 0) -> int:
     """What comes of making a piece: mostly just that, and now and then something magical, with slots for one to three gems.
     Once in a very long while it is mythic, whoever made it. A hide of the poles worked into it makes both far likelier, and leaves something of its kind in it."""
+    if thing < GEAR:
+        return thing
     if family_of(thing) == ORB:
         from . import orbs  # which stands on the ground, and that on nearly everything
         return orbs.made(thing, level, dice)
-    if GEAR <= thing and not make_of(thing).quality and dice.randrange(MYTHIC_ODDS) < (1 + level // 10) * (3 if lining else 1):
+    if not make_of(thing).quality and dice.randrange(MYTHIC_ODDS) < (1 + level // 10) * (3 if lining else 1):
         return mods.lined(forged_as(thing, MYTHIC, dice), lining, dice)
-    chance = 14 + 2 * tier_of(thing) + min(level, 40) + (LINED if lining else 0)
-    if thing < GEAR or make_of(thing).quality or dice.randrange(100) >= chance:
+    chance = 14 + 2 * rank_of(thing) + min(level, 40) + (LINED if lining else 0)
+    if make_of(thing).quality or dice.randrange(100) >= chance:
         return thing
     luck = dice.randrange(100)
     slots = min(1 + (luck < 35 + level) + (luck < 8 + level // 2), MOST_SLOTS)

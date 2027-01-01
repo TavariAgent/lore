@@ -30,8 +30,8 @@ from .heavens import DAY
 from .mods import CRYSTALS
 from .planet import apart, home
 from .things import (AMBER, BERRIES, BONE, BOOTS, BRICK, BRONZE, COAL, COAT, COPPER, COPPER_ORE, CRUCIBLE, DIAMOND, EMBER_GLASS, EMERALD, ENGINE, FLINT, GEAR, GLASS, HELM, HERB, ICE, IRON,
-                     IRON_ORE, LAMP, LEGGINGS, MITHRIL, MITHRIL_ORE, MOLTEN, MOSS_GLASS, MUSHROOM, MYTHIC, QUARTZ, RAW_MEAT, ROAST_MEAT, RUBY, SAPPHIRE, SPIRIT_LAMP, STEEL, STEW, STONE,
-                     SULFUR, TIDE_GLASS, TIN_ORE, VOLCANIC, family_of, lasts, make_of, pairs, tier_of, unworn)
+                     IRON_ORE, LAMP, LEGGINGS, MITHRIL, MITHRIL_ORE, MOLTEN, MOSS_GLASS, ORTHRALITE_ORE, DARKSTEEL, MUSHROOM, MYTHIC, QUARTZ, RAW_MEAT, ROAST_MEAT, RUBY, SAPPHIRE, SPIRIT_LAMP, STEEL, STEW, STONE,
+                     SULFUR, TIDE_GLASS, TIN_ORE, VOLCANIC, family_of, lasts, make_of, pairs, rank_of, unworn)
 from .works import BY_NAME, Mark, Work, numbered
 
 if TYPE_CHECKING:
@@ -50,8 +50,8 @@ BONES: Final = 2  # the stage from which nobody guards it any more
 GONE: Final = 48.0  # when bones with nothing on them are dust
 SOUND: Final = 2400  # uses. What has more in it when new outlasts everything
 SPOILS_SOON: Final = (HERB, MUSHROOM, BERRIES, RAW_MEAT, ROAST_MEAT, STEW, ICE, MOLTEN)
-METAL: Final = (COPPER, BRONZE, IRON, STEEL, LAMP, SPIRIT_LAMP, ENGINE)
-FOR_GOOD: Final = (STONE, FLINT, BONE, COAL, COPPER_ORE, TIN_ORE, IRON_ORE, MITHRIL_ORE, MITHRIL, BRICK, EMBER_GLASS, TIDE_GLASS, MOSS_GLASS, VOLCANIC, GLASS, CRUCIBLE,
+METAL: Final = (COPPER, BRONZE, IRON, STEEL, DARKSTEEL, LAMP, SPIRIT_LAMP, ENGINE)
+FOR_GOOD: Final = (STONE, FLINT, BONE, COAL, COPPER_ORE, TIN_ORE, IRON_ORE, MITHRIL_ORE, MITHRIL, *range(ORTHRALITE_ORE, DARKSTEEL), BRICK, EMBER_GLASS, TIDE_GLASS, MOSS_GLASS, VOLCANIC, GLASS, CRUCIBLE,
                    DIAMOND, RUBY, SAPPHIRE, EMERALD, AMBER, QUARTZ, SULFUR, *CRYSTALS)
 PILE: Final = BY_NAME["pile"]
 
@@ -70,7 +70,7 @@ def spirit_in(thing: int) -> Ward | None:
         return None
     luck = blake2b(str(unworn(thing)).encode(), digest_size=2).digest()
     nature = SLEEPS if luck[0] < 90 else GUARDS if luck[0] < 180 else RAISES
-    return Ward(luck[1] % len(KINDS), nature, 10 + 5 * tier_of(thing))
+    return Ward(luck[1] % len(KINDS), nature, 10 + 5 * rank_of(thing))
 
 
 def says(thing: int) -> str:

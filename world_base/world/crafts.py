@@ -21,7 +21,7 @@ from .quests import QUESTS, waiting
 from .ring import STEPS_PER_M
 from .shapes import Dice
 from .things import (AXE, Bag, FIBRE, BLUE, CRUCIBLE, FUEL, GEAR, GIVES, GREEN, HAMMER, HOLDS, LEATHER, MOLTEN, MOST_FIRE, PICK, RECIPES, RED, STUFF, Recipe, best, chosen, count, exchange, family_of, known, make_of,
-                     pairs, real, receive, tier_of, unworn, with_more, without, worth)
+                     pairs, rank_of, real, receive, tier_of, unworn, with_more, without, worth)
 from .works import GHOST, GRID, LOCK, PIECES, Grant, Lot, Mark, Taken, Work, numbered, opened, settled
 
 POURS: Final = {EMBER_STAFF: MAGMA, TIDE_STAFF: WATER, MOSS_STAFF: SAP}
@@ -70,10 +70,10 @@ def force(life: Life, plant: Plant) -> int:
     """How many blows of a bare hand one of theirs is worth here, in tenths. 0 if it does nothing at all."""
     kind = KINDS[plant.kind]
     tool = chosen(life, _MINE[kind.tool]) if kind.tool else 0
-    tier = tier_of(tool) if tool else -1
-    if tier + 1 < kind.needs:
+    rank = rank_of(tool) if tool else -1
+    if rank + 1 < kind.needs:
         return 0
-    return (10 + (0 if tier < 0 else 12 + 12 * tier)) * (20 + life.able(skill_for(plant)) + mods.of_tool(tool, f"{skill_for(plant)} level").flat) * (100 + toil(tool)) // 2000
+    return (10 + (0 if rank < 0 else 12 + 12 * rank)) * (20 + life.able(skill_for(plant)) + mods.of_tool(tool, f"{skill_for(plant)} level").flat) * (100 + toil(tool)) // 2000
 
 
 def able_at(life: Life, skill: str) -> int:
@@ -785,8 +785,8 @@ def batter(who: Person, number: int) -> bool:
     own = work.owner == who.mark and allowed(who, work)
     if not work.stands and not (own or allowed(who, work)):
         return False
-    tool = max(chosen(life, AXE), chosen(life, PICK), key=lambda each: tier_of(each) if each else -1)
-    hurt = work.hurt + who.ground.withstood(work, 10 + 6 * (tier_of(tool) + 1 if tool else 0))
+    tool = max(chosen(life, AXE), chosen(life, PICK), key=lambda each: rank_of(each) if each else -1)
+    hurt = work.hurt + who.ground.withstood(work, 10 + 6 * (rank_of(tool) + 1 if tool else 0))
     if work.stands and not own and hurt < work.piece.hale * 10:
         life.spend(POINT // 2)
         use_up(who, tool)

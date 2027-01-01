@@ -50,7 +50,7 @@ to traverse the distance: see *Getting about*.
 
 **Built: what a thing can be.**
 
-- **Stuff.** Six tiers, from wood to mithril, each with its own worth and its own wear. What is worn out can be mended.
+- **Stuff.** Six tiers from wood to mithril, and seven metals of the deep above them, each with its own worth and its own wear. What is worn out can be mended.
 - **Quality.** Magical, rare, unique, legendary and mythic. Each has room for more modifiers than the one before, and makes more of them.
 - **Modifiers** in the manner of Path of Exile: flat, increased and more, as prefixes, suffixes, unique and mythical ones.
 - **Gems.** One to three slots in whatever is magical: diamond, ruby, sapphire, emerald, amber for Power, quartz for critical hits. What a gem does in a piece is drawn when it goes in.

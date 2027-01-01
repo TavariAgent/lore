@@ -2,6 +2,16 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.12
+
+It does not play with older releases.
+
+- **Seven new metals,** each with its own colour: orthralite, instral, mistral, orichalcum, resonium, astral-steel and darksteel. Tools, weapons, shields and armour can be made of every one. Orthralite is the next step after mithril, then instral, then mistral or orichalcum, and resonium or
+  astral-steel at the very top, four times as good as bronze.
+- **Four of them come from the fire as something new.** Mistral is instral and mithril, orichalcum is orthralite and instral, astral-steel is astral and steel, and darksteel is steel and the dust of a void crystal.
+- **Their ores don't lie in the ground yet.** That comes with the deep caves. Until then an admin can hand them out. What each armour does besides protecting comes next, one after another.
+- **What you meet carries mithril at best.** Anything above has to be made.
+
 ## 0.4.11
 
 It does not play with older releases.

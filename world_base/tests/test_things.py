@@ -71,9 +71,14 @@ def put(table, who, x, y, z=None):
         person.body.grounded = True
 
 
+NOT_YET = {things.ORTHRALITE_ORE, things.INSTRAL_ORE, things.ASTRAL, things.RESONIUM_ORE, things.VOID_CRYSTAL}  # they come with the deep caves, and then this has to be empty
+
+
 def test_every_recipe_can_be_made_from_what_the_world_holds():
     have = {thing for gives in things.GIVES.values() for thing, _, _ in gives} | {things.HIDE, things.BONE, things.JELLY, things.EARTH, things.MOLTEN, things.RAW_MEAT, things.ICE, things.WOOL}
     have |= {*FLUIDS, *mods.REAGENTS, *(gem.thing for gem in gems.GEMS), things.SPIRIT_LAMP}  # what creatures, stones and spirits leave
+    assert not have & NOT_YET
+    have |= NOT_YET
     left = list(RECIPES)
     while True:
         ready = [recipe for recipe in left if all(thing in have for thing, _ in recipe.of)]
@@ -84,7 +89,7 @@ def test_every_recipe_can_be_made_from_what_the_world_holds():
     assert not left, [things.called(recipe.makes) for recipe in left]
     assert set(things.GIVES) == {kind.name for kind in KINDS} - {"timber", "rail", "lantern"}
     assert all(real(recipe.makes) and recipe.at in ("", *(piece.station for piece in PIECES)) for recipe in RECIPES)
-    assert len({recipe.makes for recipe in RECIPES if recipe.makes >= things.GEAR}) == 6 * 19 - 6 + 4 + 1  # an orb, no fists, armour of cloth in place of wood, and a smith's hammers only of metal
+    assert len({recipe.makes for recipe in RECIPES if recipe.makes >= things.GEAR}) == len(things.TIERS) * 19 - 6 + 4 + 1  # an orb, no fists, armour of cloth in place of wood, and a smith's hammers only of metal
 
 
 def test_bags():

@@ -41,8 +41,8 @@ from .life import POINT, Life, asks, born
 from .magic import ARROW_KIND, QUICK, RANGE, SPEED, Cast, fallen as drops
 from .planet import apart
 from .ring import STEPS_PER_M
-from .things import (ARMOUR, BOOTS, BOW, COAT, DAGGERS, GREATSWORD, HELM, LEGENDARY, LEGGINGS, MAGICAL, RARE, SHIELD, SWORD, TIDE_STAFF, TIERS, UNIQUE, WEAPONS, best, broken,
-                     family_of, gear, make_of, pairs, plain, tier_of, unworn, WAR_HAMMER)
+from .things import (ARMOUR, BOOTS, BOW, COAT, DAGGERS, GREATSWORD, HELM, LEGENDARY, LEGGINGS, MAGICAL, RARE, SHIELD, SWORD, TIDE_STAFF, FOUND_MOST, UNIQUE, WEAPONS, best, broken,
+                     family_of, gear, make_of, pairs, plain, rank_of, unworn, WAR_HAMMER)
 
 if TYPE_CHECKING:
     from .confirm import Person
@@ -178,13 +178,13 @@ def fallen(work: Work) -> Build | None:
     weapon = max((thing for family, thing in good.items() if family in WEAPONS and family != BEADS), key=_how_good, default=0)
     kept = (*([weapon] if weapon else ()), *(thing for family, thing in good.items() if family not in WEAPONS))
     score = 2 * (_how_good(weapon)[0] + 1 if weapon else 0) + sum(_how_good(thing)[0] + 1 for thing in kept if family_of(thing) in ARMOUR) // 2
-    rating = min(max(score * len(RANKS) // (3 * (len(TIERS) + 2)), 1), len(RANKS))
+    rating = min(max(score * len(RANKS) // (3 * (FOUND_MOST + 3)), 1), len(RANKS))
     return Build(rating, RANKS[rating - 1].level, kept)
 
 
 def _how_good(thing: int) -> tuple[int, int]:
     made = make_of(thing)
-    return tier_of(thing) + made.quality // 2, made.quality
+    return rank_of(thing) + made.quality // 2, made.quality
 
 
 def alive(build: Build) -> Fighter:

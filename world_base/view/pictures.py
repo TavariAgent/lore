@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageFilter
 from ..world.figures import BLADE, CLOTH, EYE, GEM, GEMS, IN_HANDS, PLATE, ROBES, SHIELD_PART, STUFFS, WORN_PARTS, Box
 from ..world.gems import GEMS as INLAID
 from ..world.monsters import sign
-from ..world.things import BOOTS, GEAR, HAMMER, HELM, MATERIALS, ORB, RUNE, SHIELD, family_of, is_cloth, make_of, tier_of
+from ..world.things import BOOTS, GEAR, HAMMER, HELM, MATERIALS, ORB, RUNE, SHIELD, TIERS, family_of, is_cloth, make_of, tier_of
 
 type Rgb = tuple[int, int, int]
 
@@ -33,6 +33,9 @@ LOOKS: Final[dict[str, tuple[str, Rgb]]] = {
     "amber": ("jewel", (240, 156, 32)), "quartz": ("jewel", (232, 222, 236)),
     "spectral hide": ("sheet", (120, 110, 226)), "frost hide": ("sheet", (188, 218, 240)), "infernal hide": ("sheet", (214, 84, 30)), "greens": ("leaf", (126, 190, 62)), "bandage": ("roll", (232, 224, 204)), "splint": ("splint", (168, 128, 82)),
     "cotton": ("tuft", (236, 234, 224)), "wool": ("tuft", (226, 214, 190)), "cloth": ("cloth", (178, 150, 190)),
+    "orthralite ore": ("ore", (120, 206, 112)), "instral ore": ("ore", (84, 108, 224)), "astral": ("ore", (255, 242, 186)), "resonium ore": ("ore", (202, 104, 246)),
+    "void crystal": ("shard", (96, 62, 152)), "void dust": ("dust", (104, 72, 160)),
+    **{f"{name} bar": ("bar", (round(red * 255), round(green * 255), round(blue * 255))) for name, (red, green, blue) in zip(TIERS[6:], STUFFS[6:], strict=True)},
     "war draught": ("vial", (196, 60, 60)), "hunt draught": ("vial", (150, 190, 70)), "mind draught": ("vial", (150, 110, 230)), "work draught": ("vial", (210, 160, 80)), "forge draught": ("vial", (240, 120, 50)),
     "bottled sprite": ("vial", (120, 180, 255)), "bottled sulfuric sprite": ("vial", (232, 232, 70)), "bottled calcite sprite": ("vial", (226, 236, 250)), "bottled thermite sprite": ("vial", (255, 120, 40)),
     "blasting charge": ("bomb", (150, 60, 44)), "frost bomb": ("bomb", (120, 196, 236)), "thermite charge": ("bomb", (236, 130, 48)), "storm jar": ("bomb", (130, 120, 240))}
@@ -131,6 +134,10 @@ def _material(shape: str, colour: Rgb) -> Image.Image:
             for x, top, wide in ((3, 6, 3), (11, 7, 3), (6, 1, 4)):
                 pen.polygon([(x, top + 2), (x + wide / 2, top), (x + wide, top + 2), (x + wide - 1, 14), (x + 1, 14)], fill=colour, outline=dark)
                 pen.line((x + wide / 2, top + 2, x + wide / 2, 12), fill=light)
+        case "dust":
+            pen.polygon([(1, 14), (5, 8), (8, 5), (11, 8), (15, 14)], fill=colour, outline=dark)
+            for at in ((8, 7), (6, 10), (10, 10), (4, 12), (8, 12), (12, 13), (3, 6), (12, 4)):
+                pen.point(at, fill=light)
         case "cube":
             pen.polygon([(8, 1), (15, 4), (15, 11), (8, 15), (1, 11), (1, 4)], fill=colour, outline=dark)
             pen.polygon([(8, 1), (15, 4), (8, 8), (1, 4)], fill=light)

@@ -27,7 +27,7 @@ from .energy import FORCE
 from .gems import does, sum_of
 from .noise import lattice
 from .things import (AMBER, ARROW, COAL, COPPER_ORE, DIAMOND, EARTH, EMERALD, IRON_ORE, LAMP, PICK, QUARTZ, RUBY, SAPPHIRE, SHIELD, SHOVEL, SPIRIT_LAMP, STONE, TIN_ORE, best, chosen, count,
-                     receive, tier_of, with_more, worth, WAR_HAMMER, WEAPONS)
+                     rank_of, receive, with_more, worth, WAR_HAMMER, WEAPONS)
 
 DIG: Final = 1_500_000  # joules: about a cubic metre of soil and then some
 FIRE_MANA, FIRE_FOCUS, STILL_FOCUS = 20 * POINT, 5 * POINT, 15 * POINT
@@ -479,7 +479,7 @@ def _dug_with(who: Person, rock: bool) -> tuple[int, int, int]:
     life = who.life
     tool = chosen(life, PICK if rock else SHOVEL)
     if tool:
-        better = (100 + 12 * tier_of(tool)) * (100 + crafts_toil(tool))
+        better = (100 + 12 * rank_of(tool)) * (100 + crafts_toil(tool))
         return tool, DIG * better // 10_000, DIG_REST
     if not life.survival:  # the tutorial lends one
         return 0, DIG, DIG_REST

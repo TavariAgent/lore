@@ -110,7 +110,7 @@ def emitted(life: Life) -> list[tuple[int, int, int]]:
 
 def comfort(life: Life) -> tuple[int, int]:
     """Between how many degrees they are neither cold nor hot. Armour is warm, leather most and cloth next."""
-    clothes = sum((3, 4, 2, 2, 2, 2)[tier_of(thing)] for thing in life.worn if not broken(thing))
+    clothes = sum((3, 4, 2)[min(tier_of(thing), 2)] for thing in life.worn if not broken(thing))
     return COOL_BELOW - clothes - sum_of(life, "warm") - sum_of(life, "keep cold") // 3, WARM_ABOVE - clothes // 4 + sum_of(life, "cool") + sum_of(life, "keep fire") // 4
 
 

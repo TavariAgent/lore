@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Final, NamedTuple
 
 from .things import (AMBER, ARMOUR, AXE, BEADS, BLOOD_CRYSTAL, BONE, BONE_CRYSTAL, BOOTS, BOW, COAT, DAGGERS, DEEP_CRYSTAL, DIAMOND, EMBER_CRYSTAL, EMBER_GLASS, EMBER_STAFF, EMERALD, FISTS,
                      FROST_CRYSTAL, GREATSWORD, HAMMER, HELM, HERB, HIDE, HORN_CRYSTAL, ICE, JELLY, LEGENDARY, LEGGINGS, MAGICAL, MOSS_GLASS, MOSS_STAFF, MYTHIC, PICK, QUALITIES, QUARTZ, RARE, RUBY, RUNE,
-                     SAPPHIRE, SHIELD, SHOVEL, SLIME_CRYSTAL, SPECTRAL_HIDE, FROST_HIDE, INFERNAL_HIDE, STORM_FLUID, SULFUR, SWORD, TIDE_GLASS, TIDE_STAFF, UNIQUE, VOLCANIC, WAND, WING_CRYSTAL, Make, Mod, broken, chosen, family_of, make_of,
+                     SAPPHIRE, SHIELD, SHOVEL, SLIME_CRYSTAL, SPECTRAL_HIDE, FROST_HIDE, INFERNAL_HIDE, STORM_FLUID, SULFUR, SWORD, TIDE_GLASS, TIDE_STAFF, UNIQUE, VOLCANIC, WAND, WING_CRYSTAL, RANK, Make, Mod, broken, chosen, family_of, make_of,
                      tier_of, unworn, WAR_HAMMER)
 
 if TYPE_CHECKING:
@@ -324,7 +324,7 @@ PRACTISED: Final = {**dict.fromkeys(BLADES, "attacking"), BOW: "ranging", WAND: 
 def by_itself(family: int, tier: int) -> int:
     """What a plain weapon brings, in thousandths of a percent."""
     low, high = CRITICAL.get(family, (0, 0))
-    return low + (high - low) * tier // 5
+    return low + (high - low) * RANK[tier] // 5
 
 
 class Keenness(NamedTuple):

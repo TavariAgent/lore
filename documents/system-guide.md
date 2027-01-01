@@ -292,12 +292,12 @@ Now and then a blow does **twice as much.** Whether it does nobody knows before 
 
 **The weapon in your hand is the base.** Bare hands have none, so nothing can be made of them.
 
-| | Of wood | Of mithril |
-|---|---|---|
-| Bare hands | 0.00% | |
-| Sword, greatsword, daggers | 0.30% | 0.50% |
-| Bow | 0.20% | 0.40% |
-| Wand | 0.00% | 0.20% |
+| | Of wood | Of mithril | Of resonium or astral-steel |
+|---|---|---|---|
+| Bare hands | 0.00% | | |
+| Sword, greatsword, daggers | 0.30% | 0.50% | 0.66% |
+| Bow | 0.20% | 0.40% | 0.56% |
+| Wand | 0.00% | 0.20% | 0.36% |
 | Staves, and with beads the guardians that strike for you | 0.00% | 0.10% |
 
 All else builds on that number, and it matters how:
@@ -723,6 +723,20 @@ you smelt takes some of it besides: a bar of copper as much as two logs give, th
 
 **Bronze** is two parts copper to one of tin. **Iron** and **steel** take more skill at the furnace, **mithril** most. Steel wants coal besides, which goes into the metal. Skills grow by doing: woodcutting,
 mining, gathering, crafting, smithing, fletching.
+
+**Beyond mithril** come the metals of the deep. Their ores don't lie in the ground yet, so for now only an admin can hand them out.
+
+| | From | Smithing | Worth, of bronze |
+|---|---|---|---|
+| Darksteel | steel and void dust | 24 | 165% |
+| Orthralite | 3 ore | 38 | 250% |
+| Instral | 3 ore | 48 | 285% |
+| Mistral, 2 bars | instral and mithril | 62 | 330% |
+| Orichalcum, 2 bars | orthralite and instral | 62 | 370% |
+| Resonium | 4 ore | 85 | 400% |
+| Astral-steel | 2 astral and steel | 85 | 400% |
+
+The level is for gear. The bar itself takes a little less. A void crystal makes two of dust, at a bench. Mithril, for comparison, is worth 215%. Whoever you meet carries mithril at best.
 
 **Glass** comes from magma. Make a **crucible** at a furnace, pour magma, and hold E on it: one crucible holds four. Then take it to the furnace. It needs no
 fire, since it is hot already. Build with it like anything else: walls, windows, floors and blocks. It breaks easily and does not burn.

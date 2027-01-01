@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Final, NamedTuple
 from .gems import GEMS, could, forged_as
 from .mods import CRYSTALS
 from .starts import LEVELS
-from .things import ARMOUR, LEGENDARY, MAGICAL, MOSS_STAFF, MYTHIC, RARE, SHIELD, SWORD, TIERS, UNIQUE, gear, make_of
+from .things import ARMOUR, LEGENDARY, MAGICAL, MOSS_STAFF, MYTHIC, RARE, SHIELD, SWORD, FOUND_MOST, UNIQUE, gear, make_of
 
 if TYPE_CHECKING:
     from .ground import Ground
@@ -125,7 +125,7 @@ def leads(dice: Random, rank: int) -> int:
 
 def prize(level: int, rank: int, dice: Random, kin: int = 0) -> tuple[int, ...]:
     """What one leaves behind, always: a piece with magic in it and a gem or two, as a bag."""
-    tier = min(1 + (level + dice.randrange(6)) // 9, len(TIERS) - 1)
+    tier = min(1 + (level + dice.randrange(6)) // 9, FOUND_MOST)
     family = dice.choice((*range(SWORD, MOSS_STAFF + 2), SHIELD, *ARMOUR))
     luck = dice.randrange(100)
     luck -= min(level // 10, 25)  # there is no end to levels, and what they carry gets better with them

@@ -16,7 +16,7 @@ from functools import lru_cache
 from typing import Final
 
 from .life import SPECIES
-from .things import family_of, plain, tier_of
+from .things import RANK, family_of, plain, tier_of
 
 type Colour = tuple[float, float, float]
 type Spot = tuple[float, float, float]
@@ -200,8 +200,10 @@ ROBES: Final = {  # the same of cloth, in the colours of whoever wears it
     14: (Part("coat", (0, 0, 13), (Box(-5, -3, 13, 5, 3, 23, CLOTH), Box(-1, 3, 13, 1, 4, 23, HORN), Box(-5, -3, 14, 5, 3, 16, LEATHER)), "body"), _WIDE, _WIDE.mirrored("plate_right", "arm_right")),
     15: (Part("skirt", (0, 0, 13), (Box(-5, -3, 10, 5, 3, 13, CLOTH),), "body"), _HEM, _HEM.mirrored("skirt_right", "leg_right")),
     16: (_SOFT, _SOFT.mirrored("boot_right", "shin_right"))}
-STUFFS: Final[tuple[Colour, ...]] = (  # wood, stone or leather, bronze, iron, steel, mithril
-    (0.55, 0.38, 0.22), (0.48, 0.47, 0.46), (0.78, 0.52, 0.26), (0.60, 0.60, 0.63), (0.78, 0.82, 0.88), (0.52, 0.86, 0.94))
+STUFFS: Final[tuple[Colour, ...]] = (  # wood, stone or leather, bronze, iron, steel, mithril,
+    # and orthralite, instral, mistral, orichalcum, resonium, astral-steel, darksteel
+    (0.55, 0.38, 0.22), (0.48, 0.47, 0.46), (0.78, 0.52, 0.26), (0.60, 0.60, 0.63), (0.78, 0.82, 0.88), (0.52, 0.86, 0.94),
+    (0.42, 0.72, 0.42), (0.26, 0.34, 0.74), (0.40, 0.60, 0.98), (0.94, 0.40, 0.34), (0.74, 0.38, 0.92), (0.99, 0.94, 0.74), (0.34, 0.30, 0.45))
 GEMS: Final[dict[int, Colour]] = {5: (1.0, 0.42, 0.12), 6: (0.25, 0.60, 1.0), 7: (0.45, 0.95, 0.35)}
 
 
@@ -219,7 +221,7 @@ def armed(body: Figure, held: int, tier: int, shield: int, worn: tuple[int, ...]
     parts = [right, left or (SHIELD_PART if shield >= 0 else _EMPTY_LEFT)]
     for thing in worn:
         parts += (WORN_PARTS if tier_of(thing) else ROBES).get(family_of(thing), ())
-    best = max([shield, *(tier_of(thing) for thing in worn)], default=0)
+    best = max([shield, *(tier_of(thing) for thing in worn)], key=lambda each: RANK[each] if each >= 0 else -1)
     own = [((c >> 16) / 255, (c >> 8 & 255) / 255, (c & 255) / 255) for c in colours[:8]] or list(body.palette[:8])
     own += list(body.palette[len(own):8])
     palette = (*own, STUFFS[max(tier, 0)], STUFFS[max(best, 0)], GEMS.get(held, (0.9, 0.9, 0.9)))

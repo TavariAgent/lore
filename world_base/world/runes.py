@@ -24,7 +24,7 @@ from .mods import BEST, MODS, SINGULAR
 from .planet import apart
 from .ring import STEPS_PER_M
 from .spirits import FULL, SINE
-from .things import RUNE, Make, Mod, chosen, gear, make_of
+from .things import RANK, RUNE, Make, Mod, chosen, gear, make_of
 
 if TYPE_CHECKING:
     from .confirm import Person
@@ -160,7 +160,7 @@ def made(tier: int, which: int, strikes: int, smith: int, dice: Random) -> int:
     chances = 100 + strikes * 30 * (100 + smith) // 100  # hundredths of a try
     tries = chances // 100 + (dice.randrange(100) < chances % 100)
     roll = max(dice.randint(0, BEST) for _ in range(tries))
-    return Make(gear(RUNE, tier), 0, 0, (), 0, (Mod(which, min(roll + 2 * tier, BEST)),)).number
+    return Make(gear(RUNE, tier), 0, 0, (), 0, (Mod(which, min(roll + 2 * RANK[tier], BEST)),)).number
 
 
 def reach(which: int) -> tuple[str, str]:
