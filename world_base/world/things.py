@@ -44,6 +44,7 @@ MATERIALS: Final = (
 LININGS: Final = (SPECTRAL_HIDE, FROST_HIDE, INFERNAL_HIDE)  # what may be worked into a piece as it is made: see gems.forged
 
 GEAR: Final = 1000  # until save 2 it was 100: see store.py
+STUFFS_MOST: Final = 40  # so many kinds of stuff each family has numbers for: metals, hides and cloth. Until save 3 it was 10
 TIERS: Final = ("wooden", "stone", "bronze", "iron", "steel", "mithril")  # and for armour the first is cloth, the second leather
 STUFF: Final = (PLANK, STONE, BRONZE, IRON, STEEL, MITHRIL)
 WORTH: Final = (60, 80, 100, 130, 165, 215)  # percent of what bronze does
@@ -68,7 +69,7 @@ _GEMS_AT, _GEM_BITS, _WEAR_AT, _WEAR_BITS = _PLAIN + 5, 12, _PLAIN + 5 + 36, 14
 _MODS_AT, _MOD_BITS = _WEAR_AT + _WEAR_BITS, 14
 MOST_MODS: Final = 11
 _ALL: Final = _MODS_AT + _MOD_BITS * MOST_MODS
-assert len(MATERIALS) <= GEAR and GEAR + 10 * len(FAMILIES) <= 1 << _PLAIN and len(TIERS) <= 10
+assert len(MATERIALS) <= GEAR and GEAR + STUFFS_MOST * len(FAMILIES) <= 1 << _PLAIN and len(TIERS) <= STUFFS_MOST
 
 
 class Set(NamedTuple):
@@ -124,15 +125,15 @@ def unworn(thing: int) -> int:
 
 
 def gear(family: int, tier: int) -> int:
-    return GEAR + family * 10 + tier
+    return GEAR + family * STUFFS_MOST + tier
 
 
 def family_of(thing: int) -> int:
-    return (plain(thing) - GEAR) // 10 if thing >= GEAR else -1
+    return (plain(thing) - GEAR) // STUFFS_MOST if thing >= GEAR else -1
 
 
 def tier_of(thing: int) -> int:
-    return (plain(thing) - GEAR) % 10
+    return (plain(thing) - GEAR) % STUFFS_MOST
 
 
 def is_cloth(thing: int) -> bool:

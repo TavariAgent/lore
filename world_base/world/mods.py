@@ -29,7 +29,7 @@ from random import Random
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 from .things import (AMBER, ARMOUR, AXE, BEADS, BLOOD_CRYSTAL, BONE, BONE_CRYSTAL, BOOTS, BOW, COAT, DAGGERS, DEEP_CRYSTAL, DIAMOND, EMBER_CRYSTAL, EMBER_GLASS, EMBER_STAFF, EMERALD, FISTS,
-                     FROST_CRYSTAL, GEAR, GREATSWORD, HAMMER, HELM, HERB, HIDE, HORN_CRYSTAL, ICE, JELLY, LEGENDARY, LEGGINGS, MAGICAL, MOSS_GLASS, MOSS_STAFF, MYTHIC, PICK, QUALITIES, QUARTZ, RARE, RUBY, RUNE,
+                     FROST_CRYSTAL, GREATSWORD, HAMMER, HELM, HERB, HIDE, HORN_CRYSTAL, ICE, JELLY, LEGENDARY, LEGGINGS, MAGICAL, MOSS_GLASS, MOSS_STAFF, MYTHIC, PICK, QUALITIES, QUARTZ, RARE, RUBY, RUNE,
                      SAPPHIRE, SHIELD, SHOVEL, SLIME_CRYSTAL, SPECTRAL_HIDE, FROST_HIDE, INFERNAL_HIDE, STORM_FLUID, SULFUR, SWORD, TIDE_GLASS, TIDE_STAFF, UNIQUE, VOLCANIC, WAND, WING_CRYSTAL, Make, Mod, broken, chosen, family_of, make_of,
                      tier_of, unworn, WAR_HAMMER)
 
@@ -245,9 +245,9 @@ def titled(made: Make) -> tuple[str, str]:
     """What stands before and after its name."""
     first = next((MODS[mod.which - 1].name for mod in made.mods if MODS[mod.which - 1].place == PREFIX), "")
     last = next((" " + MODS[mod.which - 1].name for mod in made.mods if MODS[mod.which - 1].place == SUFFIX), "")
-    if (made.plain - GEAR) // 10 == RUNE:
+    if family_of(made.plain) == RUNE:
         return first or "", last or (" " + MODS[made.mods[0].which - 1].name if not first else "")
-    if (made.plain - GEAR) // 10 == HAMMER:
+    if family_of(made.plain) == HAMMER:
         return ("infused" if made.quality == MAGICAL else f"{QUALITIES[made.quality]} infused"), ""
     return (first or "magical", last) if made.quality == MAGICAL else (QUALITIES[made.quality], "")
 

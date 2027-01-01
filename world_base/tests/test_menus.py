@@ -185,13 +185,14 @@ def test_what_a_quest_brings_waits_until_it_is_taken(tmp_path):
 
 
 def test_stock_gives_all_the_gear_and_no_tons():
-    from world_base.view.console import COMMANDS
+    from world_base.view.console import COMMANDS, GOODS
     from world_base.world import admin, wagons
     who, _ = Table().sit()
     orders = COMMANDS["stock"].means(["mithril"], None)
     assert all(admin.order(who, *each) for each in orders)
     assert things.count(who.life.bag, things.gear(things.WAR_HAMMER, 5)) == 1 and wagons.weight(who.life.bag) < 1500 * 2
     assert {each[1] for each in COMMANDS["stock"].means(["materials"], None)} == {thing for thing in range(1, things.GEAR) if things.real(thing)}
+    assert {recipe.makes for recipe in things.RECIPES} <= set(GOODS)  # the last family is in the list as well
 
 
 def test_bars_end_before_the_weapons():

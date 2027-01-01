@@ -2,6 +2,10 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.10
+
+- **There is room for more metals, hides and cloth.** Gear could be made of ten kinds of stuff at most, and six were taken. Now it is forty. Nothing new is in the game yet. A world from before is put right when it is opened, with every piece as it was, and older releases can't open it after that.
+
 ## 0.4.9
 
 - **There is room for many more things.** Materials had numbers up to 99, and nearly all were taken. Now they have them up to 999. Nothing new is in the game yet. A world from before is put right when it is opened, with every piece as it was, and older releases can't open it after that.

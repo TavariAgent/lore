@@ -138,8 +138,9 @@ def test_a_world_of_0_3_6_goes_on_with_its_people_and_pieces(tmp_path):
     assert again._db.execute("PRAGMA user_version").fetchone() == (stores.SAVE,) and again.find("Ada")[1].bleeding == 33 and len(again.works()) == 7
 
 
-def test_gear_of_a_world_from_before_there_was_room_is_what_it_was(tmp_path):
-    """Until save 2 gear began at 100. Every piece gets its new number, once, wherever it lies."""
+@pytest.mark.parametrize(("save", "began"), [(2, 100), (3, 1000)])
+def test_gear_of_a_world_from_before_there_was_room_is_what_it_was(tmp_path, save, began):
+    """Until save 2 gear began at 100, and until save 3 a family had ten numbers. Every piece gets its new one, once, wherever it lies."""
     import json
 
     from world_base.world import things
@@ -156,9 +157,9 @@ def test_gear_of_a_world_from_before_there_was_room_is_what_it_was(tmp_path):
     store.build(7, chest)
 
     def before(thing):
-        return thing - GEAR + 100 if thing >= GEAR else thing
+        return thing - things.plain(thing) + began + things.family_of(thing) * 10 + things.tier_of(thing) if thing >= GEAR else thing
 
-    with store._db:  # as 0.4.7 would have written it
+    with store._db:  # as 0.4.7 and 0.4.9 would have written it
         for name in ("Ada", "Eve"):
             x, y, z, life = store._db.execute("SELECT x, y, z, life FROM people WHERE name = ?", (name,)).fetchone()
             life = json.loads(life)
@@ -168,7 +169,7 @@ def test_gear_of_a_world_from_before_there_was_room_is_what_it_was(tmp_path):
             store._db.execute("UPDATE people SET life = ?, seal = ? WHERE name = ?", (text, store._sealed(name, x, y, z, text) if name == "Ada" else "no seal", name))
         what = json.loads(store._db.execute("SELECT what FROM works").fetchone()[0])
         store._db.execute("UPDATE works SET what = ?", (json.dumps(what | {"bag": [things.STONE, 150, before(sword), 1]}),))
-        store._db.execute("PRAGMA user_version = 2")
+        store._db.execute(f"PRAGMA user_version = {save}")
     store.close()
 
     for _ in range(2):  # and the second time nothing moves

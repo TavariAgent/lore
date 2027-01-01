@@ -30,7 +30,7 @@ from .kinds import KINDS
 from .life import KEPT, Life
 from .pools import Pool
 from .surface import GENERATOR_VERSION
-from .things import GEAR
+from .things import GEAR, gear, plain
 from .works import PIECES, Lot, Work
 
 
@@ -40,8 +40,8 @@ def saves_at(asked: str) -> Path:
 
 
 SAVES: Final = saves_at(os.environ.get("LORE_SAVES", ""))
-SAVE: Final = 3  # what is written, and how. It goes up when an older release would no longer read all of it: a new kind of thing, a new field of a life
-_GEAR_WAS: Final = 100  # where gear began until save 2
+SAVE: Final = 4  # what is written, and how. It goes up when an older release would no longer read all of it: a new kind of thing, a new field of a life
+_GEAR_WAS, _STUFFS_WAS = 100, 10  # where gear began until save 2, and how many numbers each family had until save 3
 
 _TABLES: Final = """
 CREATE TABLE IF NOT EXISTS holes (
@@ -168,15 +168,18 @@ class Store:
             self._db.execute("ALTER TABLE pools ADD COLUMN level INTEGER NOT NULL DEFAULT 0")
             self._db.execute("ALTER TABLE pools ADD COLUMN molten INTEGER NOT NULL DEFAULT 0")
         with self._db:  # both or neither, or it would be moved twice
-            if number < 3:
-                self._make_room()
+            if number < 4:
+                self._make_room(_GEAR_WAS if number < 3 else GEAR)
             if number < SAVE:
                 self._db.execute(f"PRAGMA user_version = {SAVE}")
 
-    def _make_room(self) -> None:
-        """Gear begins higher up than it did, so that there are numbers for more materials. Every piece in this world gets its new one."""
+    def _make_room(self, began: int) -> None:
+        """Gear begins higher up than it did, so that there are numbers for more materials, and each family has more of them, for more kinds of stuff. Every piece in this world
+        gets its new one. `began` is where gear began in it."""
         def moved(thing: int) -> int:
-            return thing + GEAR - _GEAR_WAS if thing >= _GEAR_WAS else thing
+            if thing < began:
+                return thing
+            return thing - plain(thing) + gear(*divmod(plain(thing) - began, _STUFFS_WAS))
 
         def bag(held: list[int]) -> list[int]:
             return [part if n % 2 else moved(part) for n, part in enumerate(held)]

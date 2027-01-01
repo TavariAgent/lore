@@ -125,9 +125,10 @@ def test_a_newcomer_sees_what_was_taken_and_built():
 def test_there_are_numbers_for_many_more_materials():
     """Five hundred kinds of things and more, and no piece of gear is taken for one of them, nor the other way round."""
     assert things.GEAR >= 500 and len(things.MATERIALS) < things.GEAR
-    every = [gear(family, tier) for family in range(len(things.FAMILIES)) for tier in range(10)]
+    every = [gear(family, tier) for family in range(len(things.FAMILIES)) for tier in range(things.STUFFS_MOST)]
     assert len(set(every)) == len(every) and min(every) == things.GEAR
-    assert all((things.family_of(thing), things.tier_of(thing), things.plain(thing)) == ((thing - things.GEAR) // 10, thing % 10, thing) for thing in every)
+    assert all((things.family_of(thing), things.tier_of(thing), things.plain(thing)) == (*divmod(thing - things.GEAR, things.STUFFS_MOST), thing) for thing in every)
+    assert things.STUFFS_MOST >= len(things.TIERS) + 7  # for what comes after mithril
     assert not any(real(thing) for thing in range(len(things.MATERIALS), things.GEAR))  # nothing there yet
     last, life = things.GEAR - 1, things.Life()
     assert things.receive(life, last, 3) == 3 and things.family_of(last) == -1 and life.found >> last & 1 and unpack(pack(life)) == life  # whoever found the last of them still gets through the door

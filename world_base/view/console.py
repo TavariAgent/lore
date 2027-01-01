@@ -78,7 +78,7 @@ def _give(words: list[str], _: Finder) -> list[Order]:
     return [(admin.GIVE, _pick(_first(words), tuple(bar.name for bar in BARS)), _number(words, 1, 100, 0, 10**9), 0)]
 
 
-GOODS: Final = tuple(thing for thing in range(1, things.GEAR + 10 * len(things.FAMILIES)) if things.real(thing))
+GOODS: Final = tuple(thing for thing in range(1, things.GEAR + things.STUFFS_MOST * len(things.FAMILIES)) if things.real(thing))
 BEASTS: Final = tuple(beast for kind in KINDS for beast in kind.beasts)
 
 
