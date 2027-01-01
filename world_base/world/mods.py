@@ -33,6 +33,8 @@ from .things import (AMBER, ARMOUR, AXE, BEADS, BLOOD_CRYSTAL, BONE, BONE_CRYSTA
                      SAPPHIRE, SHIELD, SHOVEL, SLIME_CRYSTAL, SPECTRAL_HIDE, FROST_HIDE, INFERNAL_HIDE, STORM_FLUID, SULFUR, SWORD, TIDE_GLASS, TIDE_STAFF, UNIQUE, VOLCANIC, WAND, WING_CRYSTAL, RANK, Make, Mod, broken, chosen, family_of, make_of,
                      tier_of, unworn, WAR_HAMMER)
 
+from .metals import lifted
+
 if TYPE_CHECKING:
     from .life import Life
 
@@ -201,7 +203,7 @@ def worth(kind: Kind, roll: int, quality: int) -> int:
 
 
 def amount(thing: int, mod: Mod) -> int:
-    return worth(MODS[mod.which - 1], mod.roll, make_of(thing).quality)
+    return lifted(thing, worth(MODS[mod.which - 1], mod.roll, make_of(thing).quality))
 
 
 def shown(kind: Kind, much: int) -> str:
@@ -304,7 +306,7 @@ def of_tool(tool: int, word: str) -> Sums:
 
 def lengthened(made: Make) -> int:
     """Percent of its usual uses that a piece has in it."""
-    return 100 + sum(worth(MODS[mod.which - 1], mod.roll, made.quality) for mod in made.mods if MODS[mod.which - 1].word == "lasts")
+    return 100 + sum(lifted(made.plain, worth(MODS[mod.which - 1], mod.roll, made.quality)) for mod in made.mods if MODS[mod.which - 1].word == "lasts")
 
 
 def power(life: "Life") -> int:

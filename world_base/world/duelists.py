@@ -35,7 +35,7 @@ from .blade import LOOK, SWEEP, Way
 from .body import TICKS
 from .combat import BEADS, FASTEST, FISTS, IN_HAND, MELEE, WARNING, Threat
 from .creatures import BEAT, BEATS, KINDS, TURNS, Creature, Mood, Wild, way_to
-from .energy import lands
+from .energy import FORCE, lands
 from .gems import forged_as
 from .life import POINT, Life, asks, born
 from .magic import ARROW_KIND, QUICK, RANGE, SPEED, Cast, fallen as drops
@@ -379,7 +379,7 @@ def _strike(wild: Wild, c: Creature, f: Fighter, person: Person, windup: int) ->
     worse = elites.savage(wild.dice, elites.danger(wild.ground, c.x, c.y), c.named, c.level if c.elite else 0)
     hurts, energy = harms(c) * worse // 100, fiends.energy_of(c)
     return Threat(c.number, at, *f.goal, hurts, f.life.able("defending"), SWEEP, windup, f.style.wide, fiend=True, energy=energy, keen=worse > 100,
-                  share=max(rank.leads + wild.dice.randint(-elites.WAVERS, elites.WAVERS), 0) if rank.leads else 0, arm=reach(c),
+                  share=max(rank.leads + wild.dice.randint(-elites.WAVERS, elites.WAVERS), 0) if rank.leads else 0, arm=reach(c), magic=energy != FORCE,
                   **blows.marks(f.life.held if f.life.held in MELEE else FISTS, hurts, energy, f.life)._asdict())
 
 

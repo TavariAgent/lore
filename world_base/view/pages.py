@@ -11,7 +11,7 @@ from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
-from ..world import blows, charges, creatures, energy, gems, heavens, injuries, mods, needs, runes, skills, sleepers, things, tonics, totems, wagons, wards
+from ..world import blows, charges, creatures, energy, gems, heavens, injuries, metals, mods, needs, runes, skills, sleepers, things, tonics, totems, wagons, wards
 from ..world.actions import to_hand, wield
 from ..world.air import DEGREE
 from ..world.bars import BARS
@@ -130,7 +130,7 @@ class Menu:
                Entry(life.kind.name, size=16), Entry(life.kind.about, ink=FAINT, size=13)]
         who += [Entry(bar.name, f"{getattr(life, bar.field) // POINT} / {bar.most(life) // POINT}", part=getattr(life, bar.field) / bar.most(life))
                 for bar in BARS if bar.most(life)]
-        who += [Entry(""), Entry("A blow of 100 becomes", f"{mods.capped(life, INFINITE[energy.FORCE], energy.lands(life, energy.FORCE, 100 * POINT)) / POINT:.0f}"), Entry("Survival" if life.survival else "Tutorial", ink=FAINT)]
+        who += [Entry(""), Entry("A blow of 100 becomes", f"{mods.capped(life, INFINITE[energy.FORCE], energy.lands(life, energy.FORCE, 100 * POINT)) / POINT:.0f}"), *(Entry(each, ink=GOLD, size=14) for each in metals.whole(life.worn)), Entry("Survival" if life.survival else "Tutorial", ink=FAINT)]
         hands = [Entry(name.capitalize(), KEYS_OF.get(i, ""), do=partial(self._hold, i), on=i == life.held, thing=things.gear(i, max(things.best(life, i), 2 if not life.survival else 0))
                        if i != things.FISTS else 0) for i, name in IN_HAND.items() if i in to_hand(life)]
         mine = COUNTERS[life.held]
@@ -347,6 +347,7 @@ class Menu:
             out.append(Entry(f"Flies a blimp by itself, {orbs.RANGE.get(make_of(thing).quality, 0):,} km at most on one filling. See Map.", ink=GOLD, size=14))
         if thing in (things.BLIMP, things.ENGINE):
             out.append(Entry("Take off" if thing == things.BLIMP else "Get on", do=partial(self._ride, thing)))
+        out += [Entry(each, ink=GOLD, size=14) for each in metals.says(thing)]
         if family in ARMOUR:
             out.append(Entry("Protects", f"{GUARD[family] * WORTH[tier_of(thing)] // 100}"))
             out.append(Entry("Take off" if thing in life.worn else "Wear", do=partial(self._wear, thing, thing not in life.worn)))

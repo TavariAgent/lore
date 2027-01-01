@@ -1051,7 +1051,7 @@ class Server:
                 self._rest(each.person)
                 self._everyone(Gone(number))
 
-    def _hit_asleep(self, number: int, damage: int, by: int, energy: int, what: str = "") -> None:
+    def _hit_asleep(self, number: int, damage: int, by: int, energy: int, what: str = "", magic: bool = False) -> None:
         """Somebody hurts whoever sleeps, or something does. They cannot meet it. What becomes of them they find out when they wake."""
         each = self.asleep.all[number]
         person, life = each.person, each.person.life
@@ -1070,7 +1070,7 @@ class Server:
                 each.tale.append("The shield round you broke")
             if not damage:
                 return
-        struck(person, damage, energy)
+        struck(person, damage, energy, magic)
         still = {beast.axis for beast in guardians_of(life)}
         each.tale += [f"Your {beast} fell for you" for axis, beast in beasts.items() if axis not in still]
         if life.falls > falls:
@@ -1616,7 +1616,7 @@ class Server:
         """One player's blow on its way to another. It is told ahead like any other, so it can be met, blocked or stepped out of."""
         attacker, victim = self.guests.get(by), self.guests.get(at)
         if self.pvp and at in self.asleep.all and damage > 0:
-            self._hit_asleep(at, damage, by, energy)
+            self._hit_asleep(at, damage, by, energy, magic=energy != FORCE)
             return
         if not self.pvp or attacker is None or victim is None or by == at or damage <= 0:
             return
@@ -1626,7 +1626,7 @@ class Server:
         if self.tallies.blow(attacker.person.mark, victim.person.mark, self._clock()):
             self.tallies.deed(attacker.name, "struck first", victim.person.mark)
         threat = Threat(-by, victim.person.tick + PVP_WINDUP, *where, damage, attacker.person.life.able("defending"), PVP_LEAP, PVP_WINDUP,
-                        3 * STEPS_PER_M // 2, energy=energy, **brings._asdict())
+                        3 * STEPS_PER_M // 2, energy=energy, magic=energy != FORCE, **brings._asdict())  # an arrow is all force, and nothing else that flies is
         victim.person.warn(victim.next, threat)
         victim.hear(threat)
 
@@ -1676,10 +1676,10 @@ class Server:
         """What a creature let fly has reached a player."""
         victim, archer = self.guests.get(at), self.wild.creatures.get(by) if self.wild else None
         if at in self.asleep.all and damage > 0:
-            self._hit_asleep(at, damage, 0, energy, KINDS[archer.kind].name if archer else "")
+            self._hit_asleep(at, damage, 0, energy, KINDS[archer.kind].name if archer else "", energy != FORCE)
         elif victim is not None and damage > 0:
             # It has hit already, so there is nothing left to aim: that comes late, or it would be over before the news of it is there.
-            threat = Threat(by, victim.person.tick + PVP_WINDUP, *where, damage, 0, 2, PVP_WINDUP, 3 * STEPS_PER_M // 2, fiend=True, energy=energy, **brings._asdict())
+            threat = Threat(by, victim.person.tick + PVP_WINDUP, *where, damage, 0, 2, PVP_WINDUP, 3 * STEPS_PER_M // 2, fiend=True, energy=energy, magic=energy != FORCE, **brings._asdict())
             victim.person.warn(victim.next, threat)
             victim.hear(threat)
             if archer is not None:

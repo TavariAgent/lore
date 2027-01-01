@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Final
 import numpy as np
 
 from . import blows, duelists, elites, heavens, nights, wards
+from .blows import BOLT
 from .combat import WARNING, Threat
 from .creatures import BEATS, KINDS, SEEN, TURNS, Creature, Kind, Mauled, Mood, Prize, Wild, far_from, way_to, heft
 from .elites import BOSS, ELITE, Elite
@@ -382,7 +383,7 @@ def live(wild: Wild, c: Creature, people: Mapping[int, Person]) -> tuple[int, Th
         return number, Threat(c.number, c.lands, c.x, c.y, c.z, hurts, kind.defence + c.level, kind.leap, kind.windup,
                               kind.wide + max(c.size - kind.size, 0) // 3, fiend=True, energy=energy, **blows.marks(kind.hit, hurts, energy)._asdict(),
                               keen=worse > 100, stuns=kind.stuns, share=elites.leads(wild.dice, one.rank if one else 0),
-                              weighs=0 if kind.stuns else heft(c))
+                              weighs=0 if kind.stuns else heft(c), magic=_is_magic(c, energy))
     if flies and turn and not kind.stuns:  # down to them first, into a ravine too
         _fly(wild, c, body.x, body.y, body.z + 3 * M // 2, kind.speed)
     elif flies:  # round and round over them, until it is its turn
@@ -400,6 +401,11 @@ def live(wild: Wild, c: Creature, people: Mapping[int, Person]) -> tuple[int, Th
 def energy_of(c: Creature) -> int:
     """What its blows hurt with."""
     return ENERGIES[(c.named - 1) // 4] if c.kind == GUARD else HEAT if c.kin in (1, 5) else COLD if c.kin == 2 else KINDS[c.kind].energy
+
+
+def _is_magic(c: Creature, energy: int) -> bool:
+    """A bolt is, and so is whatever a spirit lent to claws or a blade. What is hot by nature is only hot."""
+    return KINDS[c.kind].hit == BOLT or energy not in (FORCE, KINDS[c.kind].energy)
 
 
 def _other(wild: Wild, c: Creature, kind: Kind, far: float) -> tuple[int, Body | Creature] | None:

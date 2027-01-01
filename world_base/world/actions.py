@@ -229,7 +229,7 @@ def _throw_fire(who: Person, look: Way, blow: int, force: int) -> None:
     life = who.life
     part = mods.unique(life, "throws fire")
     if part and force >= HARD and life.mana >= THROWN_MANA:
-        life.mana -= THROWN_MANA
+        life.spend_magic(THROWN_MANA)
         _let_fly(who, Cast(who.body.x, who.body.y, who.body.z + EYE - STEPS_PER_M // 5, look, 64, blow * part // 100, RANGE * SPEED, ()))
 
 
@@ -340,7 +340,7 @@ def _rite(who: Person, what: str, mana: int, focus: int, amount: int) -> bool:
     life = who.life
     if life.held != BEADS or who.tick < who.ready or life.mana < mana or life.focus < focus:
         return False
-    life.mana, life.focus = life.mana - mana, life.focus - focus
+    life.spend_magic(mana, focus)
     life.learn("magics", mana // 2)
     life.cocked = -1
     who.ready = who.tick + TICKS // 2
@@ -385,7 +385,7 @@ def flame_blast(who: Person, east: int, north: int, up: int, far: int, *trail: i
         life.learn("ranging", cost(cast.power) // 2)
         life.bag = (with_more(life.bag, ARROW, -1) or ()) if life.survival else life.bag
     else:
-        life.mana -= mods.saved(life, cost(cast.power))
+        life.spend_magic(mods.saved(life, cost(cast.power)))
         life.learn("magics", cost(cast.power) // 2)
         life.casts += 1
     use_up(who, chosen(life, cast.kind))
@@ -435,7 +435,7 @@ def balm(who: Person, east: int, north: int, up: int) -> bool:
         if who.ground.solid(*spot):
             break
         x, y, z = spot
-    life.mana -= BALM_MANA
+    life.spend_magic(BALM_MANA)
     life.learn("magics", BALM_MANA // 2)
     use_up(who, chosen(life, MOSS_STAFF))
     strength = 30 * (20 + life.able("magics")) // 20 * worth(life, MOSS_STAFF) // 100 * (100 + sum_of(life, "heal")) // 100

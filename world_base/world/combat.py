@@ -17,7 +17,7 @@ from math import isqrt
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 from .body import TICKS
-from . import bars, blows, guardians, injuries, mods, runes, skills, spirits, totems, wards
+from . import bars, blows, guardians, injuries, metals, mods, runes, skills, spirits, totems, wards
 from .guardians import Oath
 from .life import POINT, Life
 from .runes import Sheet
@@ -205,6 +205,7 @@ class Threat:
     gouges: int = 0
     breaks: int = 0
     weighs: int = 0  # kilograms of whatever throws itself at them, or 0 if it only strikes: see points.py
+    magic: bool = False  # a spell, or what a spirit lent: what a Magic Diffusion Rating is for, see metals.py
 
 
 @dataclass(frozen=True, slots=True)
@@ -459,7 +460,7 @@ def _land(who: Person, threat: Threat) -> None:
         if not life.kind.free_block:
             life.spend(threat.damage // 6)
         shove(who, threat)  # a shield stops the harm, not the weight behind it
-        _wound(who, threat.damage, threat.energy, braced=True)
+        _wound(who, threat.damage, threat.energy, braced=True, magic=threat.magic)
         mirrored = threat.damage * mods.unique(life, "mirror") // 100
         if mirrored:
             who.blows.append(Blow(threat.creature, mods.mighty(life, mirrored)))
@@ -467,7 +468,7 @@ def _land(who: Person, threat: Threat) -> None:
         who.felt.append(Felt(Event.BLOCKED))
     else:
         shove(who, threat)
-        _wound(who, threat.damage * 50 // (50 + life.able("defending")), threat.energy, gouges=threat.gouges, breaks=threat.breaks, by=threat.creature)
+        _wound(who, threat.damage * 50 // (50 + life.able("defending")), threat.energy, gouges=threat.gouges, breaks=threat.breaks, by=threat.creature, magic=threat.magic)
         if threat.stuns and who.tick >= life.steeled and not (life.safe or life.down):
             stun(who, threat.stuns)
         set_on(who, threat.creature)
@@ -499,7 +500,7 @@ def shove(who: Person, threat: Threat) -> None:
     life, body = who.life, who.body
     east, north = apart(body.x, body.y, threat.x, threat.y)
     long = isqrt(east * east + north * north)
-    fast = blows.speed(threat.push, blows.WEIGHT + wagons.weight(life.bag) // 10) if long and threat.push else 0
+    fast = blows.speed(metals.less(life.worn, "shoved", threat.push), blows.WEIGHT + wagons.weight(life.bag) // 10) if long and threat.push else 0
     if not fast or life.safe or life.down or life.riding or who.asleep:
         return
     x, y = life.shoved_x - blows.scaled(east, long, fast), life.shoved_y - blows.scaled(north, long, fast)
@@ -528,11 +529,13 @@ def set_on(who: Person, creature: int) -> None:
 INFINITE: Final = ("deflection", "emission", "emission", "suppression", "emission")  # by kind of energy
 
 
-def _wound(who: Person, damage: int, kind: int = FORCE, braced: bool = False, gouges: int = 0, breaks: int = 0, by: int = 0) -> None:
+def _wound(who: Person, damage: int, kind: int = FORCE, braced: bool = False, gouges: int = 0, breaks: int = 0, by: int = 0, magic: bool = False) -> None:
     """Something got through to a body, or to the shield before it: what armour turns aside and takes goes by its joules."""
     life = who.life
     if life.safe:
         return
+    if magic:
+        damage = metals.less(life.worn, "diffusion", damage)
     keeps = sum_of(life, "hardy") + mods.unique(life, WARDS[kind]) + (sum_of(life, KEEPS[kind]) if kind in KEEPS else 0)
     damage = lands(life, kind, damage, braced, breaks) * (100 - min(keeps, mods.MOST_KEPT)) // (500 if braced else 100)
     damage = damage * (100 - min(mods.unique(life, "less"), mods.MOST_KEPT)) // 100
@@ -550,14 +553,14 @@ def _wound(who: Person, damage: int, kind: int = FORCE, braced: bool = False, go
             began, life.bleeding = True, injuries.BLEEDS
         if began:
             who.felt.append(Felt(Event.BLED))
-        if hit := injuries.broken(life, damage, breaks, who.tick, by):
+        if hit := injuries.broken(life, damage, metals.less(life.worn, "bones", breaks), who.tick, by):
             who.felt.append(Felt(Event.DAZED, life.concussed) if hit == "head" else Felt(Event.BROKE, 1 if hit == "arm" else 2))
     harm(who, damage)
 
 
-def struck(who: Person, damage: int, kind: int) -> None:
+def struck(who: Person, damage: int, kind: int, magic: bool = False) -> None:
     """Something hits a body that can do nothing about it."""
-    _wound(who, damage, kind)
+    _wound(who, damage, kind, magic=magic)
 
 
 def use_up(who: Person, thing: int, by: int = 1) -> None:
@@ -569,6 +572,7 @@ def use_up(who: Person, thing: int, by: int = 1) -> None:
 def harm(who: Person, damage: int) -> None:
     """Take so much health, whatever it is that takes it."""
     life = who.life
+    damage = metals.less(life.worn, "keeps", damage)
     life.vigour -= damage
     life.learn("health", damage)
     if life.vigour <= 0 and life.lived >= life.clung and (last := mods.unique(life, "last breath")):

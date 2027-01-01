@@ -373,10 +373,17 @@ class Life:
 
     def spend(self, amount: int) -> None:
         """Use stamina up. Running dry leaves you winded for a while."""
-        self.stamina -= amount
+        from . import metals
+        self.stamina -= metals.less_of(self.worn, "keeps", amount, self.toil)  # the body has to pay for all of it all the same
         self.toil += amount
         if self.stamina <= 0:
             self.stamina, self.winded = 0, 1
+
+    def spend_magic(self, mana: int, focus: int = 0) -> None:
+        """Use mana and focus up. Whoever asks for it has made sure that there is so much."""
+        from . import metals
+        self.mana -= metals.less(self.worn, "keeps", mana)
+        self.focus -= metals.less(self.worn, "keeps", focus)
 
     def heal_fully(self) -> None:
         self.vigour, self.stamina, self.winded = self.most_vigour, self.most_stamina, 0

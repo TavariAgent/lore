@@ -2,6 +2,17 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.14
+
+It does not play with older releases.
+
+- **Armour of the new metals does something of its own.** This is for a full suit, and each piece brings a quarter of it:
+  - **Instral** and **mistral:** you are shoved 40% less far, 40% less of a blow goes into bones and head, and 5% comes off the energy of every attack.
+  - **Orichalcum:** *Magic Diffusion Rating: 10%.* So much is taken off what a spell does as it hits you. And it disturbs your own magic: mana and focus are 40% smaller.
+  - **Resonium:** you lose 12% less health, stamina and magic, whatever takes them.
+- **Astral-steel makes what is on it stronger:** every modifier on a piece of it counts half as much again, on weapons and tools too. And armour of it shines, so faintly that you only see it once your light is out.
+- It all stands on each piece in your bag, and the sum of it on the page about yourself.
+
 ## 0.4.13
 
 - **The anvil and the bench show one metal at a time.** Click a metal, and below it stands all that is made of it: a dozen things or so, where there were a hundred and more. What has no metal in it is under "Everything else" at the bench. The anvil begins with the best metal you carry bars of.

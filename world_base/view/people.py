@@ -10,6 +10,7 @@ import numpy as np
 from ..world.confirm import COUNTERS_NOW, DRIVES, FLOATS, GLIDES, GUARDS, HANGS, PULLS, SAILS, SITS, SLEEPS, WINGS, Intro, Link, Passer, Person
 from ..world.combat import BOW, CASTERS
 from ..world.figures import dressed
+from ..world.metals import glimmer
 from ..world.things import FISTS
 from ..world.planet import apart, home
 from ..world.rides import ON_ENGINE, ridden
@@ -117,6 +118,10 @@ class People:
         self._now: dict[int, _Spot] = {}
         self.seats: Callable[[int, int], tuple[tuple[int, int, int], float] | None] = lambda _number, _seat: None  # where one sits in a ride
         self.riders: list[tuple[int, int, tuple[int, int, int], float, float]] = []  # who, what on, where, which way they look, and it points
+
+    def shining(self) -> list[tuple[tuple[int, int, int], float]]:
+        """Who of them gives off light by what they wear, where, and how bright."""
+        return [((each.x, each.y, round(each.z) + M), bright) for each in self._now.values() if (bright := glimmer(each.now.worn))]
 
     def advance(self, passed: float) -> None:
         """Work out where everyone is this frame, before anything is drawn: whoever rides with one of them needs to know."""

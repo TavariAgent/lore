@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final
 
-from . import mods, skills, things
+from . import metals, mods, skills, things
 from .guardians import TIDE, gift, mend
 from .life import POINT, Life, easing
 
@@ -39,7 +39,7 @@ def most_mana(life: Life) -> int:
 
 def _robes(life: Life) -> int:
     """Percent of both that is left them by what they wear."""
-    return 100 + ROBED * things.robed(life)
+    return 100 + ROBED * things.robed(life) - metals.gives(life.worn, "pools") // 10
 
 
 def most_focus(life: Life) -> int:

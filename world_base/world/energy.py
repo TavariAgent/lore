@@ -15,7 +15,7 @@ To add a kind of energy, add a name and a row to each table here.
 
 from typing import Final
 
-from . import mods
+from . import metals, mods
 from .life import POINT, Life
 from .things import ARMOUR, GUARD, WORTH, broken, family_of, tier_of
 
@@ -57,7 +57,7 @@ def guards(life: Life, kind: int, breaks: int = 0) -> tuple[int, int]:
 def lands(life: Life, kind: int, harm_: int, braced: bool = False, breaks: int = 0) -> int:
     """What is left of a blow behind armour, and behind a shield if one is up, in 64ths of a point."""
     turned, heavy = guards(life, kind, breaks)
-    left = max(joules(kind, harm_) - turned - (BRACED[kind] if braced else 0), 0)
+    left = max(metals.less(life.worn, "joules", joules(kind, harm_)) - turned - (BRACED[kind] if braced else 0), 0)
     return harm(kind, left) * 40 // (40 + heavy)
 
 

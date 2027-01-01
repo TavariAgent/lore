@@ -738,6 +738,15 @@ mining, gathering, crafting, smithing, fletching.
 
 The level is for gear. The bar itself takes a little less. A void crystal makes two of dust, at a bench. Mithril, for comparison, is worth 215%. Whoever you meet carries mithril at best.
 
+**Some of them do more than protect.** This is for a full suit, and each of the four pieces brings a quarter of it:
+
+| | |
+|---|---|
+| Instral, mistral | shoved 40% less far, 40% less of a blow goes into bones and head, 5% off the energy of every attack |
+| Orichalcum | **Magic Diffusion Rating: 10%,** which comes off what a spell does as it hits, and not off what burns on. Mana and focus are 40% smaller |
+| Resonium | 12% less loss of health, stamina and magic, whatever takes them |
+| Astral-steel | every modifier on the piece is half as strong again, on weapons and tools as well. Armour of it shines faintly, which you see once your own light is out |
+
 **Glass** comes from magma. Make a **crucible** at a furnace, pour magma, and hold E on it: one crucible holds four. Then take it to the furnace. It needs no
 fire, since it is hot already. Build with it like anything else: walls, windows, floors and blocks. It breaks easily and does not burn.
 

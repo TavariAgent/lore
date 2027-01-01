@@ -703,7 +703,7 @@ def raise_totem(who: Person, which: int, east: int, north: int) -> bool:
         who.do(Mark(had.number, None, had))
     who.do(Mark(number, Work(number, which, x, y, z, int(abs(east) > abs(north)), who.mark, stands=True, poured=True), None))
     life.totem = number
-    life.mana -= mods.saved(life, totems.MANA)
+    life.spend_magic(mods.saved(life, totems.MANA))
     life.learn("magics", totems.MANA // 2)
     life.sitting, life.cocked = 0, -1
     who.ready = who.tick + TICKS // 2
@@ -733,7 +733,7 @@ def ghost_stairs(who: Person, east: int, north: int, up: int) -> bool:
             made += 1
     if not made:
         return False
-    life.mana -= mods.saved(life, STAIR_MANA)
+    life.spend_magic(mods.saved(life, STAIR_MANA))
     life.learn("magics", STAIR_MANA // 2)
     use_up(who, chosen(life, life.held))
     life.sitting = 0
@@ -816,7 +816,7 @@ def pour(who: Person, east: int, north: int, up: int) -> bool:
         x, y, z = nx, ny, nz
     if not who.admin and (who.ground.shared(x, y) or _not_mine(who, x, y)):
         return False
-    life.mana -= POUR_MANA
+    life.spend_magic(POUR_MANA)
     life.learn("magics", POUR_MANA // 2)
     life.sitting, life.cocked = 0, -1
     who.rites.append(Rite("pour", POURED * worth(life, life.held) // 100, kind, 0, (x, y, z)))

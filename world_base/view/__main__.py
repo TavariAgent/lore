@@ -54,6 +54,7 @@ from ..world.guardians import AWAY, AXES, LEGEND
 from ..world.kinds import KINDS, RANKS
 from ..world.life import ATTRIBUTES, POINT, SPECIES, born
 from ..world.pools import PoolSeen
+from ..world.metals import glimmer
 from ..world.magic import ARROW_KIND, BENDS, GATHER, RANGE, SPEED, Burst, Flame, cost, fly, lit, power_for
 from ..world.nests import Cell
 from ..world.planet import apart, face_of, latitude_longitude, north_from
@@ -1164,6 +1165,10 @@ class Game:
             for _ in range(2):
                 if random.random() < passed * 40:
                     fire.throw((x, y, z + random.randint(0, tall)), 2, 0.7, 0.4, 0.13, 0.8, rise=2.2)
+        # Astral-steel. White, and so faint that one only sees it where there is next to no other light.
+        for at, bright in (((self.body.x, self.body.y, self.body.z + STEPS_PER_M), glimmer(me.life.worn)), *self.people.shining()):
+            if bright:
+                fire.glow(at, 300 + bright * (1.0 + 0.06 * math.sin(now * 1.3)))
         for at in self.woods.lanterns:
             fire.glow(at, 0.55 + 0.05 * math.sin(now * 7 + at[0]))
         for at, strong in self.homes.fires:
