@@ -433,6 +433,7 @@ def test_the_card_lets_go_of_what_nobody_holds(ctx):
     import threading
 
     from engine_tools.type_sis.cleanup import cleanup
+    from engine_tools.type_sis.pools import PoolTag
 
     def tidied():
         for _ in range(200):
@@ -446,7 +447,8 @@ def test_the_card_lets_go_of_what_nobody_holds(ctx):
     of = [lost.of, page.of, page._sampler]
     freed.release()
     del lost, freed, page
-    others = threading.Thread(target=lambda: [cleanup().turn("I") for _ in range(50)])
+    assert gl.CARD not in {str(each) for each in PoolTag}  # once it was called as the pool of a server's helpers is, and they ended the program
+    others = threading.Thread(target=lambda: [cleanup().turn(str(each)) for each in PoolTag for _ in range(50)])
     others.start()
     others.join()
     assert not any(each.released for each in of)  # another thread may find them, but only this one lets go

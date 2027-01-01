@@ -201,8 +201,9 @@ def test_one_ipv6_line_is_one_address(host, monkeypatch):
     def comes(address):
         link = through(host, next(names), address)
         assert until(lambda: any(each.place == address for each in host.visitors))  # the whole of it is what the log and the lists are told
-        return link
+        here.append(link)
 
+    here = []  # whoever is not held on to has left as soon as Python tidies up
     comes("2600:1700:aa:1::1")
     comes("2600:1700:aa:1::2")
     with pytest.raises(NoEntry, match="new names"):
