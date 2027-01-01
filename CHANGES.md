@@ -2,6 +2,13 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.21
+
+It does not play with older releases.
+
+- **Land costs the graphics card about half as much.** Each dot of it was painted nearly seven times, mostly with the far sides of hills that stood behind others. Those are left out now, and the sky is painted only where it shows. It looks the same as before.
+- **Land beyond 12 km is a size coarser,** and a third fewer pieces of land have to be worked out. Which pieces are is decided again only every 7 km, so nothing flickers when you walk to and fro.
+
 ## 0.4.20
 
 It does not play with older releases.

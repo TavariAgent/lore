@@ -20,6 +20,9 @@ from world_base.world.runner import InlineRunner  # noqa: E402
 from world_base.world.stream import Streamer, local_server  # noqa: E402
 
 
+STEEP = 37636103318, 34284083352  # beside a mountain of seed 1. From 90 m up one looks into the seams between land of two sizes
+
+
 def test_nobody_is_gone_from_the_screen_because_a_line_is_slow():
     kept = {8: ("a",), 9: ("b",), 14: ("c",)}  # what lies between was never sent
     assert around(kept, 8.25) == (("a",), ("b",), 0.25)
@@ -380,6 +383,41 @@ def test_what_is_out_of_sight_is_left_out_and_nobody_sees_it(ctx, beside_giant):
             assert np.abs(whole - spared).max() <= 1  # a card is off by one now and then, even if told the same twice
             all_of, some = all_of + many, some + few
     assert some < all_of / 2
+
+
+@pytest.mark.parametrize("where", ("before a cave", "in it", "on a mountain"))
+def test_nobody_sees_that_land_has_one_side_only(ctx, where):
+    """Half of what was painted lay behind what stood before it. Where two sizes of land meet one does look at the back of something: of skirts, which have two."""
+    from world_base.tests.test_caves import LAND, MOUTH, SEED, way_in
+
+    land, seed = (Ground(1), 1) if where == "on a mountain" else (LAND, SEED)
+    x, y = STEEP if seed == 1 else MOUTH[:2]
+    x, y, z = way_in()[-1] if where == "in it" else (x, y, land.top(x, y))
+    z += (90 if seed == 1 else 2) * STEPS_PER_M
+    ground, scene, streamer, size = land.twin(), Scene(ctx), Streamer(seed, InlineRunner(), None), (640, 360)
+    ground.field._walls = InlineRunner()
+    for _ in range(30):
+        ground.field.explore(x, y)
+        for hit in ground.field.pump():
+            scene.carve(hit.cutouts)
+    streamer.update(x, y, z / STEPS_PER_M, 2.0, 300.0)
+    while not streamer.settled:
+        scene.apply(streamer.pump(512))
+
+    def look(one_sided, yaw, pitch):
+        scene.one_sided = one_sided
+        target = ctx.begin(size)
+        scene.draw(target, x, y, z, yaw, pitch, lantern=1.0)
+        return np.frombuffer(target.read(), dtype=np.uint8).astype(int).reshape(-1, 4)
+
+    assert scene._cuts or seed == 1
+    seen = 0
+    for pitch in (-1.2, -0.5, 0.0, 1.5):
+        for yaw in np.arange(6) * np.pi / 3:
+            one, two = look(True, yaw, pitch), look(False, yaw, pitch)
+            assert np.count_nonzero(np.abs(one - two).max(axis=1) > 24) < len(one) // 10_000  # one dot here and there, on the line of an edge. With skirts of one side it is many more
+            seen += len(np.unique(one, axis=0))
+    assert seen > 500
 
 
 def test_the_card_lets_go_of_what_nobody_holds(ctx):

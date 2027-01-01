@@ -13,7 +13,7 @@ import numpy.typing as npt
 from .planet import face_of, seen_all
 from .ring import FACE_QUADS, FACE_STEPS, I64, QUAD_BITS, QUAD_M, STEPS_PER_M
 from .runner import BROWSER, Runner, job
-from .segments import COUNT, DETAIL, QUADS, SLACK, STRIDES, WIDTH_M, Band, Landmark, band, finest_level, horizon_m, plan
+from .segments import COARSE, COARSE_FROM, COUNT, DETAIL, LAG_M, QUADS, SLACK, STRIDES, WIDTH_M, Band, Landmark, band, finest_level, horizon_m, plan
 from .surface import I32, U64, Patch, agree, generate
 from .terrain import HIGHEST_M, giants, ordinary
 
@@ -112,6 +112,7 @@ class Streamer:
         self._ready: dict[Key, Prop] = {}
         self._refused: set[Key] = set()
         self._at: tuple[int, int] | None = None
+        self._far_from: tuple[int, int] | None = None  # where the large segments are split from
         self._bands: tuple[Band, Band] | None = None  # of the height above the sea, and above the ground
         self._stale = False  # something may stand that is not needed
         self._foot: Key | None = None  # the segment right below. It is finished at any speed, or one might land on what is not there
@@ -139,7 +140,8 @@ class Streamer:
         above = max(clear, speed_m * LEAD_S)
         before, self.pace = self.pace, pace(speed_m, clear, self.pace) if self.lays else ALL
         if self.pace == LESS:  # a size coarser than for somebody who stands here
-            above = max(above, 1.25 * DETAIL * WIDTH_M[min(finest_level(above) + 1, len(WIDTH_M) - 1)])
+            coarser = min(finest_level(above) + 1, len(WIDTH_M) - 1)
+            above = max(above, 1.25 * (COARSE if coarser >= COARSE_FROM else DETAIL) * WIDTH_M[coarser])
         was = self._bands or (None, None)
         bands = high, near = band(altitude_m, was[0]), band(above, was[1])
         low = near[0] if near[0] > 16.0 else 0.0
@@ -153,7 +155,9 @@ class Streamer:
         # A segment of margin: the player roams a whole cell before the next plan.
         top = high[1] * SLACK
         reach = horizon_m(top, peak_m) + 1.5 * cell_m
-        wanted = plan(x, y, reach, low, landmarks=self._landmarks(x, y, top, reach)).address
+        if self._far_from is None or max(abs(x - self._far_from[0]), abs(y - self._far_from[1])) >= LAG_M * STEPS_PER_M:
+            self._far_from = x, y
+        wanted = plan(x, y, reach, low, landmarks=self._landmarks(x, y, top, reach), far_from=self._far_from).address
         self._rank = {(a, b, c): i for i, (a, b, c) in enumerate(wanted.tolist())}
         self._ready = {k: p for k, p in self._ready.items() if k in self._rank}
         self._arrange()

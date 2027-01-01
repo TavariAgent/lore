@@ -1112,7 +1112,8 @@ void main() {
     float parched = smoothstep(0.52, 0.38, humid), tundra = 0.85 * smoothstep(750.0, 1100.0, high);
     float bare = 0.8 * max(0.6 * smoothstep(0.66, 0.76, 0.6 * near + 0.4 * wide), smoothstep(0.035, 0.075, steep));
     float beach = max(desert, smoothstep(6.0, 3.0, v_shore + 3.0 * (near - 0.5)));
-    float rocky = smoothstep(0.08, 0.15, steep), dry_air = smoothstep(24000.0, 40000.0, high);
+    float rocky = smoothstep(0.08, 0.15, v_level == 4 ? steep * 1.5 : steep), dry_air = smoothstep(24000.0, 40000.0, high);
+    // (quads of a kilometre lie flatter than what they stand for: with half as much again there is as much rock on them as there is nearer by)
     float snowy = smoothstep(2300.0, 2700.0, high) * smoothstep(0.42, 0.22, steep * (1.0 + dry_air)) * (1.0 - 0.5 * desert) * (1.0 - 0.9 * dry_air);
     snowy = max(snowy, smoothstep(0.3, 0.7, v_polar + 0.3 * (wide - 0.5)) * smoothstep(0.55, 0.28, steep));   // the poles are white, but for what is too steep
     float to_crater = length(v_flat.xy - crater.xy);
@@ -1292,7 +1293,7 @@ out vec3 v_ray;
 void main() {
     vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
     v_ray = transpose(view) * vec3(p / lens, 1.0);
-    gl_Position = vec4(p, 1.0, 1.0);
+    gl_Position = vec4(p, 0.9999, 1.0);     // behind all there is, and before nothing at all
 }
 """
 

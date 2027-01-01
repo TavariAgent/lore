@@ -195,6 +195,10 @@ bodies, digging and the server never ask a card. **Whoever changes a step of `te
 4. **The faster one goes, the less is worked out** (`stream.pace`). From 200 m/s on, land is a size coarser and half as many jobs are under way. From 900 m/s on, for whoever goes three times their
    height in a second, none is begun but for the segment right below. One has to slow down by a quarter to get it back, and then it goes on from right below.
 
+- **What a picture costs is dots, not triangles.** The shader of the land writes its own depth, so the card cannot tell beforehand what will be hidden, and paints it all. **Measured** at 1080p on a mountain: 6.7 runs of the shader for each dot. So the far sides
+  of hills are left out (`Scene.one_sided`), but not those of skirts: where two sizes of land meet one looks at them from behind, and without them the sky shows through. The sky comes after the land. 3.9 runs are left, and 2.8 ms of 4.6.
+- **Far land is coarse sooner** (`COARSE` in `segments.py`), from 12 km on and not nearer: on coarse land nothing is steep, so rock turned to grass. What is left of that is made up for in the shader. `far_from` lags behind by up to 7 km, so nobody can walk to and fro over the edge.
+
 Trees stand on finished land only (`Streamer.whole`), since a base is off by up to 270 m where there are ravines. A browser compiles the shader on the side while somebody types their
 name (`aside` in `site/boot.js`), or it would stand still for more than a second.
 

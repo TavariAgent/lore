@@ -82,12 +82,15 @@ class Plan:
 
 FAR_LEVEL: Final = 3
 DETAIL: Final = 2.0  # a segment splits while closer than this many of its widths
+COARSE: Final = 1.0  # and one of COARSE_FROM or larger only while closer than this many: so far off a triangle is smaller than a dot, and costs as much
+COARSE_FROM: Final = 4  # not sooner: up to 12 km one sees which hill is steep enough for rock
+LAG_M: Final = WIDTH_M[COARSE_FROM] / 4  # and that is asked again only when somebody has gone this far, so that nobody can walk to and fro over the edge of it
 
 
 def finest_level(clearance_m: float, detail: float = DETAIL) -> int:
     """The sharpest level still used straight below someone this high up."""
     level = 0
-    while level + 1 < len(WIDTH_M) and clearance_m >= detail * WIDTH_M[level + 1]:
+    while level + 1 < len(WIDTH_M) and clearance_m >= (COARSE if level + 1 >= COARSE_FROM else detail) * WIDTH_M[level + 1]:
         level += 1
     return level
 
@@ -98,7 +101,7 @@ type Landmark = tuple[float, float, float]  # middle and size, in metres, by the
 
 
 def plan(x: int, y: int, range_m: float, clearance_m: float = 0.0, detail: float = DETAIL,
-         landmarks: Sequence[Landmark] = ()) -> Plan:
+         landmarks: Sequence[Landmark] = (), far_from: tuple[int, int] | None = None) -> Plan:
     """Cover everything within range_m of a position given in steps.
 
     A segment splits into the next level down while it is closer than
@@ -106,8 +109,11 @@ def plan(x: int, y: int, range_m: float, clearance_m: float = 0.0, detail: float
     detail underfoot melts away on the way up.
 
     Landmarks are seen from beyond the range, and are covered however far they are.
+
+    Large segments split by how far they are from `far_from`, which may lag behind by up to LAG_M.
     """
     px, py = x / STEPS_PER_M, y / STEPS_PER_M
+    fx, fy = (at / STEPS_PER_M for at in far_from or (x, y))
     top = len(STRIDES) - 1
     quad_x, quad_y = x >> QUAD_BITS, y >> QUAD_BITS
 
@@ -130,7 +136,9 @@ def plan(x: int, y: int, range_m: float, clearance_m: float = 0.0, detail: float
             below = np.maximum(np.maximum(sy * width - ay, ay - (sy + 1) * width), 0.0)
             marked |= np.hypot(aside, below) < size
         seen = (away <= range_m) | marked
-        near = np.where(marked & (level > FAR_LEVEL), max(FAR_DETAIL, detail), detail) * width
+        if level >= COARSE_FROM:
+            away = np.hypot(np.maximum(np.maximum(sx * width - fx, fx - (sx + 1) * width), 0.0), np.maximum(np.maximum(sy * width - fy, fy - (sy + 1) * width), 0.0))
+        near = np.where(marked & (level > FAR_LEVEL), max(FAR_DETAIL, detail), detail if level < COARSE_FROM else COARSE) * width
         split = seen & (np.hypot(away, clearance_m) < near) if level else np.zeros_like(seen)
         keep = seen & ~split
 

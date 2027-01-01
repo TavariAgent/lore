@@ -114,6 +114,7 @@ class Scene:
         self._sky_vao = ctx.vertex_array(self._sky, [])
         self._colours, self._reliefs = self._load_textures(kit)
         self.deep = True  # whether the ground near by has relief
+        self.one_sided = True  # whether land and the walls of caves are drawn only as seen from the air: this too only a test turns off
         self.spares = True  # whether land out of sight is left out: nobody sees a difference, so only a test turns it off
 
         # One mesh, two triangles per quad, folded (0,0)-(1,1) like world/ground.py.
@@ -127,7 +128,7 @@ class Scene:
             for rim, hem in ((rim, SIDE * SIDE + i * SIDE + along) for i, rim in enumerate(rims))
         ]
         mesh = np.concatenate([first[:, None] + quad, *skirts])
-        self._mesh = ctx.index(mesh.astype(np.uint32).tobytes())
+        self._mesh, self._skirts = ctx.index(mesh.astype(np.uint32).tobytes()), mesh.size - QUADS * QUADS * 6
 
         self._slot: dict[Key, int] = {}
         self._cuts: dict[Column, tuple[Cutout, gl.Buffer, gl.VertexArray] | None] = {}
@@ -328,6 +329,13 @@ class Scene:
         always: npt.NDArray[np.bool_] = (np.hypot(aside[:, 0], aside[:, 1]) < NEAR_M) | (high > ORDINARY_M)
         return always | in_sight(middle, reach, yaw, pitch, size)
 
+    def _draw_sky(self) -> None:
+        """Wherever nothing stands before it. So it comes after the land, and before the water, which one sees through."""
+        if self._ctx.shows("sky"):
+            self._ctx.depth_mask = False
+            self._sky_vao.render(gl.TRIANGLES, vertices=3)
+            self._ctx.depth_mask = True
+
     def draw(self, target: gl.Framebuffer, x: int, y: int, z: int,
              yaw: float, pitch: float, show_levels: bool = False, time: float = 0.0,
              lantern: float = 0.0, lights: list[Light] | None = None, marks: list[Light] | None = None) -> None:
@@ -341,10 +349,10 @@ class Scene:
             program["crater"] = dx / STEPS_PER_M, dy / STEPS_PER_M, FOOT * QUAD_M * 1.0, RIM * QUAD_M * 1.0
 
         shine((self._ground, self._cut), lights or [], marks or [])
-        self._ctx.disable(gl.DEPTH_TEST | gl.CULL_FACE)
-        if self._ctx.shows("sky"):
-            self._sky_vao.render(gl.TRIANGLES, vertices=3)
+        self._ctx.disable(gl.CULL_FACE)
+        self._ctx.enable(gl.DEPTH_TEST)
         if not self._slot:
+            self._draw_sky()
             return
 
         now = clock.perf_counter()
@@ -378,9 +386,14 @@ class Scene:
             program["water"] = program is self._sea
         self._ground["show_levels"] = show_levels
         self._ground["lantern"] = lantern
-        self._ctx.enable(gl.DEPTH_TEST)
         if self._ctx.shows("ground"):
-            self._vao.render(gl.TRIANGLES, instances=len(slots))
+            if self.one_sided:  # the far side of a hill is hidden by the hill, and was half of all that got painted
+                self._ctx.enable(gl.CULL_FACE)
+            self._vao.render(gl.TRIANGLES, vertices=QUADS * QUADS * 6, instances=len(slots))
+            self._ctx.disable(gl.CULL_FACE)  # but where two sizes meet one may look at a skirt from behind
+            self._vao.render(gl.TRIANGLES, vertices=self._skirts, first=QUADS * QUADS * 6, instances=len(slots))
+        if self.one_sided:
+            self._ctx.enable(gl.CULL_FACE)
 
         self._cut["show_levels"] = show_levels
         self._cut["lantern"] = lantern
@@ -398,6 +411,8 @@ class Scene:
             self._cut["first"] = (cutout.column[0] * QUADS_WIDE % (2 * FACE_QUADS), cutout.column[1] * QUADS_WIDE)
             vao.render(gl.TRIANGLES)
 
+        self._ctx.disable(gl.CULL_FACE)
+        self._draw_sky()
         wet = int(np.count_nonzero(self._wet[slots]))
         if self._ctx.shows("water") and wet:
             self._sea["time"] = time
