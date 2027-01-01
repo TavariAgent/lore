@@ -20,6 +20,7 @@ from .bedrock import Bedrock
 from .fire import Light, shine
 from .kit import Kit
 from .shaders import CUT_VERTEX, DAYLIGHT, GROUND_FRAGMENT, GROUND_VERTEX, SEA_FRAGMENT, SKY_FRAGMENT, SKY_VERTEX
+from .slices import MERGES_M, NEVER, Slices
 from .soil import soils
 
 
@@ -112,6 +113,8 @@ class Scene:
         self._sea = ctx.program(vertex_shader=GROUND_VERTEX, fragment_shader=SEA_FRAGMENT)
         self._cut = ctx.program(vertex_shader=CUT_VERTEX, fragment_shader=GROUND_FRAGMENT)
         self._sky_vao = ctx.vertex_array(self._sky, [])
+        self.slices = Slices(ctx)
+        self.sliced = True  # whether far land is painted by spots: see slices.py
         self._colours, self._reliefs = self._load_textures(kit)
         self.deep = True  # whether the ground near by has relief
         self.one_sided = True  # whether land and the walls of caves are drawn only as seen from the air: this too only a test turns off
@@ -149,6 +152,7 @@ class Scene:
         self._places: gl.Buffer
         self._segments: gl.Buffer
         self._vao: gl.VertexArray
+        self._spot_vao: gl.VertexArray
         self._sea_vao: gl.VertexArray
         self._reserve(slots)
 
@@ -176,7 +180,7 @@ class Scene:
             if self._sheet_of is not None:
                 self._sheet_of.release()
                 self._sheet_of = self._ctx.framebuffer((bigger,))
-            for stale in (self._vao, self._sea_vao, self._places, self._segments):
+            for stale in (self._vao, self._spot_vao, self._sea_vao, self._places, self._segments):
                 stale.release()
         self._address = np.concatenate([self._address, np.zeros((slots - old, 3), dtype=np.int64)])
         self._wet = np.concatenate([self._wet, np.zeros(slots - old, dtype=np.bool_)])
@@ -186,6 +190,7 @@ class Scene:
         self._segments = self._ctx.buffer(reserve=slots * 16, dynamic=True)
         per_segment = [(self._places, "3f 3f/i", "in_place", "in_glide"), (self._segments, "4i/i", "in_segment")]
         self._vao = self._ctx.vertex_array(self._ground, per_segment, index_buffer=self._mesh)
+        self._spot_vao = self._ctx.vertex_array(self.slices.spot, per_segment, index_buffer=self._mesh)
         self._sea_vao = self._ctx.vertex_array(self._sea, per_segment, index_buffer=self._mesh)
 
     def lay_with(self, bedrock: Bedrock | None) -> None:
@@ -329,6 +334,17 @@ class Scene:
         always: npt.NDArray[np.bool_] = (np.hypot(aside[:, 0], aside[:, 1]) < NEAR_M) | (high > ORDINARY_M)
         return always | in_sight(middle, reach, yaw, pitch, size)
 
+    def ease(self, on: bool) -> None:
+        """Low-end mode, on or off: far off, four dots share what was painted once."""
+        self.slices.merges = MERGES_M if on else NEVER
+
+    def _draw_land(self, vao: gl.VertexArray, many: int) -> None:
+        if self.one_sided:  # the far side of a hill is hidden by the hill, and was half of all that got painted
+            self._ctx.enable(gl.CULL_FACE)
+        vao.render(gl.TRIANGLES, vertices=QUADS * QUADS * 6, instances=many)
+        self._ctx.disable(gl.CULL_FACE)  # but where two sizes meet one may look at a skirt from behind
+        vao.render(gl.TRIANGLES, vertices=self._skirts, first=QUADS * QUADS * 6, instances=many)
+
     def _draw_sky(self) -> None:
         """Wherever nothing stands before it. So it comes after the land, and before the water, which one sees through."""
         if self._ctx.shows("sky"):
@@ -342,13 +358,13 @@ class Scene:
         """Draw from an eye position in steps."""
         target.use()
         target.clear(depth=1.0)
-        for program in (self._sky, self._ground, self._sea, self._cut):
+        for program in (self._sky, self._ground, self._sea, self._cut, self.slices.spot, self.slices.paint):
             aim(program, target, x, y, z, yaw, pitch)
         dx, dy = apart(x, y, self._volcano.x << QUAD_BITS, self._volcano.y << QUAD_BITS)  # so far off that it matters to nobody, from another face
-        for program in (self._ground, self._sea, self._cut):
+        for program in (self._ground, self._sea, self._cut, self.slices.paint):
             program["crater"] = dx / STEPS_PER_M, dy / STEPS_PER_M, FOOT * QUAD_M * 1.0, RIM * QUAD_M * 1.0
 
-        shine((self._ground, self._cut), lights or [], marks or [])
+        shine((self._ground, self._cut, self.slices.paint), lights or [], marks or [])
         self._ctx.disable(gl.CULL_FACE)
         self._ctx.enable(gl.DEPTH_TEST)
         if not self._slot:
@@ -379,24 +395,26 @@ class Scene:
         self._corners.use(9)
         self._colours.use(0)
         self._reliefs.use(3)
-        for program in (self._ground, self._cut):
+        for program in (self._ground, self._cut, self.slices.paint):
+            program["lantern"], program["show_levels"] = lantern, show_levels
             program["deep"] = self.deep and "relief" not in self._ctx.how.without
-        for program in (self._ground, self._sea):
+        for program in (self._ground, self._sea, self.slices.spot):
             program["camera_z"] = z
             program["water"] = program is self._sea
-        self._ground["show_levels"] = show_levels
-        self._ground["lantern"] = lantern
         if self._ctx.shows("ground"):
-            if self.one_sided:  # the far side of a hill is hidden by the hill, and was half of all that got painted
-                self._ctx.enable(gl.CULL_FACE)
-            self._vao.render(gl.TRIANGLES, vertices=QUADS * QUADS * 6, instances=len(slots))
-            self._ctx.disable(gl.CULL_FACE)  # but where two sizes meet one may look at a skirt from behind
-            self._vao.render(gl.TRIANGLES, vertices=self._skirts, first=QUADS * QUADS * 6, instances=len(slots))
+            sliced = self.sliced and not show_levels
+            self._ground["sliced"] = self._cut["sliced"] = sliced
+            if sliced:
+                self.slices.look(target.size)
+                self._draw_land(self._spot_vao, len(slots))
+                self.slices.fill()
+                self._ground["merges"] = self.slices.merges
+                target.use()
+                self._ctx.enable(gl.DEPTH_TEST)
+            self._draw_land(self._vao, len(slots))
         if self.one_sided:
             self._ctx.enable(gl.CULL_FACE)
 
-        self._cut["show_levels"] = show_levels
-        self._cut["lantern"] = lantern
         for entry in self._cuts.values() if self._ctx.shows("caves") else ():
             if entry is None:
                 continue

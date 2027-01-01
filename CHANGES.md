@@ -2,6 +2,13 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.22
+
+It does not play with older releases.
+
+- **Far land is painted once for each dot of the picture.** First the graphics card finds out which spot of land each dot shows, then it paints those spots, and nothing that is hidden. Land takes it a sixth to a quarter less time again. It looks the same but for the finest grain.
+- **Low-end mode,** in the settings under "If it is slow". Land beyond 12 km is a size coarser with it, and from 600 m on four dots share one spot, which is softer. Without it, far land is as fine as it was before 0.4.21.
+
 ## 0.4.21
 
 It does not play with older releases.

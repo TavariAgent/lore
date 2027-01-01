@@ -834,7 +834,10 @@ class Menu:
         sounds += [Entry(""), Entry("A blow to the head", ink=GOLD, size=17), Entry("Sways the view", do=partial(self.game.keep_still, False), on=not still),
                    Entry("Darkens the edges instead", do=partial(self.game.keep_still, True), on=still)]
         riding = self.game.me.life.riding
-        measures = [Entry("Get off first, then measure this computer" if riding else "Measure this computer", do=None if riding else self.game.gauge),
+        low = self.game.low_end
+        measures = [Entry("Low-end mode", "on" if low else "off", do=partial(self.game.keep_low_end, not low), on=low),
+                    Entry("Land beyond 12 km is coarser, and from 600 m on it is painted softer. There is less to work out and to draw.", ink=FAINT, size=13),
+                    Entry("Get off first, then measure this computer" if riding else "Measure this computer", do=None if riding else self.game.gauge),
                     Entry("What slows the picture down here? It leaves out one thing after another, for about a minute, while you stand still. Find a safe spot. Nothing is sent anywhere.", ink=FAINT, size=13)]
         if self.game.measure.rows:
             measures.append(Entry("Show the last table", do=partial(self._go, MEASURED)))
@@ -966,7 +969,16 @@ def keep_looks(style: Style) -> None:
 
 def still(on: bool | None = None) -> bool:
     """Would they rather not have the view sway? Said once, it is kept."""
-    kept = SAVES / "still.json"
+    return _said("still", on)
+
+
+def low_end(on: bool | None = None) -> bool:
+    """Is this a weak computer, by what they say? That is kept too."""
+    return _said("low_end", on)
+
+
+def _said(what: str, on: bool | None) -> bool:
+    kept = SAVES / f"{what}.json"
     if on is not None:
         SAVES.mkdir(parents=True, exist_ok=True)
         kept.write_text(json.dumps(on), encoding="utf-8")

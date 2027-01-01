@@ -1,5 +1,6 @@
 """GLSL. Units are metres and the camera is always at the origin."""
 
+import re
 from typing import Final
 
 DAYLIGHT: Final[dict[str, object]] = {}  # what `Heaven` last made of the hour and the weather, for whichever program asks
@@ -907,7 +908,22 @@ void main() {
 """
 )
 
-GROUND_FRAGMENT: Final = (
+# Is the land here drawn by the cube-field instead?
+_BROKEN: Final = """
+bool broken(vec2 quad_, int slot) {
+    // Beside an unbroken quad the land runs on a hand's width, to cover the join.
+    // Edge pixels can be sampled just outside the segment, so come back in first.
+    vec2 at = clamp(quad_, 0.0, 31.0);
+    int all_ = 1;
+    for (int i = 0; i < 4; i++) {
+        ivec2 quad = ivec2(floor(at + 0.06 * vec2(i & 1, i >> 1) - 0.03));
+        all_ &= texelFetch(corners, ivec2(slot % 4 * 1156 + (quad.y + 1) * 34 + quad.x + 1, slot / 4), 0).y >> 24;
+    }
+    return (all_ & 1) == 1;
+}
+"""
+
+_GROUND: Final = (
     """
 #version 330 core
 """
@@ -946,6 +962,9 @@ uniform isampler2D corners;
 out vec4 colour;
 
 const int FACE = 16777200;      // quads across a face of the planet
+"""
+    + _BROKEN
+    + """
 
 uint hash(uvec2 p) {
     uint h = p.x * 0x9E3779B1u ^ p.y * 0x85EBCA77u;
@@ -1069,20 +1088,10 @@ vec2 sunk(int which, vec3 look, float tall) {
 
 void main() {
     over_x = dFdx(v_even); over_y = dFdy(v_even);
+    COLLAPSES
     // Broken quads are drawn by the cube-field instead. They are thrown away last: a dot beside one shares its look at the
     // pictures with it, and would see a blur if that one had given up already.
-    bool gone = false;
-    if (v_level == 0 && v_slot >= 0) {
-        // Beside an unbroken quad the land runs on a hand's width, to cover the join.
-        // Edge pixels can be sampled just outside the segment, so come back in first.
-        vec2 at = clamp(v_quad, 0.0, 31.0);
-        int broken = 1;
-        for (int i = 0; i < 4; i++) {
-            ivec2 quad = ivec2(floor(at + 0.06 * vec2(i & 1, i >> 1) - 0.03));
-            broken &= texelFetch(corners, ivec2(v_slot % 4 * 1156 + (quad.y + 1) * 34 + quad.x + 1, v_slot / 4), 0).y >> 24;
-        }
-        gone = (broken & 1) == 1;
-    }
+    bool gone = v_level == 0 && v_slot >= 0 && broken(v_quad, v_slot);
     vec3 normal = normalize(v_normal);
     bool wall = v_height - v_even.z > 1.0;      // a skirt that shows, for as long as the land beside it is not finished: it is to look like that land
     vec3 across = wall ? normalize(cross(dFdx(v_flat), dFdy(v_flat))) : normal;
@@ -1284,6 +1293,164 @@ void main() {
 }
 """
 )
+
+# Of land that is not of the finest size: each dot takes its colour from the spot that lies in front of it. See slices.py.
+_COLLAPSE: Final = """
+uniform bool sliced;
+uniform vec2 merges;            // from where on four dots share a spot, and by where they all do
+uniform sampler2D front;        // how far off what lies in front is, as it is written
+uniform sampler2D fine;         // what was painted, by dot
+uniform sampler2D merged;       // and by four of them
+
+float deep_at(ivec2 at) { return exp2(texelFetch(front, at, 0).r * 24.0) - 1.0; }
+
+// Says false if nothing that was painted is this. Then it is for the dot itself to do.
+bool collapsed(float slant) {
+    ivec2 here = ivec2(gl_FragCoord.xy), last = textureSize(front, 0) - 1, from = here;
+    float off = max(0.01, 1.5 * slant), farthest = 0.0;
+    bool found = false;
+    for (int i = 0; i < 9 && !found; i++) {     // itself first, and then what is round it: at an edge a dot is of two things
+        ivec2 at = clamp(here + ivec2[9](ivec2(0), ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1), ivec2(1, 1), ivec2(-1, -1), ivec2(1, -1), ivec2(-1, 1))[i], ivec2(0), last);
+        float there = deep_at(at);
+        farthest = max(farthest, there);
+        found = abs(there / v_depth - 1.0) < off;
+        from = at;
+    }
+    if (!found) {
+        colour = vec4(haze_colour(), 1.0);
+        return v_depth > farthest;              // all that is round it lies before it, so nobody will see it
+    }
+    if (v_level == 0) return false;
+    float part = smoothstep(merges.x, merges.y, length(v_flat));
+    vec4 near = vec4(0.0), wide = vec4(0.0);
+    if (part < 1.0) {
+        near = texelFetch(fine, from, 0);
+        if (near.a == 0.0) return false;
+    }
+    if (part > 0.0) {
+        vec2 at = vec2(here) / 2.0, over = fract(at);
+        float all_ = 0.0;
+        for (int i = 0; i < 4; i++) {
+            ivec2 step_ = ivec2(i & 1, i >> 1), spot = min(ivec2(at) + step_, last / 2);
+            float share = (step_.x == 1 ? over.x : 1.0 - over.x) * (step_.y == 1 ? over.y : 1.0 - over.y);
+            if (share == 0.0 || abs(deep_at(spot * 2) / v_depth - 1.0) > 2.0 * off) continue;
+            vec4 has = texelFetch(merged, spot, 0);
+            wide += has * share * has.a;
+            all_ += share * has.a;
+        }
+        if (all_ == 0.0) return false;
+        wide /= all_;
+    }
+    colour = vec4(mix(near.rgb, wide.rgb, part), 1.0);
+    return true;
+}
+
+void main() {"""
+
+GROUND_FRAGMENT: Final = _GROUND.replace("void main() {", _COLLAPSE).replace("    COLLAPSES\n", """    float slant = fwidth(v_depth) / v_depth;
+    if (sliced && collapsed(slant)) {
+        gl_FragDepth = depth_at(v_depth, v_least);
+        return;
+    }
+""")
+
+# Which place of the land this is, and what the paint has to know of it, in whole numbers.
+SPOT_FRAGMENT: Final = """
+#version 330 core
+""" + DEPTH + """
+centroid in vec3 v_climate;
+centroid in float v_height;
+centroid in float v_shore;
+centroid in vec3 v_normal;
+centroid in vec2 v_quad;
+centroid in float v_depth;
+centroid in vec3 v_shade;
+centroid in float v_polar;
+flat in ivec2 v_first;
+flat in int v_level;
+flat in int v_turn;
+flat in int v_slot;
+flat in float v_least;
+uniform isampler2D corners;
+layout(location = 0) out ivec4 place;
+layout(location = 1) out ivec4 look;
+""" + _BROKEN + """
+
+int whole(float part, float most) { return int(clamp(part, 0.0, 1.0) * most + 0.5); }
+
+void main() {
+    if (v_level == 0 && broken(v_quad, v_slot)) discard;        // one looks into a cave there, and out at the other end
+    gl_FragDepth = depth_at(v_depth, v_least);
+    vec2 quad = max(v_quad, 0.0);
+    ivec2 full = ivec2(floor(quad));
+    vec3 normal = normalize(v_normal);
+    place = ivec4((v_first + full) * 128 + ivec2(fract(quad) * 128.0), floatBitsToInt(v_height), v_level == 0 ? -1 : v_level | v_turn << 3);
+    look = ivec4(whole(normal.x * 0.5 + 0.5, 65535.0) | whole(normal.y * 0.5 + 0.5, 32767.0) << 16, whole(v_climate.x, 65535.0) | whole(v_climate.y, 255.0) << 16 | whole(v_climate.z, 127.0) << 24,
+                 floatBitsToInt(v_shore), whole(v_shade.x * 0.5, 65535.0) | whole(v_polar, 255.0) << 16);
+}
+"""
+
+# The paint of the land, for spots: the same text, but for where it is told what it stands on.
+PAINT_FRAGMENT: Final = re.sub(r"^(?:centroid |flat )?in (?=\w+ v_)", "", _GROUND, flags=re.M).replace("    over_x = dFdx(v_even); over_y = dFdy(v_even);\n    COLLAPSES\n", "").replace(
+    "    gl_FragDepth = depth_at(v_depth, v_least);      // even precision from boots to horizon\n", "").replace("void main() {", """
+uniform isampler2D places;
+uniform isampler2D looks;
+uniform sampler2D front;
+uniform mat3 view;
+uniform vec2 lens;
+uniform int each;       // one spot for so many dots across and up
+uniform vec2 span;      // and only this near and this far, in metres
+
+// How much the place changes to the next spot. At an edge one of its two neighbours is something else: that is the one it changes more to.
+vec3 change(ivec4 here, ivec2 at, ivec2 way) {
+    vec3 least = vec3(0.0);
+    float shortest = 1e30;
+    for (int i = -1; i < 2; i += 2) {
+        ivec2 to = clamp(at + way * i, ivec2(0), textureSize(places, 0) - 1);
+        ivec4 there = texelFetch(places, to, 0);
+        if (there.w < 0 || to == at || texelFetch(front, to, 0).r >= 1.0) continue;
+        vec3 by = vec3(vec2(there.xy - here.xy) / 128.0, intBitsToFloat(there.z) - intBitsToFloat(here.z)) * float(i);
+        if (dot(by, by) < shortest) { shortest = dot(by, by); least = by; }
+    }
+    return least;
+}
+
+void painted();
+
+void main() {
+    ivec2 at = min(ivec2(gl_FragCoord.xy) * each, textureSize(places, 0) - 1);
+    float deep_ = texelFetch(front, at, 0).r;
+    ivec4 place = texelFetch(places, at, 0);
+    if (deep_ >= 1.0 || place.w < 0) discard;
+    v_depth = exp2(deep_ * 24.0) - 1.0;
+    v_height = intBitsToFloat(place.z);
+    vec2 look_at = (vec2(at) + 0.5) / vec2(textureSize(places, 0)) * 2.0 - 1.0;
+    vec3 bent = vec3(look_at / lens, 1.0) * view * v_depth;
+    float along = length(bent.xy) / planet_radius;
+    v_flat = vec3(bent.xy / (1.0 + v_height / planet_radius) * (1.0 + along * along / 6.0), v_height - altitude);
+    float far = length(v_flat);
+    if (far < span.x || far > span.y) discard;
+    ivec4 look = texelFetch(looks, at, 0);
+    v_first = ivec2(uvec2(place.xy) >> 7u);     // a face and its neighbours just fit in
+    v_quad = (vec2(place.xy & 127) + 0.5) / 128.0;
+    v_level = place.w & 7;
+    v_turn = place.w >> 3;
+    v_slot = -1;
+    v_cut = 0;
+    v_least = v_under = 0.0;
+    vec2 lean = vec2(float(look.x & 65535) / 65535.0, float(look.x >> 16 & 32767) / 32767.0) * 2.0 - 1.0;
+    v_normal = vec3(lean, sqrt(max(1.0 - dot(lean, lean), 0.0)));
+    v_climate = vec3(float(look.y & 65535) / 65535.0, float(look.y >> 16 & 255) / 255.0, float(look.y >> 24 & 127) / 127.0);
+    v_shore = intBitsToFloat(look.z);
+    v_shade = vec3(float(look.w & 65535) / 32767.5, 1.0, 1.0);
+    v_polar = float(look.w >> 16 & 255) / 255.0;
+    v_even = vec3(v_quad, v_height);
+    over_x = change(place, at, ivec2(each, 0));
+    over_y = change(place, at, ivec2(0, each));
+    painted();
+}
+
+void painted() {""")
 
 SKY_VERTEX: Final = """
 #version 330 core

@@ -197,7 +197,12 @@ bodies, digging and the server never ask a card. **Whoever changes a step of `te
 
 - **What a picture costs is dots, not triangles.** The shader of the land writes its own depth, so the card cannot tell beforehand what will be hidden, and paints it all. **Measured** at 1080p on a mountain: 6.7 runs of the shader for each dot. So the far sides
   of hills are left out (`Scene.one_sided`), but not those of skirts: where two sizes of land meet one looks at them from behind, and without them the sky shows through. The sky comes after the land. 3.9 runs are left, and 2.8 ms of 4.6.
-- **Far land is coarse sooner** (`COARSE` in `segments.py`), from 12 km on and not nearer: on coarse land nothing is steep, so rock turned to grass. What is left of that is made up for in the shader. `far_from` lags behind by up to 7 km, so nobody can walk to and fro over the edge.
+- **Far land is painted by spots** (`view/slices.py`). A cheap pass writes down for each dot which spot of land lies in front. The paint then runs once for each spot, and the land takes its colour from there. It is the same text as the
+  paint of near land (`_GROUND` in `shaders.py`), so the two cannot drift apart. A dot that finds no spot as far off as itself is painted the old way, so nothing smears. Nothing is kept from the picture before. Near land only skips what is hidden.
+  **Measured** at 1080p: 2.9 to 2.2 ms on flat land, 3.2 to 2.4 from 300 m up, 2.4 to 2.0 from 3 km up. It takes 85 MB of the card's memory at 1080p, and four times that at 4K.
+- **Low-end mode** (`low_end` in `pages.py`) does two things. From `MERGES_M` on, four dots share a spot. That saves little: 0.02 ms at 1080p and 0.13 at 4K, and painting no far land at all would save 0.2 and 0.8.
+  The other is worth more, 0.3 to 0.5 ms, and a third fewer segments to work out:
+- **Far land is coarse sooner** in it (`COARSE` in `segments.py`), from 12 km on and not nearer: on coarse land nothing is steep, so rock turned to grass. What is left of that is made up for in the shader. `far_from` lags behind by up to 7 km, so nobody can walk to and fro over the edge.
 
 Trees stand on finished land only (`Streamer.whole`), since a base is off by up to 270 m where there are ravines. A browser compiles the shader on the side while somebody types their
 name (`aside` in `site/boot.js`), or it would stand still for more than a second.

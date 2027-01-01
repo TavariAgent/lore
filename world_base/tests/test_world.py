@@ -58,19 +58,23 @@ def test_every_visible_point_is_covered_exactly_once(altitude, at):
         assert len(hits) == 1
 
 
-def test_far_land_is_coarser_and_nobody_can_walk_to_and_fro_over_its_edge():
+def test_far_land_is_coarser_in_low_end_mode_and_nobody_can_walk_to_and_fro_over_its_edge():
     from_, step = segments.COARSE_FROM, int(segments.LAG_M * ring.STEPS_PER_M) * 9 // 10
     here = ring.FACE_STEPS // 4, MID
     there = here[0] + step, MID
 
     def split(at, **more):
         """The large segments that smaller ones stand for."""
-        return {up for key in segments.plan(*at, 90_000.0, **more).address.tolist() if key[0] < from_ for up in stream._over(tuple(key)) if up[0] == from_}
+        return {up for key in segments.plan(*at, 90_000.0, **{"coarse": True, **more}).address.tolist() if key[0] < from_ for up in stream._over(tuple(key)) if up[0] == from_}
 
     assert split(here) == split(there, far_from=here) != split(there)
-    assert len(split(here)) * 2 < (2 * segments.DETAIL + 1) ** 2  # it was so many, and they had most of all triangles
-    assert segments.finest_level(segments.WIDTH_M[from_]) == from_ > segments.finest_level(segments.WIDTH_M[from_] * 0.99)
+    assert len(split(here)) * 2 < len(split(here, coarse=False))  # and they had most of all triangles
+    assert segments.finest_level(segments.WIDTH_M[from_], coarse=True) == from_ > segments.finest_level(segments.WIDTH_M[from_])
     s = stream.Streamer(SEED, InlineRunner(), None)
+    s.update(*here, 3000.0)  # from the ground there is little far land to see
+    many = len(s._rank)
+    s.ease(True)
+    assert s.update(*here, 3000.0) and len(s._rank) < many * 0.8  # low-end mode, at once
     for at in (here, there) * 3:
         s.update(*at, 2.0)
         assert s._far_from == here

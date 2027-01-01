@@ -111,7 +111,7 @@ def test_every_page_can_be_painted(tmp_path):
                            body_colours=lambda: [(0.5, 0.5, 0.5)] * 8, plan=lambda kind: None, leave=lambda: None,
                            sound=SimpleNamespace(play=lambda *_, **__: said.append(1), on=True, both=True, own=False, choose=lambda own: None), shut=lambda: None,
                            measure=SimpleNamespace(cells=lambda: [("Rain", "16.7", "8.0", "3.0", "+1.0", "2", "25,400")], text=lambda: "all of it", about=("A card", "In a window"), told=("Nothing.",), rows=()),
-                           gauge=lambda: said.append("gauged"), still=False, keep_still=lambda on: said.append(on), copy=lambda words: words == "all of it", riding=None)
+                           gauge=lambda: said.append("gauged"), still=False, keep_still=lambda on: said.append(on), low_end=False, keep_low_end=lambda on: said.append(("low end", on)), copy=lambda words: words == "all of it", riding=None)
     menu = Menu(game)
     for page in ("Yourself", "Condition", "Bag", "Craft", "Build", "Quests", "Looks", "Settings", "Help", MEASURED):
         menu.show(page) if page != menu.open else None
@@ -123,6 +123,8 @@ def test_every_page_can_be_painted(tmp_path):
     assert "Copied" in [entry.text for column in menu.columns[MEASURED]() for entry in column.entries]
     next(entry for column in menu.columns["Settings"]() for entry in column.entries if entry.text == "Measure this computer").do()
     assert said[-1] == "gauged"
+    next(entry for column in menu.columns["Settings"]() for entry in column.entries if entry.text == "Low-end mode").do()
+    assert said[-1] == ("low end", True)
     words = " ".join(entry.text + entry.right for column in menu.columns["Condition"]() for entry in column.entries)
     assert "Strength" in words and "Density" in words and "Toxic" in words and "3 m/s" in words
     assert "Toxic rain" in words and "kcal" in words and "Day 1 of your life" in " ".join(column.title for column in menu.columns["Condition"]())

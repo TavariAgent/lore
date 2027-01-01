@@ -112,6 +112,7 @@ class Streamer:
         self._ready: dict[Key, Prop] = {}
         self._refused: set[Key] = set()
         self._at: tuple[int, int] | None = None
+        self.coarse = False  # low-end mode: far land is a size coarser
         self._far_from: tuple[int, int] | None = None  # where the large segments are split from
         self._bands: tuple[Band, Band] | None = None  # of the height above the sea, and above the ground
         self._stale = False  # something may stand that is not needed
@@ -140,12 +141,12 @@ class Streamer:
         above = max(clear, speed_m * LEAD_S)
         before, self.pace = self.pace, pace(speed_m, clear, self.pace) if self.lays else ALL
         if self.pace == LESS:  # a size coarser than for somebody who stands here
-            coarser = min(finest_level(above) + 1, len(WIDTH_M) - 1)
-            above = max(above, 1.25 * (COARSE if coarser >= COARSE_FROM else DETAIL) * WIDTH_M[coarser])
+            coarser = min(finest_level(above, coarse=self.coarse) + 1, len(WIDTH_M) - 1)
+            above = max(above, 1.25 * (COARSE if self.coarse and coarser >= COARSE_FROM else DETAIL) * WIDTH_M[coarser])
         was = self._bands or (None, None)
         bands = high, near = band(altitude_m, was[0]), band(above, was[1])
         low = near[0] if near[0] > 16.0 else 0.0
-        cell_m = WIDTH_M[finest_level(low)]
+        cell_m = WIDTH_M[finest_level(low, coarse=self.coarse)]
         cell = cell_m * STEPS_PER_M
         if bands == self._bands and self._at and max(abs(x - self._at[0]), abs(y - self._at[1])) < cell:
             if self.pace != before:  # the same land, but more or less of it is worked out
@@ -157,11 +158,16 @@ class Streamer:
         reach = horizon_m(top, peak_m) + 1.5 * cell_m
         if self._far_from is None or max(abs(x - self._far_from[0]), abs(y - self._far_from[1])) >= LAG_M * STEPS_PER_M:
             self._far_from = x, y
-        wanted = plan(x, y, reach, low, landmarks=self._landmarks(x, y, top, reach), far_from=self._far_from).address
+        wanted = plan(x, y, reach, low, landmarks=self._landmarks(x, y, top, reach), far_from=self._far_from, coarse=self.coarse).address
         self._rank = {(a, b, c): i for i, (a, b, c) in enumerate(wanted.tolist())}
         self._ready = {k: p for k, p in self._ready.items() if k in self._rank}
         self._arrange()
         return True
+
+    def ease(self, on: bool) -> None:
+        """Low-end mode, on or off. The next `update` plans anew."""
+        if on != self.coarse:
+            self.coarse, self._at = on, None
 
     def lay(self) -> None:
         """From now on there is somebody who lays bases."""

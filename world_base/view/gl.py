@@ -25,7 +25,7 @@ BLEND, DEPTH_TEST, CULL_FACE = 1, 2, 4
 TRIANGLES, TRIANGLE_STRIP, POINTS = "triangles", "triangle_strip", "points"
 NEAREST, LINEAR, LINEAR_MIPMAP_LINEAR = "nearest", "linear", "linear_mipmap_linear"
 ZERO, ONE, SRC_ALPHA, ONE_MINUS_SRC_ALPHA, SRC_COLOR = "zero", "one", "src_alpha", "one_minus_src_alpha", "src_color"
-_FORMATS: Final = {("f1", 1): "r8unorm", ("f1", 2): "rg8unorm", ("f1", 4): "rgba8unorm", ("f2", 4): "rgba16float", ("f4", 1): "r32float", ("f4", 4): "rgba32float", ("i4", 4): "rgba32sint"}
+_FORMATS: Final = {("f1", 1): "r8unorm", ("f1", 2): "rg8unorm", ("f1", 4): "rgba8unorm", ("f2", 4): "rgba16float", ("f4", 1): "r32float", ("f4", 4): "rgba32float", ("i4", 4): "rgba32sint", ("d4", 1): "depth32float"}
 _KINDS: Final = "float|vec2|vec3|vec4|int|ivec2|ivec3|ivec4|uint|uvec2|uvec3|uvec4|bool|mat2|mat3|mat4"
 _UNIFORM: Final = re.compile(rf"^[ \t]*uniform[ \t]+(?:highp[ \t]+)?({_KINDS}|[iu]?sampler\w+)[ \t]+([^;]+);", re.M)
 _INPUT: Final = re.compile(rf"^(?:layout\s*\(location\s*=\s*(\d+)\)\s*)?in[ \t]+({_KINDS})[ \t]+(\w+);", re.M)
@@ -35,7 +35,7 @@ _NUMBER: Final = re.compile(r"-?\d+(?:\.\d*)?")
 CARD: Final = "T"  # Type Sister's name for work that belongs to one thread. Here that is the one that draws, so no pool of that name is ever started
 FOUND: Final[dict[str, int]] = {}  # what only the net below let go of, by kind: something forgot to
 
-UNITS: Final = {"ground": 0, "words": 0, "seen": 0, "pages": 0, "roofs": 1, "tops": 2, "relief": 3, "skins": 5, "canopy": 6, "forms": 7, "heaven": 8, "corners": 9}  # where each picture is looked for
+UNITS: Final = {"ground": 0, "words": 0, "seen": 0, "pages": 0, "roofs": 1, "tops": 2, "relief": 3, "skins": 5, "canopy": 6, "forms": 7, "heaven": 8, "corners": 9, "places": 10, "looks": 11, "front": 12, "fine": 13, "merged": 14}  # where each picture is looked for
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,7 +176,8 @@ class Framebuffer:
 
     def clear(self, red: float = 0.0, green: float = 0.0, blue: float = 0.0, alpha: float = 0.0, depth: float = 1.0) -> None:
         self._ctx.of.depth_write = True
-        self.of.clear_color, self.of.clear_depth = (red, green, blue, alpha), depth
+        each: list[Any] = [(0, 0, 0, 0) if "int" in str(page.format) else (red, green, blue, alpha) for page, *_ in self.of.attachments if "depth" not in str(page.format)]
+        self.of.clear_color, self.of.clear_depth = each if len(each) > 1 else each[0], depth
         self.use()
         self.of.clear()
 

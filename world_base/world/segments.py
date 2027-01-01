@@ -82,15 +82,15 @@ class Plan:
 
 FAR_LEVEL: Final = 3
 DETAIL: Final = 2.0  # a segment splits while closer than this many of its widths
-COARSE: Final = 1.0  # and one of COARSE_FROM or larger only while closer than this many: so far off a triangle is smaller than a dot, and costs as much
+COARSE: Final = 1.0  # and in low-end mode one of COARSE_FROM or larger only while closer than this many: so far off a triangle is smaller than a dot, and costs as much
 COARSE_FROM: Final = 4  # not sooner: up to 12 km one sees which hill is steep enough for rock
 LAG_M: Final = WIDTH_M[COARSE_FROM] / 4  # and that is asked again only when somebody has gone this far, so that nobody can walk to and fro over the edge of it
 
 
-def finest_level(clearance_m: float, detail: float = DETAIL) -> int:
+def finest_level(clearance_m: float, detail: float = DETAIL, coarse: bool = False) -> int:
     """The sharpest level still used straight below someone this high up."""
     level = 0
-    while level + 1 < len(WIDTH_M) and clearance_m >= (COARSE if level + 1 >= COARSE_FROM else detail) * WIDTH_M[level + 1]:
+    while level + 1 < len(WIDTH_M) and clearance_m >= (COARSE if coarse and level + 1 >= COARSE_FROM else detail) * WIDTH_M[level + 1]:
         level += 1
     return level
 
@@ -101,7 +101,7 @@ type Landmark = tuple[float, float, float]  # middle and size, in metres, by the
 
 
 def plan(x: int, y: int, range_m: float, clearance_m: float = 0.0, detail: float = DETAIL,
-         landmarks: Sequence[Landmark] = (), far_from: tuple[int, int] | None = None) -> Plan:
+         landmarks: Sequence[Landmark] = (), far_from: tuple[int, int] | None = None, coarse: bool = False) -> Plan:
     """Cover everything within range_m of a position given in steps.
 
     A segment splits into the next level down while it is closer than
@@ -110,7 +110,7 @@ def plan(x: int, y: int, range_m: float, clearance_m: float = 0.0, detail: float
 
     Landmarks are seen from beyond the range, and are covered however far they are.
 
-    Large segments split by how far they are from `far_from`, which may lag behind by up to LAG_M.
+    Large segments split by how far they are from `far_from`, which may lag behind by up to LAG_M, and with `coarse` only half as far off.
     """
     px, py = x / STEPS_PER_M, y / STEPS_PER_M
     fx, fy = (at / STEPS_PER_M for at in far_from or (x, y))
@@ -138,7 +138,7 @@ def plan(x: int, y: int, range_m: float, clearance_m: float = 0.0, detail: float
         seen = (away <= range_m) | marked
         if level >= COARSE_FROM:
             away = np.hypot(np.maximum(np.maximum(sx * width - fx, fx - (sx + 1) * width), 0.0), np.maximum(np.maximum(sy * width - fy, fy - (sy + 1) * width), 0.0))
-        near = np.where(marked & (level > FAR_LEVEL), max(FAR_DETAIL, detail), detail if level < COARSE_FROM else COARSE) * width
+        near = np.where(marked & (level > FAR_LEVEL), max(FAR_DETAIL, detail), COARSE if coarse and level >= COARSE_FROM else detail) * width
         split = seen & (np.hypot(away, clearance_m) < near) if level else np.zeros_like(seen)
         keep = seen & ~split
 

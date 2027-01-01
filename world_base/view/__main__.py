@@ -102,7 +102,7 @@ from .sparks import Sparks
 from .rides import Rides
 from .hud import FAINT, GOLD, INK, Gauge, Glass, Hud, Line, Need, longest, quest_lines, trance_lines
 from .keys import KEYS
-from .pages import MEASURED, MEASURING, Menu, still
+from .pages import MEASURED, MEASURING, Menu, low_end, still
 from .scene import FOV, WATER, Scene, aim, view_rows
 from .sound import Sound, place
 from .sprites import Sprites
@@ -246,6 +246,8 @@ class Game:
         self.chain = 0  # spirits in a row, when we last looked
         self.round = 0  # and of which round
         self.still = still()  # they would rather not have the view sway
+        self.low_end = low_end()  # far land is to cost less, and may look it
+        self._ease()
         self.sway = 0.0, 0.0  # how far a dizzy head has turned the view
         self.laughing = -9.0  # when the spirits last found something funny
         self.giggles: list[tuple[float, float]] = []  # when each of its sounds is due, and how high
@@ -1042,6 +1044,15 @@ class Game:
     def keep_still(self, on: bool) -> None:
         self.still = on
         still(on)
+
+    def keep_low_end(self, on: bool) -> None:
+        self.low_end = on
+        low_end(on)
+        self._ease()
+
+    def _ease(self) -> None:
+        self.scene.ease(self.low_end)
+        self.streamer.ease(self.low_end)
 
     def _laugh(self, now: float) -> None:
         """They all do, at once, unless they still are."""

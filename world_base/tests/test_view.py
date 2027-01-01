@@ -299,8 +299,9 @@ def test_every_shader_is_one_that_browsers_read(ctx):
     head = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2DArray;\nprecision highp isampler2D;"
     made = 0
     for where in (shaders, sparks):
-        for name in [each for each in vars(where) if each.endswith("_VERTEX")]:
-            fragment = getattr(where, name.replace("_VERTEX", "_FRAGMENT"), None)
+        pairs = [(each, each.replace("_VERTEX", "_FRAGMENT")) for each in vars(where) if each.endswith("_VERTEX")]
+        for name, other in pairs + [("GROUND_VERTEX", "SPOT_FRAGMENT"), ("SKY_VERTEX", "PAINT_FRAGMENT")] * (where is shaders):  # the last two: see slices.py
+            fragment = getattr(where, other, None)
             for source in (getattr(where, name), fragment):
                 if source is not None:
                     assert source.strip().startswith("#version 330 core") and "buffer " not in re.sub(r"//.*", "", source)
@@ -404,8 +405,8 @@ def test_nobody_sees_that_land_has_one_side_only(ctx, where):
     while not streamer.settled:
         scene.apply(streamer.pump(512))
 
-    def look(one_sided, yaw, pitch):
-        scene.one_sided = one_sided
+    def look(one_sided, yaw, pitch, sliced=True):
+        scene.one_sided, scene.sliced = one_sided, sliced
         target = ctx.begin(size)
         scene.draw(target, x, y, z, yaw, pitch, lantern=1.0)
         return np.frombuffer(target.read(), dtype=np.uint8).astype(int).reshape(-1, 4)
@@ -417,7 +418,14 @@ def test_nobody_sees_that_land_has_one_side_only(ctx, where):
             one, two = look(True, yaw, pitch), look(False, yaw, pitch)
             assert np.count_nonzero(np.abs(one - two).max(axis=1) > 24) < len(one) // 10_000  # one dot here and there, on the line of an edge. With skirts of one side it is many more
             seen += len(np.unique(one, axis=0))
+            # And what far land looks like does not hang on whether it is painted by spots, but for its grain: see slices.py.
+            layers = look(True, yaw, pitch, sliced=False)
+            off = np.abs(one - layers).max(axis=1)
+            assert np.count_nonzero(off > 40) < len(one) // 1000 and abs((one - layers).mean()) < 0.1
     assert seen > 500
+    scene.ease(True)  # low-end mode is softer, but no darker and no brighter, and nothing is missing
+    soft = look(True, 0.0, 0.0)
+    assert np.abs(soft - look(True, 0.0, 0.0, sliced=False)).mean() < 4
 
 
 def test_the_card_lets_go_of_what_nobody_holds(ctx):
