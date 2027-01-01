@@ -3,12 +3,15 @@
 import math
 import random
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
 from world_base.tests.test_confirm import Table
 from world_base.tests.test_hearths import built, which
-from world_base.tests.test_things import settle
+from world_base.tests.test_things import give, settle
+from world_base.view.kit import Kit
+from world_base.view.pages import Menu
 from world_base.view.pictures import picture
 from world_base.world import duelists, elites, energy, mods, needs, runes, things, wagons, wards
 from world_base.world.body import TICKS
@@ -123,3 +126,47 @@ def test_nobody_else_carries_what_has_to_be_made():
 def test_void_crystals_are_ground_to_dust():
     recipe = RECIPES[which(VOID_DUST)]
     assert recipe.of == ((VOID_CRYSTAL, 1),) and recipe.many == 2 and count(Life(bag=(VOID_DUST, 2)).bag, VOID_DUST) == 2
+
+
+def page_of(who, at, tmp_path):
+    menu = Menu(SimpleNamespace(me=who, kit=Kit(tmp_path / "none"), sound=SimpleNamespace(play=lambda *a: None)))
+    menu.at = at
+    return menu, lambda: [entry for entry in menu._craft()[1].entries if entry.text]
+
+
+@pytest.mark.parametrize("at", ["anvil", "bench"])
+def test_an_anvil_shows_one_metal_at_a_time(at, tmp_path):
+    table = Table()
+    who, _ = table.sit()
+    who.life.found = (1 << len(things.MATERIALS)) - 1
+    menu, shown = page_of(who, at, tmp_path)
+    every = {recipe.makes for recipe in RECIPES if recipe.at == at}
+    seen, metals = set(), [entry for entry in shown() if entry.do and entry.text in {*(name.capitalize() for name in TIERS), "Everything else", "Wood", "Stone and leather"}]
+    assert len(metals) == (11 if at == "anvil" else 14)
+    for metal in metals:
+        metal.do()
+        rows = shown()
+        things_ = {entry.thing for entry in rows if entry.do and entry.text not in {each.text for each in metals}}
+        assert things_ and not things_ & seen and len(rows) <= 36, metal.text  # which is what the page holds without scrolling
+        assert sum(entry.on for entry in rows) == 1
+        seen |= things_
+    assert seen == every
+
+
+def test_an_anvil_begins_with_the_best_metal_one_has(tmp_path):
+    table = Table()
+    who, _ = table.sit()
+    who.life.found = (1 << len(things.MATERIALS)) - 1
+    give(table, who, (STEEL, 2), (DARKSTEEL, 3), (ORTHRALITE, 1))
+    menu, shown = page_of(who, "anvil", tmp_path)
+    assert next(entry.text for entry in shown() if entry.on) == "Orthralite"
+    menu._stand("bench")
+    assert next(entry.text for entry in shown() if entry.on) == "Everything else"
+
+
+def test_whoever_knows_one_metal_has_nothing_to_choose(tmp_path):
+    table = Table()
+    who, _ = table.sit()
+    who.life.found = 1 << things.BRONZE
+    _, shown = page_of(who, "anvil", tmp_path)
+    assert shown() and all(entry.thing >= things.GEAR or entry.thing == things.ENGINE for entry in shown())

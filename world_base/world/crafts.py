@@ -201,7 +201,7 @@ def can_make(who: Person, recipe: Recipe) -> str:
     if life.level(recipe.skill) < recipe.level:
         return f"{recipe.skill} {recipe.level}"
     if not station_near(who, recipe.at):
-        return f"stand by a {recipe.at}"
+        return f"{things.an(recipe.at)} beside you"
     if recipe.heat and hearth(who, recipe.heat) is None:
         return "more fire in the furnace"
     short = [things.called(thing) for thing, many in recipe.of if count(life.bag, thing) < many]

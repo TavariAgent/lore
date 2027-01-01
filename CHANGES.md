@@ -2,6 +2,10 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.13
+
+- **The anvil and the bench show one metal at a time.** Click a metal, and below it stands all that is made of it: a dozen things or so, where there were a hundred and more. What has no metal in it is under "Everything else" at the bench. The anvil begins with the best metal you carry bars of.
+
 ## 0.4.12
 
 It does not play with older releases.

@@ -28,7 +28,7 @@ from ..world.ring import STEPS_PER_M
 from ..world.rides import bind, board, charge, launch, set_orb, unbind
 from .chart import around
 from ..world.store import SAVES
-from ..world.things import ARMOUR, FUEL, GEAR, GUARD, MOST_FIRE, RECIPES, STUFF, WORTH, an, broken, called, count, family_of, known, lasts, make_of, pairs, tier_of, unworn
+from ..world.things import ARMOUR, FUEL, GEAR, GUARD, MOST_FIRE, RECIPES, STUFF, Recipe, WORTH, an, broken, called, count, family_of, known, lasts, make_of, pairs, tier_of, unworn
 from ..world.ground import BASE
 from ..world.works import LOCK, PIECES, Work, mark
 from .board import BAD, FAINT, GOLD, GOOD, INK, Board, Column, Entry, Ink, Tab
@@ -48,6 +48,14 @@ DRAWS: Final = {"force": "force", "fire": "fire", "cold": "cold", "guard": "guar
 MEASURING, MEASURED = "Measuring", "Measured"  # while this computer is measured nothing of the menu is drawn, and then the table is: see measure.py
 _HIDDEN: Final = ("Chest", "Lock", MEASURING, MEASURED)  # pages that are not in the row, unless one is on them
 _STATIONS: Final = ("", "campfire", "bench", "tanning rack", "loom", "furnace", "anvil", "cauldron")
+WOODEN, STONY = -3, -2  # where a bar would stand: gear of wood, and gear of stone or leather
+
+
+def of_metal(recipe: Recipe) -> int:
+    """The bar that something is made of, which is what long pages are sorted by. `WOODEN` and `STONY` stand for what came before metal, and 0 for all that is no gear and has no metal in it."""
+    if recipe.makes >= GEAR and family_of(recipe.makes) != things.ORB:
+        return STUFF[tier_of(recipe.makes)] if tier_of(recipe.makes) > 1 else WOODEN + tier_of(recipe.makes)
+    return next((thing for thing, _ in recipe.of if thing in STUFF[2:]), 0)
 
 
 def tier_of_bar(bar: int) -> int:
@@ -64,6 +72,7 @@ class Menu:
         self.at = ""  # the station whose recipes are shown
         self.chosen = 0  # a thing in the bag
         self.recipe = -1
+        self.metal = -1  # the one whose gear is shown: see `of_metal`. -1 before anybody chose
         self.work = 0  # the chest or lock one is at
         self.code: list[int] = []
         self.wants_key = ""  # an action waiting for its key
@@ -522,9 +531,10 @@ class Menu:
             where += self._fire()
         if self.making:
             where += [Entry(f"Making {called(RECIPES[self.making[0]].makes).lower()}", str(len(self.making)), ink=GOOD), Entry("Stop", do=self.making.clear)]
-        rows: list[Entry] = []
-        for i, recipe in enumerate(RECIPES):
-            if recipe.at == self.at and known(life, recipe):
+        here = [(i, recipe, of_metal(recipe)) for i, recipe in enumerate(RECIPES) if recipe.at == self.at and known(life, recipe)]
+        rows, metal = self._metals([each for *_, each in here]) if self.at in ("anvil", "bench") else ([], -1)
+        for i, recipe, each_ in here:
+            if metal in (-1, each_):
                 can = not can_make(me, recipe)
                 more = sum(each.makes == recipe.makes and each.at == recipe.at for each in RECIPES) > 1  # then say which
                 rows.append(Entry(called(recipe.makes) + (f" from {called(recipe.of[0][0]).lower()}" if more else ""), f"x{recipe.many}" if recipe.many > 1 else "", ink=INK if can else FAINT, thing=recipe.makes,
@@ -559,6 +569,23 @@ class Menu:
         return (Column("Where", 0.8, tuple(where)), Column(names[self.at], 2.0, tuple(rows) or (Entry("Nothing you know of yet.", ink=FAINT),), 2),
                 Column("", 1.1, tuple(detail)))
 
+    def _metals(self, every: list[int]) -> tuple[list[Entry], int]:
+        """What is made here in many metals is shown one metal at a time: the choice of them, two beside each other, and which it is now."""
+        metals = sorted(set(every), key=lambda each: (each != 0, each > 0, things.RANK[STUFF.index(each)] if each in STUFF else 0, each))
+        if sum(each in STUFF for each in metals) < 2:
+            return [], -1
+        if self.metal not in metals:  # the best they have bars of, unless there is something without any metal to look at first
+            held = [each for each in metals if each > 0 and count(self.game.me.life.bag, each)]
+            self.metal = 0 if 0 in metals else held[-1] if held else metals[0]
+        names = {0: "Everything else", WOODEN: "Wood", STONY: "Stone and leather"}
+        out = [Entry(names.get(each) or called(each).removesuffix(" bar"), do=partial(self._sort, each), on=each == self.metal, thing=each if each > 0 else {WOODEN: things.PLANK, STONY: things.STONE}.get(each, things.BRICK)) for each in metals]
+        gap = [Entry("")] * (len(out) % 2)
+        return [*out, *gap, Entry(names.get(self.metal) or f"Of {called(self.metal).removesuffix(' bar').lower()}", ink=GOLD), Entry("")], self.metal
+
+    def _sort(self, metal: int) -> None:
+        self.metal, self.recipe = metal, -1
+        self.board.fresh()
+
     def _fire(self) -> list[Entry]:
         """How long the furnace beside one still burns, and what there is to lay in it."""
         me = self.game.me
@@ -580,7 +607,7 @@ class Menu:
         self.game.sound.play("offer" if stoke(self.game.me, number, thing, many) else "no", 0.5)
 
     def _stand(self, at: str) -> None:
-        self.at, self.recipe = at, -1
+        self.at, self.recipe, self.metal = at, -1, -1
         self.board.fresh()
 
     def _pick(self, which: int) -> None:

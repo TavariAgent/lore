@@ -33,7 +33,7 @@ def test_leather_wants_a_rack_and_cloth_a_loom():
     table = Table()
     who, link = table.sit()
     give(table, who, (HIDE, 2), (FIBRE, 20), (COTTON, 3), (WOOL, 2), (CORD, 4), (CLOTH, 14))
-    assert not crafts.craft(who, recipe(LEATHER)) and crafts.can_make(who, RECIPES[recipe(LEATHER)]) == "stand by a tanning rack"
+    assert not crafts.craft(who, recipe(LEATHER)) and crafts.can_make(who, RECIPES[recipe(LEATHER)]) == "a tanning rack beside you"
     stands(table, who, "tanning rack")
     assert crafts.craft(who, recipe(LEATHER)) and not crafts.craft(who, recipe(CLOTH, COTTON))
     settle(table, who, ticks=2 * TICKS)

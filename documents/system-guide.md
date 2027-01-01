@@ -706,7 +706,7 @@ or better for iron, bronze or better for mithril. What you take is back after an
 
 **Under the sea** coral and ore stand on the bed, from 2 m down and more of it the deeper you go. Coral comes off by hand, and gives bone and sometimes stone. Look for a place 10 to 15 m deep: that leaves breath to work with.
 
-**K** shows what can be made. A recipe turns up once you have held the first thing in it. By hand you make planks, sticks, cord, arrows and wooden gear, axe, pick and shovel among it. A branch or two gives the wood for the first axe.
+**K** shows what can be made, and at an anvil or a bench one metal at a time: click the one you want. A recipe turns up once you have held the first thing in it. By hand you make planks, sticks, cord, arrows and wooden gear, axe, pick and shovel among it. A branch or two gives the wood for the first axe.
 For the rest, build:
 
 | | For |
