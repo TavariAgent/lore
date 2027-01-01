@@ -16,12 +16,12 @@ import numpy.typing as npt
 from ..world.cells import CHUNK, CHUNK_BITS
 from ..world.ground import Ground
 from ..world.planet import home
-from ..world.plants import BY_NAME, KINDS, PLOT_BITS, Plant
+from ..world.plants import BY_NAME, CLIFFS, KINDS, PLOT_BITS, Plant
 from ..world.plots import LEVELS, STANDS, Found, Name, What, find
 from ..world.ring import I64, STEPS_PER_M
 from ..world.runner import Runner, SisterRunner
 from ..world.segments import WIDTH_M
-from ..world.shapes import SHAPES, Leaves, shapes
+from ..world.shapes import CRUST, SHAPES, Leaves, shapes
 from ..world.stream import Key
 from . import gl
 from .fire import Light, shine
@@ -37,6 +37,7 @@ NEAR_M: Final = 32.0  # broken edges
 MIDDLE_M: Final = 150.0
 FAR_M: Final = 620.0  # and none beyond this
 SMALL_M: Final = 90.0  # flowers and stones
+REACHES: Final = np.array((SMALL_M, FAR_M, FAR_M, 260.0))  # by what it says in the rows: see `seen` in plots.py
 BELOW_M: Final = 150.0  # what sits in the walls of caves is looked for this far out. It takes long to find, and shows no farther than small things do
 PLOT_M: Final = 1 << PLOT_BITS - 10
 TOO_FAST: Final = 900.0  # m/s: a wood is behind us before it has grown
@@ -137,12 +138,29 @@ def _trunk(at: npt.NDArray[np.float64]) -> list[int]:
     return carry
 
 
+def _patch(at: npt.NDArray[np.float32], layer: int) -> tuple[Rows, Rows, Rows]:
+    """The small blocks of a cliff, box by box. Each corner knows where the middle of its box is, in eighths of a metre, since that is where the slope lifts it."""
+    def boxes(at: npt.NDArray[np.float32], near: bool) -> Rows:
+        out: list[Rows] = []
+        for box in at:
+            rows = (bevelled if near else plain_boxes)(box[None, :3], box[None, 3:], layer)
+            rows = rows[rows.reshape(-1, 3, 8)[:, :, 5].min(axis=1).repeat(3) > -0.3]  # nobody sees them from below
+            east, north = (int(np.clip(round((box[a] + box[a + 3]) * 4) + 32, 0, 63)) for a in (0, 1))
+            rows[:, 6], rows[:, 7] = 0.86 + 0.14 * (len(out) * 7 % 11) / 10, layer + (east + north * 64) / 4096  # none quite as bright as the next
+            out.append(rows)
+        return np.concatenate(out)
+    four = at.reshape(CRUST // 2, 2, CRUST // 2, 2, 6).transpose(0, 2, 1, 3, 4).reshape(-1, 4, 6)  # far off one block stands for four
+    return boxes(at, True), boxes(at, False), boxes(np.concatenate([four[:, :, :3].min(axis=1), four[:, :, 3:5].max(axis=1), four[:, :, 5:].mean(axis=1)], axis=1), False)
+
+
 def _drawn(kind: str, n: int) -> tuple[Rows, Rows, Rows]:
     """One shape three times: near, middle and far."""
     shape = shapes(kind)[n]
     solid, leaf, layer = shape.solid, shape.leaves, LAYER[shape.skin]
     empty = np.zeros((0, 8), dtype=np.float32)
     at = np.array(solid, dtype=np.float32).reshape(-1, 6) / shape.cells
+    if kind == CLIFFS[0]:
+        return _patch(at, layer)
     near, middle, far = [empty], [empty], [empty]
     if solid:
         near.append(bevelled(at[:, :3], at[:, 3:], layer))
@@ -161,6 +179,8 @@ def _drawn(kind: str, n: int) -> tuple[Rows, Rows, Rows]:
     for rows in made:  # darker toward the foot, where a trunk stands in its own shade
         bark = rows[:, 6] < 2
         rows[bark, 6] = np.clip(0.55 + rows[bark, 2] / (4 if leaf else 1.2), 0.5, 1.0)
+        if kind in CLIFFS:  # a cliff stands in the light all the way down, and is not bent: see _patch
+            rows[:, 6], rows[:, 7] = 0.96, layer + (32 + 32 * 64) / 4096
     return made[0], made[1], made[2]
 
 
@@ -197,7 +217,7 @@ class Woods:
                 for level, each in enumerate(_drawn(kind.name, n)):
                     self._part[(k * SHAPES + n) * 3 + level] = total, len(each)
                     if len(each):
-                        self._reach[(k * SHAPES + n) * 3 + level] = np.linalg.norm(each[:, :3], axis=1).max() + 0.1  # leaves stir
+                        self._reach[(k * SHAPES + n) * 3 + level] = np.linalg.norm(each[:, :3], axis=1).max() + (24.0 if kind.name == CLIFFS[0] else 0.1)  # leaves stir, and a cliff climbs
                     rows.append(each)
                     total += len(each)
         self._mesh = ctx.buffer(np.concatenate(rows).tobytes())
@@ -314,15 +334,23 @@ class Woods:
         for what in [what for what in self._plots if what[0] == below and max(abs(what[1] - px), abs(what[2] - py)) > many + 2]:
             del self._plots[what]
 
+    def _in_reach(self, what: What, rows: I64, x: int, y: int) -> I64:
+        """What may be seen of a plot from here: nearly all there is on it is small, and most plots are too far off for that."""
+        half = 1 << PLOT_BITS - 1
+        off = (max(abs((at << PLOT_BITS) + half - here) - half, 0) / STEPS_PER_M for at, here in zip(what[1:], (x, y), strict=True))
+        far = math.hypot(*off)
+        return rows if far < SMALL_M else rows[REACHES[rows[:, 5]] > far]
+
     def _gather(self, x: int, y: int, live: Container[Key]) -> None:
         self._stale, self._resettled, self._anchor, self._count = False, False, (x, y), 0
         if not self._plots:
             return
-        all_of = np.concatenate([rows for rows, _, _ in self._plots.values()])
+        parts = [self._in_reach(what, rows, x, y) for what, (rows, _, _) in self._plots.items()]
+        all_of = np.concatenate(parts)
         dx, dy = (all_of[:, 0] - x) / STEPS_PER_M, (all_of[:, 1] - y) / STEPS_PER_M
-        plot = np.repeat(np.arange(len(self._plots), dtype=np.int64), [len(rows) for rows, _, _ in self._plots.values()])
+        plot = np.repeat(np.arange(len(self._plots), dtype=np.int64), [len(rows) for rows in parts])
         far = np.hypot(dx, dy)
-        seen = (all_of[:, 6] > 0) & (far < np.where(all_of[:, 5] > 0, FAR_M, SMALL_M))
+        seen = (all_of[:, 6] > 0) & (far < REACHES[all_of[:, 5]])
         level = _land_under(all_of, live)
         seen &= level < np.where(all_of[:, 5] > 0, LEVELS, 1)
         all_of, dx, dy, far, level, plot = all_of[seen], dx[seen], dy[seen], far[seen], level[seen], plot[seen]
@@ -330,7 +358,7 @@ class Woods:
         self._shade(all_of[far < SHADE_M / 2 + 12], x, y)
         hangs = all_of[all_of[:, 3] // SHAPES == _LANTERN]
         self.lanterns = [(int(row[0]), int(row[1]), int(row[2]) + 9 * STEPS_PER_M // 5) for row in hangs]
-        part = all_of[:, 3] * 3 + (far > NEAR_M) + (far > MIDDLE_M)
+        part = all_of[:, 3] * 3 + (far > NEAR_M) + ((far > MIDDLE_M) & (all_of[:, 5] != 2))  # large rocks are as plain in the middle as far off
         order = np.argsort(part, kind="stable")
         # The height is kept in whole steps from a round number, so that a float can hold it.
         self._base = int(foot[0]) if len(all_of) else 0
@@ -390,7 +418,7 @@ class Woods:
         page = np.zeros((SHADE_SIDE + 128, SHADE_SIDE + 128), dtype=np.uint8)
         for px, py, _, shape, turn, tree in plants[:, :6].tolist():
             kind, n = divmod(shape, SHAPES)
-            if not tree or KINDS[kind].name == "cactus":
+            if tree != 1 or KINDS[kind].name == "cactus":
                 continue
             left, below, stamp = self._stamp(kind, n, turn)
             i, j = (py >> 9) - corner_y + below + 64, (px >> 9) - corner_x + left + 64

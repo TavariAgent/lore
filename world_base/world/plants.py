@@ -14,8 +14,8 @@ import numpy.typing as npt
 from . import terrain
 from .biomes import Biome, by_humidity
 from .noise import ONE, lattice, perlin
-from .ring import FACE_QUADS, QUAD_BITS, STEPS_PER_M
-from .shapes import SHAPES, Stem, shapes
+from .ring import FACE_QUADS, I64, QUAD_BITS, STEPS_PER_M
+from .shapes import ROCKS, SHAPES, Stem, shapes
 
 CELL_BITS: Final = 13  # 8 m
 PLOT_BITS: Final = 17  # 128 m, worked out at once
@@ -45,8 +45,11 @@ KINDS: Final = (
     Kind("timber", 1), Kind("rail", 1), Kind("lantern", 1), Kind("sulfur", 18, "pick", 1),
     Kind("amber", 36, "pick", 2), Kind("quartz", 44, "pick", 2),
     Kind("greens", 1), Kind("bramble", 2), Kind("coral", 7), Kind("cotton", 2),
-    Kind("void", 64, "pick", 3))  # timber, rail and lantern stand in old mines: nobody takes those
+    Kind("void", 64, "pick", 3), Kind("crust", 18, "pick", 1), Kind("ledge", 20, "pick", 1), Kind("crag", 70, "pick", 1), Kind("tor", 130, "pick", 1))  # timber, rail and lantern stand in old mines: nobody takes those
 BY_NAME: Final = {kind.name: i for i, kind in enumerate(KINDS)}
+# These are part of the rock they stand on, from small to large. The first is a patch of small jagged blocks, and nine tenths of every cliff are covered with it. On that lie the others,
+# the larger the rarer.
+CLIFFS: Final = ("crust", "ledge", "crag", "tor")
 
 # What stands in a biome, as chances of 256: one tree at most, then twice one small thing at most.
 _TREES: Final[dict[Biome, tuple[tuple[str, int], ...]]] = {
@@ -73,6 +76,13 @@ CORAL_M: Final = (50, 110)  # it thins out over these: too little light
 BOULDERS: Final = 4  # chances of 256 on rocky land. There were ten times as many, and the faces of cliffs are drawn instead: see `bluff` in view/shaders.py
 BARE: Final = 40  # and of so many of those spots nothing else makes use
 CLIFF: Final = STEPS_PER_M << QUAD_BITS - 10  # a quad that climbs this much is at 45 degrees. From there on there is only ore, and two degrees on it is a cliff
+# What juts out of a cliff comes in clumps round points of chance, one for each so many cells each way: large blocks in the middle, small ones
+# further out, and a few on their own in between. Some clumps have ore in them.
+RAISED: Final = 3 * STEPS_PER_M // 4
+COVERED: Final = 236  # chances of 256 that a cell of a cliff has its small blocks
+CLUMP: Final = 5
+_WIDE: Final = (260, 760)  # how far a clump reaches, in 256ths of a cell of 8 m
+_BEARS: Final = 3  # of eight clumps
 SEA_BED_M: Final = 500  # nobody looks for anything below this
 _REEF: Final = 28  # quads from one reef to the next, about
 
@@ -123,11 +133,18 @@ def plot(seed: int, across: int, along: int) -> Plot:
     cells = np.arange(ACROSS, dtype=np.int64)
     cx, cy = np.meshgrid((across << PLOT_BITS - CELL_BITS) + cells, (along << PLOT_BITS - CELL_BITS) + cells, indexing="ij")
     found: Plot = {}
+    clumps: tuple[list[list[int]], list[list[int]]] | None = None  # worked out only where there is a cliff
     for place in range(PLACES):
         luck = lattice(seed, 90 + place, cx, cy).tolist()
         for i in range(ACROSS):
             for j in range(ACROSS):
                 roll: int = luck[i][j]
+                if place == 0 and (crust := _crust(heights, water, i, j)) is not None:  # its blocks reach from one cell to the next, so it stands in the middle
+                    x, y = (int(cx[i, j]) << CELL_BITS) + (1 << CELL_BITS - 1), (int(cy[i, j]) << CELL_BITS) + (1 << CELL_BITS - 1)
+                    if roll & 0xFF < COVERED and x >> QUAD_BITS < face_edge and y >> QUAD_BITS < FACE_QUADS:
+                        name = int(cx[i, j]), int(cy[i, j]), place
+                        found[name] = Plant(name, BY_NAME["crust"], (roll >> 40 & 0xFF) % ROCKS, roll >> 48 & 3, x, y, crust, ())
+                    continue
                 x = (int(cx[i, j]) << CELL_BITS) + 512 + (roll >> 8 & 0xFFFF) * 7168 // 0x10000
                 y = (int(cy[i, j]) << CELL_BITS) + 512 + (roll >> 24 & 0xFFFF) * 7168 // 0x10000
                 a, b = (x >> QUAD_BITS) - corner_x, (y >> QUAD_BITS) - corner_y
@@ -143,14 +160,64 @@ def plot(seed: int, across: int, along: int) -> Plot:
                 elif z < int(water[a, b]) + STEPS_PER_M // 8:
                     continue  # nothing grows in a lake
                 else:
-                    kind = _what(place, roll & 0xFF, z, steep, int(humidity[a, b]), int(wild[a, b]), roll >> 50, bool(bare[a, b]), over * over + up * up >= CLIFF * CLIFF)
+                    kind = _what(place, roll & 0xFF, z, steep, int(humidity[a, b]), int(wild[a, b]), roll >> 50, bool(bare[a, b]), (cliff := over * over + up * up >= CLIFF * CLIFF))
+                    if cliff and place and kind is None and z > 2 * STEPS_PER_M:
+                        clumps = clumps or _clumps(seed, cx, cy)
+                        kind = _juts(place, roll & 0xFF, roll >> 50, clumps[0][i][j], clumps[1][i][j], z)
                 if kind is None or cold[a, b] >= terrain.FROZEN // 2 and kind != "stone" and KINDS[BY_NAME[kind]].tool != "pick":
                     continue  # and nothing with leaves at the poles
                 shape, turn = (roll >> 40 & 0xFF) % SHAPES, roll >> 48 & 3
+                if kind in CLIFFS:  # it looks down the slope
+                    shape %= ROCKS
+                    turn = (0 if over < 0 else 2) if abs(over) >= abs(up) else 1 if up < 0 else 3
+                elif z > 0 and over * over + up * up >= CLIFF * CLIFF:
+                    z += RAISED  # ore, and the small blocks round it are not to hide it
                 stems = tuple((*turned(sx, sy, turn), half, tall) for sx, sy, half, tall in shapes(kind)[shape].stems)
                 name = int(cx[i, j]), int(cy[i, j]), place
                 found[name] = Plant(name, BY_NAME[kind], shape, turn, x, y, z, stems)
     return found
+
+
+def _crust(heights: I64, water: I64, i: int, j: int) -> int | None:
+    """How high the middle of a cell is, if there is a cliff. A cell is two quads each way."""
+    a, b = 2 * i + 1, 2 * j + 1
+    z, over, up = int(heights[a, b]), int(heights[a + 1, b]) - int(heights[a - 1, b]), int(heights[a, b + 1]) - int(heights[a, b - 1])
+    return z if over * over + up * up >= 4 * CLIFF * CLIFF and z > max(2 * STEPS_PER_M, int(water[a, b])) else None
+
+
+def girth(plant: Plant) -> int:
+    """Half of how wide a part of a cliff is, in steps."""
+    return max((half for *_, half, _ in plant.stems), default=1 << CELL_BITS - 1)
+
+
+def _clumps(seed: int, cx: I64, cy: I64) -> tuple[list[list[int]], list[list[int]]]:
+    """Of each cell how deep it is in a clump, 256 in its middle and nothing outside, and the luck of that clump."""
+    deep: I64 = np.zeros_like(cx)
+    whose: I64 = np.zeros_like(cx)
+    for i in (-1, 0, 1):
+        for j in (-1, 0, 1):
+            gx, gy = cx // CLUMP + i, cy // CLUMP + j
+            luck = lattice(seed, 94, gx, gy).view(np.int64)
+            dx, dy = (((g * 256 + (luck >> shift & 0xFF)) * CLUMP - c * 256 - 128) for g, c, shift in ((gx, cx, 0), (gy, cy, 8)))
+            wide = _WIDE[0] + (luck >> 16 & 0xFF) * (_WIDE[1] - _WIDE[0]) // 256
+            here = 256 - (dx * dx + dy * dy) * 256 // (wide * wide)
+            whose = np.where(here > deep, luck >> 24 & 0xFFFFFF, whose)
+            deep = np.where(here > deep, here, deep)
+    depths: list[list[int]] = deep.tolist()
+    lucks: list[list[int]] = whose.tolist()
+    return depths, lucks
+
+
+def _juts(place: int, luck: int, more: int, deep: int, clump: int, z: int) -> str | None:
+    """What juts out of a cliff there."""
+    if luck >= (24 + deep * 5 // 8 if deep else 6):
+        return None
+    if place == 2 and more & 1 and clump & 7 < _BEARS:  # all the ore of a clump is of one kind
+        here = tuple((name, share) for name, share, over in _ORES if z >= over * STEPS_PER_M)
+        return _pick(here, (clump >> 3) % sum(share for _, share in here))
+    if place == 2 or deep < 90:
+        return "ledge"
+    return "tor" if deep > 200 and more & 3 == 0 else "crag" if more & 12 else "ledge"
 
 
 def _beside(lake: Bools) -> Bools:

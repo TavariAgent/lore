@@ -754,7 +754,10 @@ pictures and the bodies all read the same number, and a new tier or family is on
   tutorial nothing is worse than bronze, so what it hands over never has to be made.
 - **What a metal does by itself** is in `metals.py`, one row for each in `NATURES`, in thousandths for a full suit. A rule asks `metals.less(life.worn, word, amount)`. What goes a few grains at a time, as running does, asks `less_of`, or it would be rounded away.
   **Mana and focus are only spent by `Life.spend_magic`,** and stamina by `Life.spend`, so nothing goes past them. `Threat.magic` says whether a spell did it: what flies and is not an arrow, a bolt, and what a spirit lent to claws or a blade. Lava, gas and bombs are not magic, however hot.
-- **Cliffs** are drawn and not built: the land is as it was, so the server knows nothing of them. `blocks` in the ground shader is cell noise in three directions, hashed from the quad and the height, so it neither stretches
+- **The rock of cliffs** grows as trees and ore do, from the hash of its cell of 8 m (`plants.py`), so mining it, keeping that and growing it back needed nothing new. It comes in layers, from small to large (`CLIFFS`): a patch
+  of 36 small blocks for nine cells in ten, then ledges, crags and tors round points of chance (`_clumps`). A patch is one shape, drawn bent: each corner knows the middle of its block, and WOOD_VERTEX lifts it as high as
+  the slope is there. What that needs to know of the cliff is packed into the turn (`plots.of_cliff`). Sides that look away are not drawn. **Measured** at the steepest mountain: 5.1 ms a picture, and 4.5 without any of this.
+- **The paint between it** is drawn and not built. `blocks` in the ground shader is cell noise in three directions, hashed from the quad and the height, so it neither stretches
   nor shows a seam. It looks at eight cells and not at twenty-seven, and the layers of grass and soil a cliff hides are not looked up, which pays for it. It begins at about 47 degrees (`bluff`). `plants.CLIFF` ends what grows
   at 45, so that the two do not overlap: a test compares them.
 - **The void** is a theme like the others: three rows in `mods.MODS` with the tag `void`. `metals.lifted` makes them stronger on mistral. Whatever asks how well somebody is hidden asks `mods.unseen`, which the server

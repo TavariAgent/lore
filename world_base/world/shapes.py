@@ -169,6 +169,35 @@ def _boulder(d: Dice, skin: str, size: int) -> Shape:
     return shape
 
 
+ROCKS: Final = 4  # shapes of each that cliffs are made of. Every one in sight costs a moment, and there are many of each
+CRUST: Final = 6  # blocks each way in one patch of it
+
+
+def _crust(d: Dice) -> Shape:
+    """Small jagged blocks side by side, eight metres of a cliff at once. It is drawn bent to the slope: see WOOD_VERTEX."""
+    shape, wide = Shape(8, skin="crag"), 64 // CRUST + 1
+    for i in range(CRUST):
+        for j in range(CRUST):
+            x, y, a, b = i * 64 // CRUST - 27 + d.roll(-2, 2), j * 64 // CRUST - 27 + d.roll(-2, 2), wide // 2 + d.roll(0, 3), wide // 2 + d.roll(0, 3)
+            up = d.roll(-3, 6) + (d.roll(2, 7) if d.roll(0, 3) == 0 else 0)
+            shape.solid.append((x - a, y - b, up - 34, x + a, y + b, up))
+    return shape
+
+
+def _crag(d: Dice, half: int, blocks: int) -> Shape:
+    """Rock that juts out of a cliff, in blocks as in the walls of caves. It looks along x, down the slope: what is behind lies in the hill, and what is before hangs over it."""
+    shape = Shape(8, skin="crag")
+    top = d.roll(half // 4, half * 2 // 3)
+    shape.solid.append((-half, -half, -half * 5 // 2, half, half, top))
+    for n in range(blocks):
+        side = (-1, 1)[n & 1]
+        a, b, at = d.roll(half // 2, half * 3 // 4), d.roll(half // 2, half * 3 // 4), side * d.roll(half * 2 // 3, half)
+        x, up = (d.roll(-half, -half // 3), d.roll(half * 2 // 3, half * 3 // 2)) if n < blocks // 2 else (d.roll(0, half // 2), d.roll(-half, 0))  # higher behind, lower before
+        shape.solid.append((x - a, at - b, up - half * 3, x + a, at + b, up))
+    shape.stems.append((0, 0, half * STEPS_PER_M // 9, max(top, half // 2) * STEPS_PER_M // 8))
+    return shape
+
+
 def _crystals(d: Dice, skin: str) -> Shape:
     """A handful of them, out of a bed of rock, every which way: it may sit in a floor or in a wall."""
     shape = Shape(10, skin=skin)
@@ -343,6 +372,14 @@ def shapes(kind: str) -> tuple[Shape, ...]:
                 shape = _crystals(d, kind)
             case "coral":
                 shape = _coral(d)
+            case "ledge":
+                shape = _crag(d, 8 + len(made) % ROCKS * 2, 3)  # each larger than the last, from two metres across to four
+            case "crag":
+                shape = _crag(d, 17 + len(made) % ROCKS * 3, 5)  # to seven
+            case "tor":
+                shape = _crag(d, 32 + len(made) % ROCKS * 4, 7)  # and to eleven
+            case "crust":
+                shape = _crust(d)
             case "timber":
                 shape = _timber(d)
             case "rail":

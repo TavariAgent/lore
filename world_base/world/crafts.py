@@ -16,7 +16,7 @@ from .confirm import Person, confirm
 from .flow import FULL, MAGMA, SAP, WATER
 from .life import ATTRIBUTES, POINT, SPECIES, Life
 from .planet import apart, home
-from .plants import CELL_BITS, KINDS, Plant
+from .plants import CELL_BITS, CLIFFS, KINDS, Plant, girth
 from .quests import QUESTS, waiting
 from .ring import STEPS_PER_M
 from .shapes import Dice
@@ -47,6 +47,14 @@ ANYWHERE: Final = 1 << 24  # places in one cell of 8 m: see plants.py and veins.
 def _reaches(who: Person, x: int, y: int, z: int, far: int = ARMS) -> bool:
     dx, dy = apart(who.body.x, who.body.y, x, y)
     return max(abs(dx), abs(dy)) <= far and abs(z - who.body.z) <= far + STEPS_PER_M
+
+
+def _at_hand(who: Person, plant: Plant) -> bool:
+    """Of a cliff one reaches the side, and not the middle."""
+    if KINDS[plant.kind].name not in CLIFFS:
+        return _reaches(who, plant.x, plant.y, plant.z)
+    half, (dx, dy) = girth(plant), apart(who.body.x, who.body.y, plant.x, plant.y)
+    return max(abs(dx), abs(dy)) <= ARMS + half and abs(plant.z - who.body.z) <= ARMS + 3 * half
 
 
 def _beside(who: Person, across: int, along: int, bits: int) -> bool:
@@ -98,7 +106,7 @@ def gather(who: Person, across: int, along: int, place: int) -> bool:
     if not _beside(who, across, along, CELL_BITS):  # or anybody could have us work out the far side of the planet, over and over
         return False
     plant = who.ground.plant(across, along, place)
-    if plant is None or not who.ground.stands(plant) or not _reaches(who, plant.x, plant.y, plant.z) or not may_change(who, plant.x, plant.y, plant.z):
+    if plant is None or not who.ground.stands(plant) or not _at_hand(who, plant) or not may_change(who, plant.x, plant.y, plant.z):
         return False
     much = force(life, plant)
     if not much:

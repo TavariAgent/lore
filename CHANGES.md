@@ -2,6 +2,15 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.19
+
+It does not play with older releases.
+
+- **Cliffs are made of blocks now, and can be mined.** Small jagged ones cover nine tenths of every side. On them lie ledges, crags and a few giants up to eleven metres wide, in clumps, and the larger the rarer. They take the colour of the cliff.
+- **Ore in cliffs:** some clumps have coal, copper, tin or iron in them, and mithril where it is high enough. One clump has one kind.
+- What you mine grows back after an hour and a half, as everywhere. No rock closes the way into a cave or a mine.
+- The cells painted on the rock between them are 80% larger and calmer.
+
 ## 0.4.18
 
 It does not play with older releases.

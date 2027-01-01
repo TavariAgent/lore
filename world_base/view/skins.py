@@ -39,6 +39,7 @@ SKINS: Final[dict[str, tuple[tuple[int, int, int], float, str, tuple[int, int, i
     "lamp": ((250, 196, 104), 0.12, "o", (255, 236, 170), 30), "ice": ((160, 204, 226), 0.12, "o", (226, 242, 250), 16),
     "amber": ((96, 78, 58), 0.20, "o", (255, 166, 38), 40), "quartz": ((214, 204, 220), 0.36, "m", (255, 250, 255), 5),
     "void": ((58, 30, 104), 0.42, "m", (178, 122, 255), 5),
+    "crag": ((150, 146, 140), 0.20, "h", (112, 108, 104), 14),
     "iron plate": ((98, 100, 105), 0.10, "r", (140, 108, 88), 7), "steel plate": ((146, 155, 170), 0.05, "r", (170, 180, 196), 4),
     "berry": ((186, 26, 58), 0.16, "o", (240, 120, 130), 5),
     "barred": ((255, 96, 76), 0.05, "g", (255, 205, 190), 0),
@@ -62,14 +63,14 @@ class Form(NamedTuple):
 
 _ORE: Final = Form(0.05, 0.8)
 FORMS: Final[dict[str, Form]] = {
-    "bark": Form(0.06), "stalk": Form(0.02), "cactus": Form(0.03, 0.3), "mushroom": Form(0.01, 0.35), "berry": Form(0.01, 0.5), "stone": Form(0.055, 0.25), "coal": _ORE, "copper": _ORE,
+    "bark": Form(0.06), "stalk": Form(0.02), "cactus": Form(0.03, 0.3), "mushroom": Form(0.01, 0.35), "berry": Form(0.01, 0.5), "stone": Form(0.055, 0.25), "crag": Form(0.055, 0.25), "coal": _ORE, "copper": _ORE,
     "tin": _ORE, "iron": _ORE, "mithril": Form(0.05, 0.9, 0.05), "wood": Form(0.015, 0.2), "grain": Form(0.012, 0.2), "grain up": Form(0.012, 0.2), "brick": Form(0.045, 0.25), "thatch": Form(0.05),
     "metal": Form(0.008, 0.85), "earth": Form(0.04), "basalt": Form(0.05, 0.35), "diamond": Form(0.01, 1.0, 0.22), "ruby": Form(0.01, 1.0, 0.30),
     "sapphire": Form(0.01, 1.0, 0.30), "emerald": Form(0.01, 1.0, 0.26), "lamp": Form(0.0, 0.0, 0.55), "sulfur": Form(0.05, 0.5, 0.04),
     "amber": Form(0.05, 1.0, 0.10), "quartz": Form(0.01, 1.0, 0.16), "void": Form(0.01, 1.0, 0.30), "iron plate": Form(0.02, 0.6), "steel plate": Form(0.02, 0.9),
     "coral": Form(0.02, 0.3), "sun coral": Form(0.02, 0.3), "sea fan": Form(0.02, 0.3), "marked": Form(0.0, 0.0, 0.45), "barred": Form(0.0, 0.0, 0.30), "held": Form(0.0, 0.0, 0.55)}
 BOUGHT: Final = {  # by skin: which of the pack's it is, and over how many metres one goes. Names are those of kit.TILES
-    "bark": ("bark", 1.5), "stone": ("granite", 2.0), "wood": ("planks", 1.5), "brick": ("blocks", 2.0), "thatch": ("thatch", 1.5), "metal": ("hammered", 1.0),
+    "bark": ("bark", 1.5), "stone": ("granite", 2.0), "crag": ("strata", 5.0), "wood": ("planks", 1.5), "brick": ("blocks", 2.0), "thatch": ("thatch", 1.5), "metal": ("hammered", 1.0),
     "earth": ("pebbles", 2.0), "basalt": ("cooled", 2.0), **{ore: ("granite", 2.0) for ore in ("coal", "copper", "tin", "iron", "mithril", "sulfur", "amber")}}
 KEEPS: Final = 0.85  # how far a bought picture is drawn to our own colour
 

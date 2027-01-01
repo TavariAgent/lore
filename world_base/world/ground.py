@@ -18,7 +18,7 @@ from .cells import CELL_BITS
 from .caves import Caves, those_of
 from .changes import Changes
 from .field import Field, Job
-from .plants import CELL_BITS as PLANT_BITS, PLACES, PLOT_BITS, Name, Plant, Plot, plot
+from .plants import girth, CELL_BITS as PLANT_BITS, CLIFFS, KINDS, PLACES, PLOT_BITS, Name, Plant, Plot, plot
 from .kept import Kept
 from .planet import apart, home
 from .ring import LOCAL_BITS, QUAD_BITS, QUADS_PER_TILE, STEPS_PER_M
@@ -39,7 +39,7 @@ BASE: Final = 40 * STEPS_PER_M  # how far round a sleeper what they built counts
 STEP_UP: Final = 6 * STEPS_PER_M // 10  # a walker climbs a broken cell this tall
 TALL: Final = 18 * STEPS_PER_M // 10
 _GIRTH: Final = 4 * STEPS_PER_M // 10
-_STOUT: Final = 5 * STEPS_PER_M  # no trunk or rock reaches farther than this from its foot
+_STOUT: Final = 6 * STEPS_PER_M  # no trunk or rock reaches farther than this from its foot
 
 _WARM_BELOW: Final = 300 * STEPS_PER_M  # no water this low is ever cold enough to freeze
 # From how high up water is frozen, by how humid the land is. The screen goes by this too.
@@ -247,8 +247,15 @@ class Ground:
             return plant.name not in self.taken and not self.field.gone(*plant.root)
         if self.lots.all and self.lots.yard(plant.x, plant.y):
             return False
-        return plant.name not in self.taken and not (
-            self.broken(plant.x, plant.y) and self.field.gone(plant.x, plant.y, plant.z - STEPS_PER_M // 4))
+        if plant.name in self.taken or self.broken(plant.x, plant.y) and self.field.gone(plant.x, plant.y, plant.z - STEPS_PER_M // 4):
+            return False
+        return KINDS[plant.kind].name not in CLIFFS or not self._mouth(plant)
+
+    def _mouth(self, plant: Plant) -> bool:
+        """Would this rock hang over a hole, like the way into a cave or a mine? It is not to close one."""
+        half = girth(plant)
+        corners = ((home(plant.x + i, plant.y + j)[:2]) for i in (-half, 0, half) for j in (-half, 0, half))
+        return any(self.broken(x, y) and self.field.gone(x, y, self.height(x, y) - STEPS_PER_M // 4) for x, y in corners)
 
     def plants_near(self, x: int, y: int, reach: int) -> list[Plant]:
         """Everything that stands with its foot this near."""

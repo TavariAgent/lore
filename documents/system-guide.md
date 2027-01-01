@@ -700,7 +700,7 @@ water.
 
 **Fields of grass** can be mown: hold E for a bit of fibre, more with a blade in your hand. A swing that meets nothing else cuts it too. It grows again like everything.
 
-**Hold E** on herbs, flax, bushes, mushrooms, branches and loose stones: those only take hands. **A tree wants an axe,** a kapok one of stone or better. **Ore and boulders want a pick.** Coal, copper, tin, iron and
+**Hold E** on herbs, flax, bushes, mushrooms, branches and loose stones: those only take hands. **A tree wants an axe,** a kapok one of stone or better. **Ore, boulders and the blocks of a cliff want a pick.** Coal, copper, tin, iron and
 mithril sit **in the walls of caves**: look in ravines and mountains, where the caves are. Shallow caves are rich, and gems need 25 m of rock overhead. In the open there is only a piece here and there, on mountains, in ravines and by lakes. Any pick will do for coal, copper and tin, stone
 or better for iron, bronze or better for mithril. What you take is back after an hour and a half. Creatures leave hide, bone and jelly.
 
@@ -755,6 +755,10 @@ the tools are lent to you. Deep rock now and then has ore in it, and below 25 m 
 
 **Gear wears out.** The bar under it in your bag shows how much is left: 80 uses in wood, 520 in iron, 1,300 in mithril. Worn out, it does nothing until you mend it, at a bench or an anvil, with one more of
 what it is made of.
+
+### Cliffs
+
+Whatever is steeper than 45 degrees is rock in blocks: small ones nearly everywhere, and on them ledges, crags and now and then a giant. All of them give stone, the large ones a lot. They come in clumps, and **three clumps in eight have ore in them,** all of one kind.
 
 ### Gems
 

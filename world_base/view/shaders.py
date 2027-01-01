@@ -1018,16 +1018,16 @@ void lay(inout Skin under, int which, float share, vec3 tint) {
 }
 
 // The face of a cliff is broken into blocks: cells that crowd each other, in all three directions, so they neither stretch nor show a seam
-// however the rock is turned. Each is worked out from the hash of where it is, and is the same for everybody. `size` in quads. Their middles
+// however the rock is turned. Each is worked out from the hash of where it is, and is the same for everybody. `size` in fifths of a quad. Their middles
 // keep to the middle of their cells, so only eight have to be looked at and not twenty-seven. Changes how the rock leans and how much light
 // gets there, and says by how much it is brighter or darker.
 float blocks(int size, float share, inout vec3 normal, inout float corner) {
-    vec3 scale = vec3(1.0, 1.0, 0.25) / float(size);
+    vec3 scale = vec3(5.0, 5.0, 1.25) / float(size);
     float blur = max(length(over_x * scale), length(over_y * scale));
     share *= 1.0 - smoothstep(0.22, 0.60, blur);        // gone before it shimmers
     if (share < 0.004) return 1.0;
-    vec3 at = vec3(vec2(v_first % size) + v_quad, v_height * 0.25) / float(size) - 0.5;
-    ivec3 cell = ivec3(floor(at)), whole = ivec3(v_first / size, size * 64) + cell;
+    vec3 at = vec3(vec2(v_first * 5 % size) + v_quad * 5.0, v_height * 1.25) / float(size) - 0.5;
+    ivec3 cell = ivec3(floor(at)), whole = ivec3(v_first * 5 / size, size * 64) + cell;
     vec3 part = at - vec3(cell), way = vec3(0.0);
     float near = 9.0, next = 9.0;
     uint mine = 0u;
@@ -1043,11 +1043,11 @@ float blocks(int size, float share, inout vec3 normal, inout float corner) {
     float gap = sqrt(next) - sqrt(near), rim = 1.0 - smoothstep(0.02, 0.20, gap);
     mine = hash(uvec2(mine, size + 5));
     vec3 lean = vec3(mine & 255u, mine >> 8 & 255u, mine >> 16 & 255u) / 127.5 - 1.0;
-    lean = 0.30 * lean - 0.60 * rim * way;              // each is broken off at a slant of its own, and round at its edges
+    lean = 0.19 * lean - 0.42 * rim * way;              // each is broken off at a slant of its own, and round at its edges
     lean = vec3(quarter(lean.xy, v_turn), lean.z);
     normal = normalize(normal + share * (lean - normal * dot(lean, normal)));
-    corner *= mix(1.0, 0.45 + 0.55 * smoothstep(0.0, 0.13, gap), share);
-    return mix(1.0, (0.86 + 0.28 * float(mine >> 24) / 255.0) * (0.60 + 0.40 * smoothstep(0.0, 0.07, gap)), share);
+    corner *= mix(1.0, 0.62 + 0.38 * smoothstep(0.0, 0.13, gap), share);
+    return mix(1.0, (0.91 + 0.18 * float(mine >> 24) / 255.0) * (0.72 + 0.28 * smoothstep(0.0, 0.07, gap)), share);
 }
 
 // Follow the look into the relief until it meets something.
@@ -1207,9 +1207,10 @@ void main() {
         normal = normalize(normal + (east * lean.x + north * lean.y));
         shade.corner *= mix(1.0, 0.62 + 0.46 * skin.form.z, fine);
     }
-    if (bluff > 0.004) {    // and the blocks it is broken into, large ones of smaller ones
-        float seen = blocks(4, bluff, normal, shade.corner);
-        seen *= blocks(1, bluff * 0.6, normal, shade.corner);
+    if (bluff > 0.004) {    // and the blocks it is broken into: small and jagged all over, and the larger the fainter
+        float seen = blocks(3, bluff * 0.8, normal, shade.corner);
+        seen *= blocks(9, bluff * 0.5, normal, shade.corner);
+        seen *= blocks(36, bluff * 0.5, normal, shade.corner);
         base *= seen;
     }
     if (v_cut == 0) {       // a shore is wet: darker, and it shines
@@ -1972,7 +1973,7 @@ WOOD_VERTEX: Final = """
 in vec3 in_position;
 in vec3 in_normal;
 in vec2 in_look;        // how open to the sky, and 2 more for a leaf; which picture
-in vec4 in_spot;        // where its foot is, and its quarter turns, with 4 more where no sky reaches. A 64th for each of its rank
+in vec4 in_spot;        // where its foot is, and its quarter turns, with 4 more where no sky reaches. A 64th for each of its rank. Above them what it has to know of its cliff: see `of_cliff` in world/plots.py
 uniform vec3 shift;     // from the camera to where the spots are counted from
 uniform mat3 view;
 uniform vec2 lens;
@@ -1986,6 +1987,7 @@ flat out int v_turn;
 centroid out float v_depth;
 out float v_open;
 flat out float v_layer;
+flat out vec3 v_tint;
 vec2 turned(vec2 at, int turn) {
     return turn == 0 ? at : turn == 1 ? vec2(-at.y, at.x) : turn == 2 ? -at : vec2(at.y, -at.x);
 }
@@ -1993,20 +1995,37 @@ void main() {
     int turn = int(in_spot.w + 0.5) & 3;
     bool leaf = in_look.x > 1.9;
     v_open = leaf ? in_look.x - 2.0 : in_look.x;
-    if (in_spot.w > 3.5) v_open *= 0.06;
-    v_layer = in_look.y;
+    int more = int(in_spot.w + 0.5);
+    if ((more & 4) != 0) v_open *= 0.06;
+    v_tint = vec3(1.0);
+    vec2 climb = vec2(0.0);
+    if ((more & 8) != 0) {      // as the ground does it: red in deserts, mossy in jungles, and brown in ravines
+        float humid = float(more >> 4 & 15) / 15.0, ravine = float(more >> 8 & 3) / 3.0;
+        climb = vec2(more >> 10 & 63, more >> 16 & 63) / 8.0 - 4.0;
+        v_tint = mix(vec3(1.22, 0.93, 0.70), vec3(1.0), smoothstep(0.25, 0.45, humid));
+        v_tint = mix(v_tint, vec3(0.74, 0.88, 0.68), smoothstep(0.60, 0.80, humid));
+        v_tint = mix(v_tint, vec3(1.14, 0.90, 0.73), ravine);
+    }
+    v_layer = floor(in_look.y);
     v_turn = turn;
     vec3 foot = in_spot.xyz + shift;
     vec3 at = in_position * smoothstep(far, far * 0.86, length(foot.xy));     // the farthest rise out of the ground
     v_cell = in_position - in_normal * 0.01;
     v_side = in_normal;
     at.xy = turned(at.xy, turn);
+    if (climb != vec2(0.0)) {   // each block keeps its shape, and stands as high as the slope is under its middle
+        int packed_ = int(fract(in_look.y) * 4096.0 + 0.5);
+        vec2 middle = vec2(packed_ & 63, packed_ >> 6) / 8.0 - 4.0;
+        at.z += dot(turned(middle, turn), climb) - (middle == vec2(0.0) ? 0.0 : 5.0 * smoothstep(200.0, 258.0, length(foot.xy)));    // and far off the small ones sink into it
+    }
     if (leaf) at += vec3(0.035, 0.03, 0.02) * sin(time * vec3(1.3, 1.1, 1.7) + dot(foot.xy, vec2(0.7, 0.9)) + in_position.z * 1.5);
     v_flat = foot + at;
     v_normal = vec3(turned(in_normal.xy, turn), in_normal.z);
+    if ((more & 8) != 0) v_normal = normalize(v_normal + 1.1 * normalize(vec3(-climb, 1.0)));     // light falls on it as on the slope it is part of, or cliffs would be black at noon
     vec3 eye = view * v_flat;
     v_depth = eye.z - fract(in_spot.w) * 64.0 * (0.0001 + 0.00002 * eye.z);    // where two pieces share a face, the same one is always seen
     gl_Position = vec4(eye.xy * lens, eye.z - 0.05, eye.z);
+    if ((more & 8) != 0 && dot(vec3(turned(in_normal.xy, turn), in_normal.z), v_flat) > 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);    // rock has no holes, so what looks away is not seen
 }
 """
 
@@ -2030,6 +2049,7 @@ flat in int v_turn;
 centroid in float v_depth;
 in float v_open;
 flat in float v_layer;
+flat in vec3 v_tint;
 out vec4 colour;
 vec2 back(vec2 at) {        // from the world's grain to the shape's own
     return v_turn == 0 ? at : v_turn == 1 ? vec2(at.y, -at.x) : v_turn == 2 ? -at : vec2(-at.y, at.x);
@@ -2061,6 +2081,7 @@ void main() {
     }
     vec4 dot_ = textureGrad(skins, vec3(uv, v_layer), uv_x, uv_y);
     if (dot_.a < 0.45) discard;
+    dot_.rgb *= v_tint;
     vec4 form = textureGrad(forms, vec3(uv, v_layer), uv_x, uv_y);
     float fine = suit.y > 0.0 ? 1.0 - smoothstep(30.0, 70.0, far) : 0.0;
     if (fine > 0.0) {
