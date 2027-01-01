@@ -109,8 +109,8 @@ class Homes:
             return
         self._was, self._anchor, self._count = now, (x, y), 0
         near = self._ground.works.in_sight(x, y, round(SEEN_M * STEPS_PER_M))
-        self.fires = [((work.x, work.y, work.z + work.piece.boxes[-1][5] * STEPS_PER_M // 8), work.piece.glow / 10)
-                      for work in near if work.stands and work.piece.glow]
+        self.fires = [((work.x, work.y, work.z + work.piece.boxes[-1][5] * STEPS_PER_M // 8), work.glow / 10)
+                      for work in near if work.glow]
         lit = {marked: MARKED} | dict.fromkeys(going, BARRED)
         found = [each for work in near if not work.moves for each in self._drawn(work, x, y, lit)]  # bodies and wagons are drawn as what they are: see cast.py and carts.py
         if plan is not None:

@@ -40,7 +40,7 @@ def saves_at(asked: str) -> Path:
 
 
 SAVES: Final = saves_at(os.environ.get("LORE_SAVES", ""))
-SAVE: Final = 4  # what is written, and how. It goes up when an older release would no longer read all of it: a new kind of thing, a new field of a life
+SAVE: Final = 5  # what is written, and how. It goes up when an older release would no longer read all of it: a new kind of thing, a new field of a life
 _GEAR_WAS, _STUFFS_WAS = 100, 10  # where gear began until save 2, and how many numbers each family had until save 3
 
 _TABLES: Final = """

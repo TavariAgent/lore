@@ -5,7 +5,6 @@ the GPU draws, in integers. What you see is what you stand on, and a server
 without a GPU gets the same answer.
 """
 
-from dataclasses import replace
 from functools import lru_cache, partial
 from threading import Lock
 from typing import TYPE_CHECKING, Final
@@ -25,7 +24,7 @@ from .planet import apart, home
 from .ring import LOCAL_BITS, QUAD_BITS, QUADS_PER_TILE, STEPS_PER_M
 from .runner import Runner, job
 from .terrain import FROZEN, SEA_LEVEL
-from .works import Deed, Grant, Lot, Mark, Rest, Taken, Work, Works
+from .works import Deed, Grant, Lot, Mark, Rest, Taken, Work, Works, looks_the_same
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -316,7 +315,7 @@ class Ground:
             self.log.note(((deed.x << bits) + (1 << bits - 1), (deed.y << bits) + (1 << bits - 1)))
         elif isinstance(deed, Mark):
             now = self.works.all.get(deed.number)
-            if was == now or was and now and (was.moves and now.moves or was == replace(now, bag=was.bag)):
+            if was == now or was and now and looks_the_same(was, now):
                 return
             self.log.note(*((each.x, each.y) for each in (was, now) if each is not None))
         elif isinstance(deed, Grant):

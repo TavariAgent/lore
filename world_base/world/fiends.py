@@ -315,7 +315,7 @@ def _alone(wild: Wild, kind: int, x: int, y: int) -> bool:
 
 def lit_up(wild: Wild, x: int, y: int) -> bool:
     """Does something burn near? Then nothing comes up here."""
-    return any(work.stands and work.piece.glow for work in wild.ground.works.near(x, y, LIGHT))
+    return any(work.glow for work in wild.ground.works.near(x, y, LIGHT))
 
 
 # What they do.

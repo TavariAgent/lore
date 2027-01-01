@@ -45,6 +45,7 @@ class Piece:
     bears: int = 0  # how many kilograms
     drags: int = 0  # and percent that whoever pulls it is slower by when it is full
     says: tuple[str, ...] = ()  # what is written on it, line by line, on both sides: see view/homes.py
+    stoked: bool = False  # it is cold until somebody lays fuel in it
 
     @property
     def metal(self) -> bool:
@@ -78,7 +79,7 @@ PIECES: Final = (
     Piece("bench", "For work too fine to do on your knees", ((PLANK, 4), (STONE, 2)),
           ((-8, -4, 6, 8, 4, 8), (-7, -3, 0, -5, 3, 6), (5, -3, 0, 7, 3, 6), (2, -2, 8, 5, 1, 10)), station="bench"),
     Piece("furnace", "Turns ore into metal", ((STONE, 14),), ((-6, -6, 0, 6, 6, 10), (-4, -4, 10, 4, 4, 14), (-2, -2, 14, 2, 2, 20)), "brick", 120,
-          "furnace", glow=9),
+          "furnace", glow=9, stoked=True),
     Piece("anvil", "Where metal is told what to be", ((STONE, 6), (CHARCOAL, 2), (WOOD, 2)),
           ((-3, -3, 0, 3, 3, 3), (-2, -2, 3, 2, 2, 5), (-6, -2, 5, 5, 2, 8)), "metal", 200, "anvil"),
     Piece("chest", "Keeps things", ((PLANK, 6), (CORD, 1)), ((-5, -3, 0, 5, 3, 5), (-5, -3, 5, 5, 3, 7)), holds=True),
@@ -163,10 +164,16 @@ class Work:
     fell: int = 0  # and how old the world was then, in beats
     ward: int = 0  # who guards it, if a spirit does: see `sworn` in wards.py
     aboard: bool = False  # of a wagon: it is in a boat or a blimp somewhere, and not here
+    fire: int = 0  # seconds that what was laid in it still burns. The server counts them down
 
     @property
     def piece(self) -> Piece:
         return PIECES[self.kind]
+
+    @property
+    def glow(self) -> int:
+        """Light and warmth it gives now, in tenths. An outline gives none, nor does a furnace that is out."""
+        return self.piece.glow if self.stands and (self.fire > 0 or not self.piece.stoked) else 0
 
     @property
     def moves(self) -> bool:
@@ -297,7 +304,7 @@ class Works:
             for square in self._squares(work):
                 self._near.setdefault(square, set()).add(number)
         self._parts = {}
-        if not (old is not None and work is not None and (old.moves and work.moves or old == replace(work, bag=old.bag))):  # what rolls or is dragged about is drawn by itself, and nobody sees into a chest
+        if old is None or work is None or not looks_the_same(old, work):
             self.version += 1
             self.log.note(*((each.x, each.y) for each in (old, work) if each is not None))
         self.rolling.pop(number, None)
@@ -359,6 +366,11 @@ def settled(x: int, y: int, z: int) -> tuple[int, int, int]:
     """The nearest place on the grid."""
     x, y, _ = home(x, y)
     return (x + GRID // 2) // GRID * GRID, (y + GRID // 2) // GRID * GRID, (z + GRID // 4) // (GRID // 2) * (GRID // 2)
+
+
+def looks_the_same(was: Work, now: Work) -> bool:
+    """Is there nothing to draw anew? What rolls or is dragged about is drawn by itself, nobody sees into a chest, and a fire only counts when it goes on or out."""
+    return was.moves and now.moves or was == replace(now, bag=was.bag, fire=was.fire) and was.glow == now.glow
 
 
 def opened(work: Work) -> Work:

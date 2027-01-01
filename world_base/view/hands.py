@@ -6,7 +6,7 @@ from typing import Final, NamedTuple
 
 from ..world import grass
 from ..world.confirm import Person
-from ..world.crafts import ARMS, FAR_PLAN, allowed, barring, force, has_edge, held_up, may_build
+from ..world.crafts import ARMS, FAR_PLAN, allowed, barring, burns_for, force, has_edge, held_up, may_build
 from ..world.creatures import Glimpse, Mood
 from ..world.herds import SHEEP
 from ..world.planet import apart
@@ -150,8 +150,10 @@ def hint(who: Person, aim: Aim) -> str:
     if work.piece.rolls:
         full = f"{len(work.bag) // 2} of {work.piece.slots} slots, {weight(work.bag) // 10} of {work.piece.bears:,} kg"
         return f"{name}: {full}  {use} look inside  {take} {'let go' if who.life.dragging == work.number else 'pull it'}"
+    if work.piece.stoked:
+        return f"{name}: {burns_for(work.fire)}  {use} {'work' if work.fire else 'light it'}"
     does = {"iron door": "shut" if work.open else "open", "steel door": "shut" if work.open else "open", "brazier": "cook", "door": "shut" if work.open else "open", "gate": "shut" if work.open else "open", "chest": "look inside", "bed": "wake up here from now on",
-            "bench": "work", "furnace": "work", "anvil": "work", "campfire": "cook", "cauldron": "brew", "loom": "weave", "tanning rack": "tan"}.get(work.piece.name, "")
+            "bench": "work", "anvil": "work", "campfire": "cook", "cauldron": "brew", "loom": "weave", "tanning rack": "tan"}.get(work.piece.name, "")
     return f"{name}" + (f"  {use} {does}" if does else "") if does else ""
 
 

@@ -2,6 +2,15 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.11
+
+It does not play with older releases.
+
+- **A furnace has a real fire.** It is cold until you lay fuel in, and wood will do: a log burns for 30 seconds, charcoal for 60, coal for 120. Ore only takes ore now, and the heat it needs comes out of the fire. All in all a bar costs about what it did, and mithril less. Steel
+  still wants coal, which goes into the metal. The page of the furnace shows how long it burns, and so does a look at it.
+- **It goes out.** Then it gives no light and no warmth, and doesn't keep away what comes at night. Furnaces from before are cold until somebody lights them.
+- **The fire on your land is yours.** Others can't smelt with it, or lay anything in, unless you let them in.
+
 ## 0.4.10
 
 - **There is room for more metals, hides and cloth.** Gear could be made of ten kinds of stuff at most, and six were taken. Now it is forty. Nothing new is in the game yet. A world from before is put right when it is opened, with every piece as it was, and older releases can't open it after that.

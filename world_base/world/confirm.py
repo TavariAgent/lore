@@ -62,7 +62,7 @@ from .store import Store
 from . import blows, duelists, fiends, gems, guardians, herds, lots, mods, points, runes, tallies, things, totems, wards
 from .runes import Sheet
 from .text import words
-from .things import in_arms
+from .things import BURNS, in_arms
 from .fluids import Fluids, Wet
 from .clouds import BALM, DAMP, GASES, STEAM, Mist
 from .damp import MEETS, SPARK, Damp, Flash
@@ -241,10 +241,17 @@ def confirm[**P](rule: Callable[Concatenate[Person, P], bool]) -> Callable[Conca
     return act
 
 
+def _agreed(deed: Deed) -> Deed:
+    """A deed as both sides can know it. How long a fire still burns only the server counts, and news of that is always a moment late."""
+    if not isinstance(deed, Mark) or not any(work is not None and work.fire for work in (deed.now, deed.was)):
+        return deed
+    return replace(deed, now=deed.now and replace(deed.now, fire=0), was=deed.was and replace(deed.was, fire=0))
+
+
 def seal(after: int, calls: tuple[Call, ...], who: Person) -> int:
     """What was tried, and what came of it, in one number. It takes in the seal before it,
     so agreeing on this one is agreeing on everything since the player arrived."""
-    story = (after, calls, who.state(), [_BALL(hole) for hole in who.made], who.blows, who.casts, who.rites, who.deeds)
+    story = (after, calls, who.state(), [_BALL(hole) for hole in who.made], who.blows, who.casts, who.rites, [_agreed(deed) for deed in who.deeds])
     return int.from_bytes(blake2b(repr(story).encode(), digest_size=8).digest())
 
 
@@ -488,8 +495,14 @@ class Link:
         self._who.rites.clear()
 
     def _settled(self, news: Deed) -> None:
-        """The server has spoken about something we may have changed too. If ours is refused, that is not to be undone any more."""
+        """The server has spoken about something we may have changed too. If ours is refused, that is not to be undone any more. But a fire that burnt down a bit
+        changes nothing about what we did with it: only, if that is undone, it goes back to what is left now."""
         for deeds in (*(deeds for *_, deeds in self._sent), self._who.deeds):
+            if isinstance(news, Mark) and news.now is not None and news.now.piece.stoked:
+                deeds[:] = [replace(deed, was=news.now) if isinstance(deed, Mark) and deed.was is not None and replace(deed.was, fire=news.now.fire) == news.now else deed
+                            for deed in deeds]
+                if all(not isinstance(deed, Mark) or deed.number != news.number or deed.was == news.now for deed in deeds):
+                    continue
             deeds[:] = [deed for deed in deeds if not (
                 deed.number == news.number if isinstance(deed, Mark) and isinstance(news, Mark) else deed == news)]
 
@@ -596,8 +609,8 @@ class Guest:
 
 
 def _filled(deed: Mark) -> bool:
-    """Did somebody only put something in, or take it out?"""
-    return deed.now is not None and deed.was is not None and deed.now == replace(deed.was, bag=deed.now.bag)
+    """Did somebody only put something in, or take it out, or has it burnt down a bit?"""
+    return deed.now is not None and deed.was is not None and deed.now == replace(deed.was, bag=deed.now.bag, fire=deed.now.fire)
 
 
 def _slight(deed: Mark) -> bool:
@@ -673,6 +686,8 @@ class Server:
         self._held: dict[int, tuple[int, Mark]] = {}  # what changed again before everybody was to hear of it, and who did that
         self._shown: dict[int, float] = {}  # when they last did
         self._undated: set[int] = {number for number, work in ground.works.all.items() if work.kind == wards.PILE and not work.fell}
+        self._burning: set[int] = {number for number, work in ground.works.all.items() if work.fire}  # furnaces
+        self._burnt = clock()
         self._swept = clock()
         self._changes = 0
         self.haven: tuple[tuple[int, int], ...] = ()  # round these places nobody can be hurt by another player
@@ -1509,7 +1524,7 @@ class Server:
                 damp.light(x, y, z, 0, 10 * SPARK)
             for cloud in gases:
                 x, y, z = cloud.x + 16 * STEPS_PER_M, cloud.y + 16 * STEPS_PER_M, cloud.z + 11 * STEPS_PER_M
-                glows = [work for work in ground.works.near(x, y, 24 * STEPS_PER_M) if work.stands and work.piece.glow]
+                glows = [work for work in ground.works.near(x, y, 24 * STEPS_PER_M) if work.glow]
                 if any(damp.light(work.x, work.y, work.z + STEPS_PER_M // 2, 0) for work in glows):
                     break
                 if self.fluids.shines(x, y, z) and damp.light(x, y, z, 0, 10 * SPARK):
@@ -1702,6 +1717,8 @@ class Server:
                     if self._store:
                         self._store.take(name, None if deed.back else self._taken[name])
                 case Mark():
+                    if deed.now and deed.now.fire:
+                        self._burning.add(deed.number)
                     if deed.now and deed.was and deed.now.moves and deed.now == replace(deed.was, x=deed.now.x, y=deed.now.y, z=deed.now.z, turn=deed.now.turn):
                         self._moved.add(deed.number)  # it only went somewhere, and does so ten times a second: see `_settle_down`
                     elif _filled(deed):
@@ -1751,7 +1768,7 @@ class Server:
             return
         said = replace(deed, was=None)  # everybody knows how it was, and half as much is to be sent
         for each, guest in self.guests.items():
-            if each == by:
+            if each == by and not deed.now.piece.stoked:  # of a fire they only know how it was before it burnt down
                 guest.later.pop(number, None)
             elif max(map(abs, apart(guest.person.body.x, guest.person.body.y, deed.now.x, deed.now.y))) > SEEN_FAR:
                 guest.later[number] = said
@@ -1813,6 +1830,15 @@ class Server:
             if work is not None and not work.fell:
                 self._become(work, replace(work, fell=max(self.age, 1)))
         self._undated.clear()
+
+    def _burn_down(self) -> None:
+        """Fire goes by, in every furnace that has any."""
+        for number in tuple(self._burning):
+            work = self._ground.works.all.get(number)
+            if work is None or not work.fire:
+                self._burning.discard(number)
+            else:
+                self._become(work, replace(work, fire=max(work.fire - BURNS, 0)))
 
     def _keep_count(self) -> None:
         """Write down what was poured, where that changed, and what was counted."""
@@ -1933,6 +1959,9 @@ class Server:
         if self._clock() - self._minute > 60:
             self._minute = self._clock()
             self._who_is_out()
+        if self._clock() - self._burnt > BURNS:
+            self._burnt = self._clock()
+            self._burn_down()
         if self._clock() - self._swept > 1:
             self._swept = self._clock()
             self._date()

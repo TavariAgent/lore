@@ -718,11 +718,14 @@ For the rest, build:
 | Furnace | charcoal, metal, and the glass that staves are made round |
 | Anvil | everything of metal |
 
-**Bronze** is two parts copper to one of tin, with charcoal. **Iron** and **steel** take more skill at the furnace, **mithril** most. Skills grow by doing: woodcutting,
+**A furnace has a fire.** It is cold when it stands. Press E on it and lay fuel in: a log of wood burns for 30 seconds, charcoal for 60, coal for 120, and 20 minutes are the most it holds. It burns whether you use it or not, and all that
+you smelt takes some of it besides: a bar of copper as much as two logs give, three bars of bronze or one of iron four, mithril eight. Only while it burns does it give light and warmth, and keep away what comes at night. On your land nobody else can use its fire.
+
+**Bronze** is two parts copper to one of tin. **Iron** and **steel** take more skill at the furnace, **mithril** most. Steel wants coal besides, which goes into the metal. Skills grow by doing: woodcutting,
 mining, gathering, crafting, smithing, fletching.
 
 **Glass** comes from magma. Make a **crucible** at a furnace, pour magma, and hold E on it: one crucible holds four. Then take it to the furnace. It needs no
-charcoal, since it is hot already. Build with it like anything else: walls, windows, floors and blocks. It breaks easily and does not burn.
+fire, since it is hot already. Build with it like anything else: walls, windows, floors and blocks. It breaks easily and does not burn.
 
 **Digging.** In survival a **shovel** goes through soil, which is the first two metres. Under that is rock, which takes a pick. Bare hands scrape soil away slowly, and do nothing to rock. In the tutorial
 the tools are lent to you. Deep rock now and then has ore in it, and below 25 m a gem.

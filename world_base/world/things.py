@@ -300,6 +300,7 @@ class Recipe:
     at: str  # "", or the station one has to stand beside
     skill: str
     level: int = 0
+    heat: int = 0  # seconds of fire it takes out of a furnace: see `FUEL`
 
 
 def _gear() -> list[Recipe]:
@@ -333,19 +334,24 @@ def _mauls() -> list[Recipe]:
                    "smithing" if tier > 1 else "crafting", (0, 0, 2, 8, 16, 28)[tier]) for tier, stuff in enumerate(STUFF)]
 
 
+# What burns in a furnace, and for how many seconds. What is smelted there takes some of them, and the rest go by themselves.
+FUEL: Final = {WOOD: 30, CHARCOAL: 60, COAL: 120}
+MOST_FIRE: Final = 1200  # seconds: more does not go in
+BURNS: Final = 10  # and so many at a time are gone
+
 RECIPES: Final = (
     Recipe(CORD, 1, ((FIBRE, 3),), "", "crafting"), Recipe(PLANK, 2, ((WOOD, 1),), "", "crafting"),
     Recipe(STICK, 4, ((WOOD, 1),), "", "crafting"), Recipe(FLINT, 1, ((STONE, 2),), "", "crafting"),
     Recipe(ARROW, 8, ((STICK, 2), (FLINT, 1), (FIBRE, 1)), "", "fletching"), Recipe(ARROW, 24, ((STICK, 3), (IRON, 1), (FIBRE, 2)), "bench", "fletching", 6),
     Recipe(LEATHER, 1, ((HIDE, 1), (FIBRE, 2)), "tanning rack", "crafting"), Recipe(BRICK, 2, ((STONE, 3),), "bench", "crafting"),
-    Recipe(CHARCOAL, 2, ((WOOD, 3),), "furnace", "smithing"), Recipe(COPPER, 1, ((COPPER_ORE, 2), (CHARCOAL, 1)), "furnace", "smithing"),
-    Recipe(BRONZE, 3, ((COPPER_ORE, 4), (TIN_ORE, 2), (CHARCOAL, 2)), "furnace", "smithing", 1),
-    Recipe(IRON, 1, ((IRON_ORE, 2), (CHARCOAL, 2)), "furnace", "smithing", 5), Recipe(STEEL, 1, ((IRON, 2), (COAL, 3)), "furnace", "smithing", 14),
-    Recipe(MITHRIL, 1, ((MITHRIL_ORE, 3), (COAL, 4)), "furnace", "smithing", 25),
-    Recipe(EMBER_GLASS, 1, ((STONE, 4), (COAL, 4), (JELLY, 2)), "furnace", "crafting", 2),
-    Recipe(TIDE_GLASS, 1, ((STONE, 4), (JELLY, 6)), "furnace", "crafting", 2), Recipe(MOSS_GLASS, 1, ((STONE, 4), (HERB, 6), (JELLY, 2)), "furnace", "crafting", 2),
-    Recipe(CRUCIBLE, 1, ((BRICK, 4), (CHARCOAL, 1)), "furnace", "crafting"),
-    Recipe(GLASS, 2, ((MOLTEN, 1),), "furnace", "smithing"),  # no charcoal: it brings its own heat
+    Recipe(CHARCOAL, 2, ((WOOD, 3),), "furnace", "smithing", heat=15), Recipe(COPPER, 1, ((COPPER_ORE, 2),), "furnace", "smithing", heat=60),
+    Recipe(BRONZE, 3, ((COPPER_ORE, 4), (TIN_ORE, 2)), "furnace", "smithing", 1, 120),
+    Recipe(IRON, 1, ((IRON_ORE, 2),), "furnace", "smithing", 5, 120), Recipe(STEEL, 1, ((IRON, 2), (COAL, 2)), "furnace", "smithing", 14, 60),  # that coal goes into the metal
+    Recipe(MITHRIL, 1, ((MITHRIL_ORE, 3),), "furnace", "smithing", 25, 240),
+    Recipe(EMBER_GLASS, 1, ((STONE, 4), (COAL, 4), (JELLY, 2)), "furnace", "crafting", 2, 15),
+    Recipe(TIDE_GLASS, 1, ((STONE, 4), (JELLY, 6)), "furnace", "crafting", 2, 15), Recipe(MOSS_GLASS, 1, ((STONE, 4), (HERB, 6), (JELLY, 2)), "furnace", "crafting", 2, 15),
+    Recipe(CRUCIBLE, 1, ((BRICK, 4),), "furnace", "crafting", heat=60),
+    Recipe(GLASS, 2, ((MOLTEN, 1),), "furnace", "smithing"),  # no fire: it brings its own heat
     Recipe(RED, 1, ((MUSHROOM, 5), (BERRIES, 5), (HERB, 3)), "bench", "crafting", 1), Recipe(GREEN, 1, ((BERRIES, 6), (HERB, 5)), "bench", "crafting", 1),
     Recipe(BLUE, 1, ((HERB, 8), (JELLY, 4)), "bench", "crafting", 3), *_gear(),
     Recipe(BOAT, 1, ((PLANK, 12), (CORD, 4)), "", "crafting"), Recipe(LAMP, 2, ((GLASS, 2), (COPPER, 1)), "bench", "crafting"),

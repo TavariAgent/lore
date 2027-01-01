@@ -17,7 +17,7 @@ from ..world.air import DEGREE
 from ..world.bars import BARS
 from ..world.combat import COUNTERS, IN_HAND, INFINITE, MELEE
 from ..world.confirm import ICONS, Style
-from ..world.crafts import (able_at, takes_a_lining, can_make, claim, craft, discard, drink, fresh, become, infuse, inlay, keep, lay, lock, mend, mends_at, prefer, station_near, unlock, wear, welcome_in,
+from ..world.crafts import (able_at, takes_a_lining, burns_for, can_make, claim, craft, discard, drink, fresh, become, hearth, infuse, inlay, keep, lay, lock, mend, mends_at, prefer, station_near, stoke, unlock, wear, welcome_in,
                             why_not_forge, why_not_infuse)
 from ..world.kinds import KINDS as SPIRITS
 from ..world.life import ATTRIBUTES, POINT, SPECIES, asks
@@ -28,7 +28,7 @@ from ..world.ring import STEPS_PER_M
 from ..world.rides import bind, board, charge, launch, set_orb, unbind
 from .chart import around
 from ..world.store import SAVES
-from ..world.things import ARMOUR, GEAR, GUARD, RECIPES, STUFF, WORTH, an, broken, called, count, family_of, known, lasts, make_of, pairs, tier_of, unworn
+from ..world.things import ARMOUR, FUEL, GEAR, GUARD, MOST_FIRE, RECIPES, STUFF, WORTH, an, broken, called, count, family_of, known, lasts, make_of, pairs, tier_of, unworn
 from ..world.ground import BASE
 from ..world.works import LOCK, PIECES, Work, mark
 from .board import BAD, FAINT, GOLD, GOOD, INK, Board, Column, Entry, Ink, Tab
@@ -518,6 +518,8 @@ class Menu:
         where = [Entry(names[each], "" if not each else "beside you" if station_near(me, each) else "", do=partial(self._stand, each), on=each == self.at)
                  for each in _STATIONS]
         where += [Entry(""), Entry("Recipes show themselves once you have held what they begin with.", ink=FAINT, size=13)]
+        if self.at == "furnace":
+            where += self._fire()
         if self.making:
             where += [Entry(f"Making {called(RECIPES[self.making[0]].makes).lower()}", str(len(self.making)), ink=GOOD), Entry("Stop", do=self.making.clear)]
         rows: list[Entry] = []
@@ -533,6 +535,9 @@ class Menu:
             detail = [Entry(called(recipe.makes), f"x{recipe.many}" if recipe.many > 1 else "", ink=GOLD, size=18, thing=recipe.makes)]
             detail += [Entry(called(thing), f"{count(life.bag, thing)} / {many}", ink=GOOD if count(life.bag, thing) >= many else BAD, thing=thing)
                        for thing, many in recipe.of]
+            burning = oven.fire if recipe.heat and (oven := hearth(me)) is not None else 0
+            if recipe.heat:
+                detail.append(Entry("Fire", f"{burning} / {recipe.heat} s", ink=GOOD if burning >= recipe.heat else BAD))
             if recipe.level:
                 detail.append(Entry(recipe.skill.capitalize(), f"{life.level(recipe.skill)} / {recipe.level}",
                                     ink=GOOD if life.level(recipe.skill) >= recipe.level else BAD))
@@ -545,6 +550,7 @@ class Menu:
                     detail.append(Entry(f"{gems.LINED} more of a hundred turn out magical, and draw {DRAWS[mods.REAGENTS[self.lining][0][0]]}.", ink=FAINT, size=13))
             why = can_make(me, recipe)
             most = min(count(life.bag, thing) // many for thing, many in recipe.of)
+            most = min(most, burning // recipe.heat) if recipe.heat else most
             detail.append(Entry(""))
             if why:
                 detail.append(Entry(f"It takes {why}.", ink=BAD))
@@ -552,6 +558,26 @@ class Menu:
                 detail += [Entry(f"Make {n}", do=partial(self._make, self.recipe, n)) for n in sorted({1, min(5, most), most})]
         return (Column("Where", 0.8, tuple(where)), Column(names[self.at], 2.0, tuple(rows) or (Entry("Nothing you know of yet.", ink=FAINT),), 2),
                 Column("", 1.1, tuple(detail)))
+
+    def _fire(self) -> list[Entry]:
+        """How long the furnace beside one still burns, and what there is to lay in it."""
+        me = self.game.me
+        oven = hearth(me)
+        if oven is None:
+            return []
+        out = [Entry(""), Entry("The fire", burns_for(oven.fire), ink=GOLD, part=oven.fire / MOST_FIRE)]
+        for thing, lasts_ in FUEL.items():
+            held, fits = count(me.life.bag, thing), (MOST_FIRE - oven.fire) // lasts_
+            if held:
+                out.append(Entry(f"Lay in 1 {called(thing).lower()}", f"{lasts_} s, of {held}", thing=thing, do=partial(self._stoke, oven.number, thing, 1), ink=INK if fits else FAINT))
+                if (many := min(held, fits)) > 1:
+                    out.append(Entry(f"Lay in {many}", burns_for(many * lasts_), do=partial(self._stoke, oven.number, thing, many), size=14))
+        if len(out) == 2:
+            out.append(Entry("Wood burns in it, and charcoal and coal burn longer.", ink=FAINT, size=13))
+        return out
+
+    def _stoke(self, number: int, thing: int, many: int) -> None:
+        self.game.sound.play("offer" if stoke(self.game.me, number, thing, many) else "no", 0.5)
 
     def _stand(self, at: str) -> None:
         self.at, self.recipe = at, -1

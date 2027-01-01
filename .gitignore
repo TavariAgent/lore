@@ -17,6 +17,7 @@ world_saves/
 # What only this computer needs.
 .venv/
 venv/
+Claude outputs
 
 .src314t/
 .idea/
@@ -33,3 +34,7 @@ desktop.ini
 development-notes.md
 implementation-notes.md
 launcher-plan.md
+plan-0.5.0.md
+network-limits.md
+network-plan.md
+play-notes.md

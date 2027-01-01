@@ -257,9 +257,9 @@ def read(ground: "Ground", fluids: "Fluids", who: Person, beat: int, omen: Omen 
     if fluids.at(x, y, z + 3 * M // 2)[0]:
         good = 0
     for work in ground.works.near(x, y, 5 * M):
-        if work.stands and work.piece.glow and abs(work.z - z) < 4 * M:
+        if work.glow and abs(work.z - z) < 4 * M:
             far = max(map(abs, apart(x, y, work.x, work.y)))
-            warm += max(work.piece.glow * 3 * DEGREE * (5 * M - far) // (5 * M), 0)
+            warm += max(work.glow * 3 * DEGREE * (5 * M - far) // (5 * M), 0)
     whole = {kind: (0, 0) for kind, _, _ in found}
     for kind, strength, density in found:  # of one sort, the worst says how strong it is, and all of it together how dense
         was = whole[kind]

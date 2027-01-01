@@ -744,6 +744,8 @@ In `world_base/world`, which never needs a GPU (`world_base/view` does):
 `things.py`. A thing is a number: below 1,000 a material, from 1,000 on gear, which is a family times forty (`STUFFS_MOST`) and a tier. So the menus, the
 pictures and the bodies all read the same number, and a new tier or family is one word in a tuple.
 
+- **The fire in a furnace** is `Work.fire`, in seconds. `stoke` lays fuel in (`FUEL`), `craft` takes `Recipe.heat` out of it, and the server counts it down, `BURNS` at a time (`_burn_down`), so nobody's own clock matters. It is told and written down like what lies in a
+  chest: now and then, and only how it is. The seconds are left out of the seal (`_agreed`), since news of them is always a moment late, and whoever smelts is told what is left as well. **Whether something gives light is `Work.glow`,** not `Piece.glow`: the second says what it would give. `looks_the_same` says when a change is worth drawing, and a fire is only as it goes on or out.
 - **A bag** is a row of numbers, thing and count by turns, inside `Life`, so it is under the seal with everything else. Nobody can have
   what they did not come by.
 - **Tiers** are wooden, stone, bronze, iron, steel and mithril. `WORTH` is what a weapon does in each, in percent of bronze. In the

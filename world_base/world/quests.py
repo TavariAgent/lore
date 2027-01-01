@@ -82,7 +82,7 @@ QUESTS: Final = (
         Step("Press [build] and choose a piece. Click to outline it, then hold [use] to bring it what it needs", lambda life: life.building),),
         lambda life: life.woodcutting > 0, brings=((STONE, 40), (CHARCOAL, 16), (COPPER_ORE, 16), (TIN_ORE, 8), (WOOD, 4), (LEATHER, 4))),
     Quest("Fire and Metal", (
-        Step("Build a furnace, and beside it make bronze with [craft]", lambda life: life.found >> BRONZE & 1),
+        Step("Build a furnace, press [use] on it, lay in wood or charcoal, and make bronze", lambda life: life.found >> BRONZE & 1),
         Step("Build an anvil, and put on armour you made with [bag]", lambda life: len(life.worn))),
         lambda life: life.building > 0, brings=((ARROW, 60), (RED, 2), (GREEN, 2), (BLUE, 2))),
     Quest("After Dark", (

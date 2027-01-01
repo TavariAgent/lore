@@ -20,7 +20,7 @@ from .plants import CELL_BITS, KINDS, Plant
 from .quests import QUESTS, waiting
 from .ring import STEPS_PER_M
 from .shapes import Dice
-from .things import (AXE, Bag, FIBRE, BLUE, CRUCIBLE, GEAR, GIVES, GREEN, HAMMER, HOLDS, LEATHER, MOLTEN, PICK, RECIPES, RED, STUFF, Recipe, best, chosen, count, exchange, family_of, known, make_of,
+from .things import (AXE, Bag, FIBRE, BLUE, CRUCIBLE, FUEL, GEAR, GIVES, GREEN, HAMMER, HOLDS, LEATHER, MOLTEN, MOST_FIRE, PICK, RECIPES, RED, STUFF, Recipe, best, chosen, count, exchange, family_of, known, make_of,
                      pairs, real, receive, tier_of, unworn, with_more, without, worth)
 from .works import GHOST, GRID, LOCK, PIECES, Grant, Lot, Mark, Taken, Work, numbered, opened, settled
 
@@ -167,6 +167,34 @@ def station_near(who: Person, name: str) -> bool:
                            for work in who.ground.works.near(who.body.x, who.body.y, BESIDE))
 
 
+def hearth(who: Person, heat: int = 0) -> Work | None:
+    """The furnace beside them that burns longest, if it still holds so much. On somebody else's land the fire is theirs, like all there is."""
+    found = [work for work in who.ground.works.near(who.body.x, who.body.y, BESIDE)
+             if work.stands and work.piece.stoked and _reaches(who, work.x, work.y, work.z, BESIDE) and (who.admin or barring(who, work) is None)]
+    best_ = max(found, key=lambda work: (work.fire, -work.number), default=None)
+    return best_ if best_ is not None and best_.fire >= heat else None
+
+
+def burns_for(fire: int) -> str:
+    """How long that is, in words."""
+    return "cold" if not fire else f"burns for {fire} s" if fire < 120 else f"burns for {fire // 60} min"
+
+
+@confirm
+def stoke(who: Person, number: int, thing: int, many: int) -> bool:
+    """Lay fuel in a furnace. It burns from then on, whether anybody uses it or not."""
+    work = _find(who, number, BESIDE)
+    if work is None or not work.stands or not work.piece.stoked or thing not in FUEL or many < 1 or work.fire + FUEL[thing] * many > MOST_FIRE or not _idle(who):
+        return False
+    left = with_more(who.life.bag, thing, -many)
+    if left is None:
+        return False
+    who.life.bag = left
+    who.do(Mark(number, replace(work, fire=work.fire + FUEL[thing] * many), work))
+    who.ready = who.tick + TICKS // 4
+    return True
+
+
 def can_make(who: Person, recipe: Recipe) -> str:
     """Nothing if they can, else what is in the way."""
     life = who.life
@@ -174,6 +202,8 @@ def can_make(who: Person, recipe: Recipe) -> str:
         return f"{recipe.skill} {recipe.level}"
     if not station_near(who, recipe.at):
         return f"stand by a {recipe.at}"
+    if recipe.heat and hearth(who, recipe.heat) is None:
+        return "more fire in the furnace"
     short = [things.called(thing) for thing, many in recipe.of if count(life.bag, thing) < many]
     return f"more {', '.join(short).lower()}" if short else ""
 
@@ -195,11 +225,13 @@ def craft(who: Person, which: int, lining: int = 0) -> bool:
     if fuller is None:
         return False
     life.bag = fuller
+    if recipe.heat and (oven := hearth(who, recipe.heat)) is not None:
+        who.do(Mark(oven.number, replace(oven, fire=oven.fire - recipe.heat), oven))
     if recipe.makes < GEAR:
         life.found |= 1 << recipe.makes
     else:  # whether it comes out magical is not ours to say
         who.rites.append(Rite("forge", able_at(life, recipe.skill), lining, 0, (recipe.makes, 0, 0)))
-    life.learn(recipe.skill, (4 + 3 * recipe.level + 2 * sum(many for _, many in recipe.of)) * POINT)
+    life.learn(recipe.skill, (4 + 3 * recipe.level + 2 * sum(many for _, many in recipe.of) + recipe.heat // 30) * POINT)
     life.sitting = 0
     who.ready = who.tick + TICKS // 4
     return True
