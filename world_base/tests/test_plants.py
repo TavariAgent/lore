@@ -8,7 +8,7 @@ from world_base.world import plants, terrain
 from world_base.world.biomes import find_home, nearest
 from world_base.world.body import AFLOAT, TICKS, UNIT, Body, Intent, advance
 from world_base.world.cells import Removal
-from world_base.world.ground import Ground
+from world_base.world.ground import STEP_UP, Ground
 from world_base.world.noise import ONE
 from world_base.world.plants import CELL_BITS, KINDS, PLOT_BITS, plot
 from world_base.world.ring import STEPS_PER_M as M
@@ -224,19 +224,46 @@ def _sea(least, most, count=8, warm=True):
 
 def test_the_sea_has_coral_and_ore_and_more_of_it_farther_down():
     shallow, deep, abyss = _sea(3, 20), _sea(40, 60), _sea(130, 450)
-    assert set(shallow + deep + abyss) <= {"coral", "copper", "tin", "iron", "mithril"}
-    ore = [sum(name != "coral" for name in names) for names in (shallow, deep, abyss)]
+    assert set(shallow + deep + abyss) <= CORALS | set(plants.WEEDS) | {"copper", "tin", "iron", "mithril"}
+    ore = [sum(name in ORE for name in names) for names in (shallow, deep, abyss)]
     assert ore[1] > 1.5 * ore[0] > 0 and ore[2] >= ore[1]
-    assert deep.count("coral") > shallow.count("coral") > 0 and "coral" not in abyss  # it is dark there
+    reefs = [sum(name in CORALS for name in names) for names in (shallow, deep, abyss)]
+    assert reefs[0] > 0 and reefs[1] > 0 and not reefs[2]  # it is dark there
+    assert CORALS <= set(shallow + deep) and "kelp" in shallow and not set(abyss) & set(plants.WEEDS)
     assert not _sea(700, 3000)
 
 
+def test_the_sea_leaves_logs_and_weed_on_its_beaches():
+    found = [plants._what(place, luck, z, 0, terrain.MILD + 1, 0, 0) for place in range(3) for luck in range(256) for z in (M // 4, M, 2 * M - 1)]
+    assert {name for name in found if name} == {"driftwood", "wrack"} and found.count("driftwood") < found.count("wrack")
+    low, high = (sum(plants._what(1, luck, z, 0, terrain.MILD + 1, 0, 0) == "wrack" for luck in range(256)) for z in (M // 2, 3 * M // 2))
+    assert low > 3 * high > 0  # most of it where the water is
+    assert plants._what(1, 0, M, 4 * M, terrain.MILD + 1, 0, 0) is None  # nothing stays on a steep one
+    assert all(shape.tall <= STEP_UP and not shape.stems for kind in ("driftwood", "wrack") for shape in shapes(kind))  # one steps over
+
+
+def test_seaweed_stands_under_the_water_and_away_from_reefs():
+    kelp = max(shape.tall for shape in shapes("kelp"))
+    for deep in range(2, 60):
+        names = {plants._below(0, luck, deep * M, 0, -ONE // 3, more) for luck in range(256) for more in range(0, 256, 5)}
+        assert deep * M > kelp + M or "kelp" not in names
+        assert ("seagrass" in names) == (deep < plants.GRASS_M) and ("kelp" in names) == (plants.KELP_M[0] <= deep < plants.KELP_M[1])
+        assert not {plants._below(0, luck, deep * M, 0, ONE // 3) for luck in range(256)} & set(plants.WEEDS)
+
+
+def test_seaweed_can_be_eaten_and_does_not_keep():
+    from world_base.world import needs, things, wards
+    assert all(things.GIVES[kind.name] for kind in KINDS if kind.name in CORALS | {"driftwood", "wrack", "kelp", "seagrass"})
+    assert things.GIVES["kelp"][0][0] == things.GIVES["wrack"][0][0] == things.SEAWEED and things.SEAWEED in needs.FOODS and things.SEAWEED in wards.SPOILS_SOON
+
+
 def test_nothing_new_stands_on_the_beach_or_in_a_lake():
-    assert plants._below(1, 0, 2 * M - 1, 0, ONE) is None and plants._below(1, 0, 3 * M, 0, ONE) == "coral"
+    assert plants._below(1, 0, 2 * M - 1, 0, ONE) is None and plants._below(1, 0, 3 * M, 0, ONE) in CORALS
     assert plants._below(2, 0, 3 * M, 7 * M, 0) is None  # nor on a cliff
 
 
 ORE = {"coal", "copper", "tin", "iron", "mithril"}
+CORALS = {name for name, _ in plants._CORALS + plants._DIM_CORALS}
 
 
 def test_ore_in_the_open_is_half_a_percent_and_only_by_rock_or_a_lake():

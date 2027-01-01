@@ -17,7 +17,7 @@ from ..world.cells import CHUNK, CHUNK_BITS
 from ..world.ground import Ground
 from ..world.planet import home
 from ..world.bluffs import STANDS as STANDS_, TAKEN, Shell, Told, tell
-from ..world.plants import ACROSS, BY_NAME, CLIFFS, KINDS, ORES, PLOT_BITS, Plant
+from ..world.plants import ACROSS, BY_NAME, CLIFFS, KINDS, ORES, PLOT_BITS, WEEDS, Plant
 from ..world.plots import LEVELS, STANDS, Found, Name, What, find
 from ..world.ring import I64, STEPS_PER_M
 from ..world.runner import Runner, SisterRunner
@@ -44,6 +44,7 @@ PLOT_M: Final = 1 << PLOT_BITS - 10
 TOO_FAST: Final = 900.0  # m/s: a wood is behind us before it has grown
 _AT_ONCE: Final = (6, 3)  # plots under way: with what grows on them, and with what lies below
 _LANTERN: Final = BY_NAME["lantern"]
+LOW: Final = ("driftwood", "wrack")
 _CLIFFS: Final = [BY_NAME[name] for name in CLIFFS]
 _CRUST, _ROCKS = _CLIFFS[0], _CLIFFS[1:]  # and the crust of cliffs is drawn by bluffs.py
 _ORE: Final = [BY_NAME[name] for name, *_ in ORES]
@@ -152,7 +153,7 @@ def _drawn(kind: str, n: int) -> tuple[Rows, Rows, Rows]:
         return empty, empty, empty
     near, middle, far = [empty], [empty], [empty]
     if solid:
-        near.append(bevelled(at[:, :3], at[:, 3:], layer))
+        near.append((plain_boxes if kind in WEEDS else bevelled)(at[:, :3], at[:, 3:], layer))
         middle.append(plain_boxes(at[:, :3], at[:, 3:], layer))
         # The trunk comes first and whole. A tree that lost a slice of it hangs in the air.
         carry = _trunk(at)
@@ -168,6 +169,10 @@ def _drawn(kind: str, n: int) -> tuple[Rows, Rows, Rows]:
     for rows in made:  # darker toward the foot, where a trunk stands in its own shade
         bark = rows[:, 6] < 2
         rows[bark, 6] = np.clip(0.55 + rows[bark, 2] / (4 if leaf else 1.2), 0.5, 1.0)
+        if kind in LOW:  # nothing shades what lies flat on a beach
+            rows[bark, 6] = 1.0
+        if kind in WEEDS:
+            rows[:, 6] += 4.0
     return made[0], made[1], made[2]
 
 
@@ -204,7 +209,7 @@ class Woods:
                 for level, each in enumerate(_drawn(kind.name, n)):
                     self._part[(k * SHAPES + n) * 3 + level] = total, len(each)
                     if len(each):
-                        self._reach[(k * SHAPES + n) * 3 + level] = np.linalg.norm(each[:, :3], axis=1).max() + 0.1  # leaves stir
+                        self._reach[(k * SHAPES + n) * 3 + level] = np.linalg.norm(each[:, :3], axis=1).max() + (0.7 if kind.name in WEEDS else 0.1)  # leaves stir
                     rows.append(each)
                     total += len(each)
         self._mesh = ctx.buffer(np.concatenate(rows).tobytes())

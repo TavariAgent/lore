@@ -33,7 +33,7 @@ LOOKS: Final[dict[str, tuple[str, Rgb]]] = {
     "amber": ("jewel", (240, 156, 32)), "quartz": ("jewel", (232, 222, 236)),
     "spectral hide": ("sheet", (120, 110, 226)), "frost hide": ("sheet", (188, 218, 240)), "infernal hide": ("sheet", (214, 84, 30)), "greens": ("leaf", (126, 190, 62)), "bandage": ("roll", (232, 224, 204)), "splint": ("splint", (168, 128, 82)),
     "hand torch": ("torch", (255, 170, 60)), "slime lantern": ("lamp", (110, 226, 170)), "crystal lantern": ("lamp", (255, 132, 54)),
-    "cotton": ("tuft", (236, 234, 224)), "wool": ("tuft", (226, 214, 190)), "cloth": ("cloth", (178, 150, 190)),
+    "seaweed": ("strands", (74, 104, 52)), "cotton": ("tuft", (236, 234, 224)), "wool": ("tuft", (226, 214, 190)), "cloth": ("cloth", (178, 150, 190)),
     "orthralite ore": ("ore", (120, 206, 112)), "instral ore": ("ore", (84, 108, 224)), "astral": ("ore", (255, 242, 186)), "resonium ore": ("ore", (202, 104, 246)),
     "void crystal": ("shard", (96, 62, 152)), "void dust": ("dust", (104, 72, 160)),
     **{f"{name} bar": ("bar", (round(red * 255), round(green * 255), round(blue * 255))) for name, (red, green, blue) in zip(TIERS[6:], STUFFS[6:], strict=True)},

@@ -292,9 +292,12 @@ def _bramble(d: Dice) -> Shape:
     return shape
 
 
+CORAL: Final = 10  # cells to a metre in all that stands in a reef
+
+
 def _coral(d: Dice) -> Shape:
     """Antlers of it out of one foot, each a little higher and thinner than the last."""
-    shape = Shape(16, skin=("coral", "sun coral", "sea fan")[d.roll(0, 2)])
+    shape = Shape(CORAL, skin=("coral", "sun coral")[d.roll(0, 1)])
     shape.solid.append((-5, -5, -8, 5, 5, 2))
     for _ in range(d.roll(4, 6)):
         x, y, z, half = d.roll(-4, 4), d.roll(-4, 4), 0, 2
@@ -305,6 +308,103 @@ def _coral(d: Dice) -> Shape:
             shape.solid.append((min(x, ex) - half, min(y, ey) - half, z, max(x, ex) + half, max(y, ey) + half, z + 2 * half))
             shape.solid.append((ex - half, ey - half, z, ex + half, ey + half, z + up + half))
             x, y, z, half = ex, ey, z + up, max(half - d.roll(0, 1), 1)
+    return shape
+
+
+def _brain(d: Dice) -> Shape:
+    """A dome, or two that have grown together."""
+    shape = Shape(CORAL, skin="brain coral")
+    for n in range(d.roll(1, 2)):
+        wide = d.roll(7, 13) - 3 * n
+        x, y, up = n * d.roll(8, 12), n * d.roll(-8, 8), wide * d.roll(85, 110) // 100
+        shape.solid += [(x - w, y - w, -4, x + w, y + w, up * tall // 100) for w, tall in ((wide, 45), (wide * 7 // 8, 75), (wide * 5 // 8, 100))]
+    return shape
+
+
+def _table(d: Dice) -> Shape:
+    """Plates on a stalk, each wider than the one below."""
+    shape, x, y, z = Shape(CORAL, skin="table coral"), 0, 0, -6
+    for n in range(d.roll(1, 3)):
+        up, wide, deep = z + d.roll(5, 9) + 4 * (n == 0), d.roll(7, 10) + 3 * n, d.roll(6, 9) + 3 * n
+        shape.solid += [(x - 2, y - 2, z, x + 2, y + 2, up), (x - wide, y - deep + 2, up, x + wide, y + deep - 2, up + 2), (x - wide + 3, y - deep, up, x + wide - 3, y + deep, up + 2)]
+        x, y, z = x + d.roll(-3, 3), y + d.roll(-3, 3), up + 1
+    return shape
+
+
+def _fan(d: Dice) -> Shape:
+    """Ribs that fork in one plane, across whatever flows by."""
+    shape = Shape(CORAL, skin="sea fan")
+    shape.solid.append((-2, -1, -6, 2, 1, 5))
+    for side in (-1, 1):
+        x, z = 0, 3
+        for _ in range(d.roll(3, 4)):
+            far, up = d.roll(3, 5), d.roll(5, 9)
+            ex = x + side * far
+            shape.solid += [(min(x, ex) - 1, -1, z, max(x, ex) + 1, 1, z + 2), (ex - 1, -1, z, ex + 1, 1, z + up + d.roll(4, 9))]
+            z += up * 2 // 3
+            x = ex - side * d.roll(1, 3)
+    shape.solid.append((-1, -1, 4, 1, 1, d.roll(20, 27)))
+    return shape
+
+
+def _sponge(d: Dice) -> Shape:
+    """Tubes side by side, each with a lip."""
+    shape = Shape(CORAL, skin="tube sponge")
+    for n in range(d.roll(4, 6)):
+        x, y, half, up = _WAYS[n % 4][0] * d.roll(3, 6), _WAYS[n % 4][1] * d.roll(3, 6), d.roll(2, 3), d.roll(7, 20)
+        shape.solid += [(x - half, y - half, -5, x + half, y + half, up), (x - half - 1, y - half - 1, up - 1, x + half + 1, y + half + 1, up + 1)]
+    return shape
+
+
+def _kelp(d: Dice) -> Shape:
+    """Stems from the bed of the sea toward the light, with blades all the way up. No taller than five and a half metres: where they begin it is deeper than that."""
+    shape = Shape(16, skin="kelp")
+    for _ in range(d.roll(4, 6)):
+        x, y, tall, turn = d.roll(-30, 30), d.roll(-30, 30), d.roll(44, 84), d.roll(0, 3)
+        shape.solid.append((x, y, -6, x + 1, y + 1, tall))
+        for n, z in enumerate(range(d.roll(6, 12), tall + 1, 7)):
+            (east, north), long, up = _WAYS[(turn + n + n // 2) % 4], d.roll(5, 9) * (tall + 30 - z // 2) // (tall + 30), d.roll(2, 3)
+            low_x, low_y = x + min(east * long, 0), y + min(north * long, 0)
+            shape.solid.append((low_x, low_y, z, low_x + max(abs(east) * long, 1), low_y + max(abs(north) * long, 1), z + up))
+    return shape
+
+
+def _seagrass(d: Dice) -> Shape:
+    """Blades three centimetres wide, some bent over at the tip."""
+    shape = Shape(32, skin="seagrass")
+    for _ in range(d.roll(15, 20)):
+        x, y, up, (east, north) = d.roll(-34, 34), d.roll(-34, 34), d.roll(12, 30), _WAYS[d.roll(0, 3)]
+        shape.solid.append((x, y, -4, x + 1 + abs(north), y + 1 + abs(east), up))
+        if d.roll(0, 1):
+            shape.solid.append((x + min(east * 5, 0), y + min(north * 5, 0), up - 1, x + max(east * 5, 1 + abs(north)), y + max(north * 5, 1 + abs(east)), up + 1))
+    return shape
+
+
+def _driftwood(d: Dice) -> Shape:
+    """A trunk the sea has had for a long time: no bark, its branches broken short, half in the sand. Low enough to step over."""
+    shape, half = Shape(16, skin="driftwood"), d.roll(4, 5)
+    x, y, far = -d.roll(20, 32), 0, d.roll(20, 36)
+    foot = x
+    while x < far:
+        on = min(x + d.roll(9, 15), far)
+        shape.solid.append((x - 1, y - half, -2, on, y + half, 2 * half - 2))
+        x, y, half = on, y + d.roll(-1, 1), max(half - d.roll(0, 1), 2)
+    for east, north in ((-3, 3), (-4, -2), (-2, 0)):  # what is left of its roots
+        shape.solid.append((foot + east - 1, north - 2 + d.roll(-2, 2), -2, foot + 2, north + 2, d.roll(4, 9)))
+    for _ in range(d.roll(1, 3)):
+        at, side, long = d.roll(foot + 10, far - 6), 1 if d.roll(0, 1) else -1, d.roll(5, 10)
+        shape.solid.append((at, min(side * long, 0), 1, at + 2, max(side * long, 0), 3))
+    return shape
+
+
+def _wrack(d: Dice) -> Shape:
+    """Seaweed that the sea threw out: ragged mats on the sand, and ribbons that hang out of them."""
+    shape = Shape(16, skin="kelp", leaf="wrack")
+    for _ in range(d.roll(4, 6)):
+        shape.leaves.append((d.roll(-9, 9), d.roll(-7, 7), d.roll(0, 1), d.roll(4, 7), 1))
+    for _ in range(d.roll(4, 6)):
+        x, y, long, side = d.roll(-9, 9), d.roll(-7, 7), d.roll(5, 9), d.roll(0, 1)
+        shape.solid.append((x, y, -1, x + (long if side else 1), y + (1 if side else long), d.roll(1, 2)))
     return shape
 
 
@@ -372,6 +472,22 @@ def shapes(kind: str) -> tuple[Shape, ...]:
                 shape = _crystals(d, kind)
             case "coral":
                 shape = _coral(d)
+            case "brain coral":
+                shape = _brain(d)
+            case "table coral":
+                shape = _table(d)
+            case "fan coral":
+                shape = _fan(d)
+            case "tube sponge":
+                shape = _sponge(d)
+            case "kelp":
+                shape = _kelp(d)
+            case "seagrass":
+                shape = _seagrass(d)
+            case "driftwood":
+                shape = _driftwood(d)
+            case "wrack":
+                shape = _wrack(d)
             case "ledge":
                 shape = _crag(d, 8 + len(made) % ROCKS * 2, 3)  # each larger than the last, from two metres across to four
             case "crag":

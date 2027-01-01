@@ -30,7 +30,7 @@ from .life import POINT, Life
 from .planet import apart
 from .ring import STEPS_PER_M
 from .terrain import SEA_LEVEL
-from .things import (BERRIES, FLASK, FULL_FLASK, GREENS, HERB, ICE, MUSHROOM, PICK, RAW_MEAT, ROAST_MEAT, STEW, best, broken, count, exchange, receive, tier_of, wear_down, chosen,
+from .things import (BERRIES, FLASK, FULL_FLASK, GREENS, HERB, ICE, MUSHROOM, PICK, RAW_MEAT, ROAST_MEAT, SEAWEED, STEW, best, broken, count, exchange, receive, tier_of, wear_down, chosen,
                      with_more)
 from .weather import CEILING, SNOWS, STRENGTH, Omen, over, shelter
 
@@ -84,7 +84,7 @@ class Food:
 
 
 FOODS: Final = {
-    BERRIES: Food(2, 2, worth=70), MUSHROOM: Food(3, 1, 3, worth=60), HERB: Food(1, 1, -15, worth=90), GREENS: Food(4, 3, -6, worth=90), RAW_MEAT: Food(6, 0, 14, worth=40),
+    BERRIES: Food(2, 2, worth=70), MUSHROOM: Food(3, 1, 3, worth=60), HERB: Food(1, 1, -15, worth=90), GREENS: Food(4, 3, -6, worth=90), SEAWEED: Food(4, 0, -4, worth=80), RAW_MEAT: Food(6, 0, 14, worth=40),
     ROAST_MEAT: Food(18, 0, worth=65), STEW: Food(35, 18, -15, 15, worth=100), FULL_FLASK: Food(0, 20), ICE: Food(0, 6, 0, -15)}
 
 

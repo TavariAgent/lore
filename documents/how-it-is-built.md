@@ -136,7 +136,7 @@ Nobody but an admin puts anything down there: `crafts.may_build` says so, to the
 
 ### Under the sea
 
-`plants._below` picks what stands on the bed, down to 500 m: coral in reefs while there is light, and ore. All of it gets richer down to `RICH_M`.
+`plants._below` picks what stands on the bed, down to 500 m: five sorts of coral in reefs while there is light, seaweed where there is no reef, by the same noise upside down, and ore. Ore gets richer down to `RICH_M`, and coral a little. What is in `WEEDS` sways as a whole: the vertex shader leans it by its height. On a beach, below 2 m, `plants._washed_up` picks what the sea has left.
 
 ### Starts
 

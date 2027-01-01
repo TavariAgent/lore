@@ -32,7 +32,7 @@ MATERIALS: Final = (
     "cotton", "wool", "cloth",
     "orthralite ore", "instral ore", "astral", "resonium ore", "void crystal", "void dust",
     "orthralite bar", "instral bar", "mistral bar", "orichalcum bar", "resonium bar", "astral-steel bar", "darksteel bar",
-    "hand torch", "slime lantern", "crystal lantern")  # new ones go last: a bag in a save knows them by number
+    "hand torch", "slime lantern", "crystal lantern", "seaweed")  # new ones go last: a bag in a save knows them by number
 (NOTHING, WOOD, STICK, FIBRE, STONE, FLINT, HERB, MUSHROOM, BERRIES, HIDE, BONE, JELLY, EARTH, COAL, COPPER_ORE, TIN_ORE, IRON_ORE,
  MITHRIL_ORE, PLANK, CORD, LEATHER, BRICK, CHARCOAL, COPPER, BRONZE, IRON, STEEL, MITHRIL, ARROW, RED, GREEN, BLUE, EMBER_GLASS,
  TIDE_GLASS, MOSS_GLASS, VOLCANIC, GLASS, CRUCIBLE, MOLTEN, BOAT, ENGINE, LAMP,
@@ -45,7 +45,7 @@ MATERIALS: Final = (
  COTTON, WOOL, CLOTH,
  ORTHRALITE_ORE, INSTRAL_ORE, ASTRAL, RESONIUM_ORE, VOID_CRYSTAL, VOID_DUST,
  ORTHRALITE, INSTRAL, MISTRAL, ORICHALCUM, RESONIUM, ASTRAL_STEEL, DARKSTEEL,
- HAND_TORCH, SLIME_LANTERN, CRYSTAL_LANTERN) = range(len(MATERIALS))
+ HAND_TORCH, SLIME_LANTERN, CRYSTAL_LANTERN, SEAWEED) = range(len(MATERIALS))
 
 LININGS: Final = (SPECTRAL_HIDE, FROST_HIDE, INFERNAL_HIDE)  # what may be worked into a piece as it is made: see gems.forged
 
@@ -419,4 +419,6 @@ GIVES: Final[dict[str, tuple[tuple[int, int, int], ...]]] = {
     "amber": ((AMBER, 1, 3), (COAL, 1, 3)), "quartz": ((QUARTZ, 1, 3), (STONE, 2, 4)), "void": ((VOID_CRYSTAL, 1, 3), (STONE, 2, 4)),
     "crust": ((STONE, 5, 9), (FLINT, 0, 2)), "ledge": ((STONE, 6, 10), (FLINT, 0, 2)), "crag": ((STONE, 20, 30), (FLINT, 2, 5)), "tor": ((STONE, 44, 60), (FLINT, 4, 9)),
     "greens": ((GREENS, 2, 4),), "bramble": ((BERRIES, 3, 7), (STICK, 0, 2)),
-    "coral": ((BONE, 1, 3), (STONE, 0, 2)), "cotton": ((COTTON, 2, 5),)}
+    "cotton": ((COTTON, 2, 5),),
+    **dict.fromkeys(("coral", "brain coral", "table coral", "fan coral"), ((BONE, 1, 3), (STONE, 0, 2))), "tube sponge": ((FIBRE, 2, 4),),
+    "driftwood": ((WOOD, 3, 6), (STICK, 1, 3)), "wrack": ((SEAWEED, 1, 3),), "seagrass": ((FIBRE, 1, 3),), "kelp": ((SEAWEED, 2, 5),)}

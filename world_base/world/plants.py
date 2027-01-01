@@ -45,11 +45,15 @@ KINDS: Final = (
     Kind("timber", 1), Kind("rail", 1), Kind("lantern", 1), Kind("sulfur", 18, "pick", 1),
     Kind("amber", 36, "pick", 2), Kind("quartz", 44, "pick", 2),
     Kind("greens", 1), Kind("bramble", 2), Kind("coral", 7), Kind("cotton", 2),
-    Kind("void", 64, "pick", 3), Kind("crust", 18, "pick", 1), Kind("ledge", 20, "pick", 1), Kind("crag", 70, "pick", 1), Kind("tor", 130, "pick", 1))  # timber, rail and lantern stand in old mines: nobody takes those
+    Kind("void", 64, "pick", 3), Kind("crust", 18, "pick", 1), Kind("ledge", 20, "pick", 1), Kind("crag", 70, "pick", 1), Kind("tor", 130, "pick", 1),
+    Kind("driftwood", 9, "axe"), Kind("wrack", 1), Kind("seagrass", 1), Kind("kelp", 2),
+    Kind("brain coral", 7), Kind("table coral", 7), Kind("fan coral", 4), Kind("tube sponge", 3))  # timber, rail and lantern stand in old mines: nobody takes those
 BY_NAME: Final = {kind.name: i for i, kind in enumerate(KINDS)}
 # These are part of the rock they stand on, from small to large. The first is a patch of small jagged blocks, and nine tenths of every cliff are covered with it. On that lie the others,
 # the larger the rarer.
 CLIFFS: Final = ("crust", "ledge", "crag", "tor")
+
+WEEDS: Final = ("kelp", "seagrass")  # these sway with the sea
 
 # What stands in a biome, as chances of 256: one tree at most, then twice one small thing at most.
 _TREES: Final[dict[Biome, tuple[tuple[str, int], ...]]] = {
@@ -73,6 +77,14 @@ TREE_LINE_M: Final = 3200  # nothing with leaves above this
 _SEA_ORES: Final = (("copper", 14, 3), ("tin", 12, 3), ("iron", 16, 15), ("mithril", 3, 250))
 RICH_M: Final = 60
 CORAL_M: Final = (50, 110)  # it thins out over these: too little light
+# Which coral it is, of 16, in good light and below `DIM_M`, where those are at home that live on what drifts by.
+_CORALS: Final = (("coral", 6), ("brain coral", 3), ("table coral", 4), ("fan coral", 2), ("tube sponge", 1))
+_DIM_CORALS: Final = (("coral", 4), ("brain coral", 2), ("fan coral", 6), ("tube sponge", 4))
+DIM_M: Final = 30
+# Seaweed stands where there is no reef: grass in the shallows, and from where there is room for it to stand, kelp in forests.
+GRASS_M: Final = 14
+KELP_M: Final = (7, 45)
+BEACH: Final = 2 * STEPS_PER_M  # below this there is only what the sea has left behind, and most of it lies near the water
 BOULDERS: Final = 4  # chances of 256 on rocky land. There were ten times as many, and the faces of cliffs are drawn instead: see `bluff` in view/shaders.py
 BARE: Final = 40  # and of so many of those spots nothing else makes use
 CLIFF: Final = STEPS_PER_M << QUAD_BITS - 10  # a quad that climbs this much is at 45 degrees. From there on there is only ore, and two degrees on it is a cliff
@@ -156,7 +168,7 @@ def plot(seed: int, across: int, along: int) -> Plot:
                 z = c00 + (over * u + up * v >> QUAD_BITS)  # the same two triangles as ground.py
                 steep = max(c00, c10, c01, c11) - min(c00, c10, c01, c11)
                 if z < 0 and not water[a, b]:
-                    kind = _below(place, roll & 0xFF, -z, steep, int(reefs[a, b]))
+                    kind = _below(place, roll & 0xFF, -z, steep, int(reefs[a, b]), roll >> 50)
                 elif z < int(water[a, b]) + STEPS_PER_M // 8:
                     continue  # nothing grows in a lake
                 else:
@@ -238,8 +250,8 @@ def _ore(fine: int, z: int) -> str | None:
 
 
 def _what(place: int, luck: int, z: int, steep: int, humidity: int, wild: int, more: int, bare: bool = False, cliff: bool = False) -> str | None:
-    if z < 2 * STEPS_PER_M:
-        return None
+    if z < BEACH:
+        return _washed_up(place, luck, z, steep)
     biome = by_humidity(humidity)
     if z < 20 * STEPS_PER_M and humidity >= terrain.MILD:
         biome = Biome.SWAMP
@@ -263,7 +275,16 @@ def _what(place: int, luck: int, z: int, steep: int, humidity: int, wild: int, m
     return _pick(_SMALL[biome], luck)
 
 
-def _below(place: int, luck: int, deep: int, steep: int, reef: int) -> str | None:
+def _washed_up(place: int, luck: int, z: int, steep: int) -> str | None:
+    """And on a beach."""
+    if steep > 3 * STEPS_PER_M:
+        return None
+    if place == 0:
+        return "driftwood" if luck < 12 else None
+    return "wrack" if luck < (70 if 2 * z < BEACH else 14) else None
+
+
+def _below(place: int, luck: int, deep: int, steep: int, reef: int, more: int = 0) -> str | None:
     """And on the bed of the sea. The deeper the richer, but breath is short, and coral wants some light."""
     if deep < 2 * STEPS_PER_M or steep > 6 * STEPS_PER_M:
         return None
@@ -272,5 +293,12 @@ def _below(place: int, luck: int, deep: int, steep: int, reef: int) -> str | Non
         return _pick(tuple((name, chance * rich >> 8) for name, chance, under in _SEA_ORES if deep >= under * STEPS_PER_M), luck)
     first, last = (at * STEPS_PER_M for at in CORAL_M)
     light = min(max(last - deep, 0), last - first) * 256 // (last - first)
-    much = 8 + max(reef, 0) * 420 // ONE  # it stands in reefs, with little between them
-    return "coral" if luck < min(much, 230) * rich * light >> 16 else None
+    much = 8 + max(reef, 0) * 900 // ONE  # it stands in reefs, with little between them
+    if luck < min(much, 230) * (128 + rich // 2) * light >> 16:
+        return _pick(_CORALS if deep < DIM_M * STEPS_PER_M else _DIM_CORALS, more & 15)
+    meadow = min(max(-reef, 0) * 700 // ONE, 200)
+    if 255 - luck >= meadow:
+        return None
+    if KELP_M[0] * STEPS_PER_M <= deep < KELP_M[1] * STEPS_PER_M and (more >> 4 & 3 or deep >= GRASS_M * STEPS_PER_M):
+        return "kelp"
+    return "seagrass" if deep < GRASS_M * STEPS_PER_M else None

@@ -704,7 +704,7 @@ water.
 mithril sit **in the walls of caves**: look in ravines and mountains, where the caves are. Shallow caves are rich, and gems need 25 m of rock overhead. In the open there is only a piece here and there, on mountains, in ravines and by lakes. Any pick will do for coal, copper and tin, stone
 or better for iron, bronze or better for mithril. What you take is back after an hour and a half. Creatures leave hide, bone and jelly.
 
-**Under the sea** coral and ore stand on the bed, from 2 m down and more of it the deeper you go. Coral comes off by hand, and gives bone and sometimes stone. Look for a place 10 to 15 m deep: that leaves breath to work with.
+**Under the sea** coral and ore stand on the bed, from 2 m down and more of it the deeper you go. Coral comes off by hand, and gives bone and sometimes stone, a tube sponge fibre. Where there is no reef there is seaweed: seagrass down to 14 m gives fibre, and kelp, in forests from 7 m to 45 m, gives seaweed. Seaweed can be eaten and does not keep for long. More of it lies on beaches, with driftwood that gives wood and sticks without an axe. Look for a place 10 to 15 m deep: that leaves breath to work with.
 
 **K** shows what can be made, and at an anvil or a bench one metal at a time: click the one you want. A recipe turns up once you have held the first thing in it. By hand you make planks, sticks, cord, arrows and wooden gear, axe, pick and shovel among it. A branch or two gives the wood for the first axe.
 For the rest, build:

@@ -2,6 +2,15 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.25
+
+It does not play with older releases.
+
+- **Beaches are no longer bare.** The sea leaves driftwood on them, bleached and broken, and heaps of seaweed, most of it near the water. Both can be taken: driftwood for wood and sticks, by hand or faster with an axe.
+- **Seaweed under water.** Seagrass stands in the shallows down to 14 m. From 7 m to 45 m there are forests of kelp, up to five metres tall, and all of it sways with the sea.
+- **Five sorts of coral instead of one:** antlers, domes, tables, fans and tube sponges. They are larger, and stand close together in reefs. Below 30 m there are more fans and sponges.
+- **Seaweed is a new thing to carry.** It can be eaten as it is, and does not keep for long. Sponges and seagrass give fibre.
+
 ## 0.4.24
 
 It does not play with older releases.

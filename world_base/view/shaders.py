@@ -2241,7 +2241,7 @@ WOOD_VERTEX: Final = """
 #version 330 core
 in vec3 in_position;
 in vec3 in_normal;
-in vec2 in_look;        // how open to the sky, and 2 more for a leaf; which picture
+in vec2 in_look;        // how open to the sky, and 2 more for a leaf; which picture. 4 more for what sways under water
 in vec4 in_spot;        // where its foot is, and its quarter turns, with 4 more where no sky reaches. A 64th for each of its rank.
 uniform vec3 shift;     // from the camera to where the spots are counted from
 uniform mat3 view;
@@ -2261,8 +2261,10 @@ vec2 turned(vec2 at, int turn) {
 }
 void main() {
     int turn = int(in_spot.w + 0.5) & 3;
-    bool leaf = in_look.x > 1.9;
-    v_open = leaf ? in_look.x - 2.0 : in_look.x;
+    bool weed = in_look.x > 3.9;
+    float look = weed ? in_look.x - 4.0 : in_look.x;
+    bool leaf = look > 1.9;
+    v_open = leaf ? look - 2.0 : look;
     int more = int(in_spot.w + 0.5);
     if ((more & 4) != 0) v_open *= 0.06;
     v_layer = floor(in_look.y);
@@ -2273,6 +2275,7 @@ void main() {
     v_cell = in_position - in_normal * 0.01;
     v_side = in_normal;
     if (leaf) at += vec3(0.035, 0.03, 0.02) * sin(time * vec3(1.3, 1.1, 1.7) + dot(foot.xy, vec2(0.7, 0.9)) + in_position.z * 1.5);
+    if (weed) at.xy += at.z * vec2(0.11, 0.08) * sin(time * vec2(0.55, 0.43) + dot(in_spot.xy, vec2(0.21, 0.17)));     // the sea leans on it, all of one plant alike
     v_flat = foot + at;
     v_normal = vec3(turned(in_normal.xy, turn), in_normal.z);
     vec3 eye = view * v_flat;
@@ -2291,7 +2294,7 @@ WOOD_FRAGMENT: Final = (
     + """
 uniform sampler2DArray skins;
 uniform sampler2DArray forms;   // of each picture how it leans, how high it stands, how it shines: see skins.py
-uniform vec3 suits[48];         // and of each how often it repeats in a metre, how tall its relief is, and how much it glows
+uniform vec3 suits[64];         // and of each how often it repeats in a metre, how tall its relief is, and how much it glows
 uniform bool deep;
 centroid in vec3 v_flat;
 centroid in vec3 v_normal;

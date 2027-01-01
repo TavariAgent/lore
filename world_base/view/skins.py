@@ -45,11 +45,15 @@ SKINS: Final[dict[str, tuple[tuple[int, int, int], float, str, tuple[int, int, i
     "barred": ((255, 96, 76), 0.05, "g", (255, 205, 190), 0),
     "coral": ((224, 92, 104), 0.20, "o", (255, 176, 160), 18), "sun coral": ((236, 158, 62), 0.20, "o", (255, 222, 140), 18),
     "sea fan": ((138, 82, 176), 0.20, "o", (206, 160, 232), 18),
+    "brain coral": ((178, 168, 84), 0.26, "o", (112, 116, 58), 26), "table coral": ((96, 148, 158), 0.20, "o", (176, 214, 206), 16), "tube sponge": ((226, 190, 70), 0.20, "o", (160, 112, 44), 16),
+    "kelp": ((112, 122, 44), 0.24, "h", (156, 152, 66), 14), "seagrass": ((72, 138, 74), 0.20, "v", (118, 176, 92), 12),
+    "driftwood": ((176, 164, 146), 0.20, "w", (136, 122, 104), 14), "wrack": ((84, 76, 38), 0.32, "l", (122, 112, 54), 18),
     "cotton": ((238, 236, 226), 0.10, "o", (255, 255, 252), 20),
     "grain": ((146, 104, 62), 0.10, "w", (112, 76, 42), 10), "grain up": ((146, 104, 62), 0.10, "u", (112, 76, 42), 10), "paint": ((240, 228, 200), 0.05, "", (240, 228, 200), 0),
     "marked": ((255, 196, 72), 0.05, "g", (255, 236, 170), 0), "held": ((214, 246, 255), 0.05, "g", (255, 255, 255), 0),
 }
 METALS: Final = "metal", "iron plate", "steel plate"  # these ring
+MOST: Final = 64  # as many as `suits` in view/shaders.py has room for
 LAYER: Final = {name: i for i, name in enumerate(SKINS)}
 
 
@@ -68,7 +72,7 @@ FORMS: Final[dict[str, Form]] = {
     "metal": Form(0.008, 0.85), "earth": Form(0.04), "basalt": Form(0.05, 0.35), "diamond": Form(0.01, 1.0, 0.22), "ruby": Form(0.01, 1.0, 0.30),
     "sapphire": Form(0.01, 1.0, 0.30), "emerald": Form(0.01, 1.0, 0.26), "lamp": Form(0.0, 0.0, 0.55), "sulfur": Form(0.05, 0.5, 0.04),
     "amber": Form(0.05, 1.0, 0.10), "quartz": Form(0.01, 1.0, 0.16), "void": Form(0.01, 1.0, 0.30), "iron plate": Form(0.02, 0.6), "steel plate": Form(0.02, 0.9),
-    "coral": Form(0.02, 0.3), "sun coral": Form(0.02, 0.3), "sea fan": Form(0.02, 0.3), "marked": Form(0.0, 0.0, 0.45), "barred": Form(0.0, 0.0, 0.30), "held": Form(0.0, 0.0, 0.55)}
+    "coral": Form(0.02, 0.3), "sun coral": Form(0.02, 0.3), "sea fan": Form(0.02, 0.3), "brain coral": Form(0.03, 0.25), "table coral": Form(0.02, 0.3), "tube sponge": Form(0.02, 0.2), "driftwood": Form(0.02, 0.1), "marked": Form(0.0, 0.0, 0.45), "barred": Form(0.0, 0.0, 0.30), "held": Form(0.0, 0.0, 0.55)}
 BOUGHT: Final = {  # by skin: which of the pack's it is, and over how many metres one goes. Names are those of kit.TILES
     "bark": ("bark", 1.5), "stone": ("granite", 2.0), "crag": ("strata", 5.0), "wood": ("planks", 1.5), "brick": ("blocks", 2.0), "thatch": ("thatch", 1.5), "metal": ("hammered", 1.0),
     "earth": ("pebbles", 2.0), "basalt": ("cooled", 2.0), **{ore: ("granite", 2.0) for ore in ("coal", "copper", "tin", "iron", "mithril", "sulfur", "amber")}}
@@ -207,4 +211,4 @@ def pages(kit: Kit | None = None) -> tuple[bytes, bytes, bytes]:
             colours.append(np.asarray(_larger(own)).tobytes())
             reliefs.append(_relief(wide, form, metres, np.asarray(_larger(spots * 255)) > 0 if flecked else None).tobytes())
         suits.append((1 / metres, form.tall, form.glow))
-    return b"".join(colours), b"".join(reliefs), np.array(suits + [(1.0, 0.0, 0.0)] * (48 - len(suits)), dtype=np.float32).tobytes()
+    return b"".join(colours), b"".join(reliefs), np.array(suits + [(1.0, 0.0, 0.0)] * (MOST - len(suits)), dtype=np.float32).tobytes()
