@@ -16,6 +16,7 @@ from world_base.view.scene import aim  # noqa: E402
 from world_base.world.figures import BODIES, CREATURES, HORN, METAL, Box, Part  # noqa: E402
 from world_base.world.life import POINT, SPECIES, Life  # noqa: E402
 from world_base.world.quests import QUESTS, current  # noqa: E402
+from world_base.world.things import COAT, gear  # noqa: E402
 
 EVERYONE = (*BODIES, *CREATURES)
 HELMET = Part("helmet", (0, 0, 22), (Box(-4, -4, 26, 4, 4, 30, METAL),), "head")
@@ -108,7 +109,7 @@ def test_quests_turn_up_and_go():
     assert [quest.name for quest in current(life)] == ["Complete the Counter"]
     life.cornered = life.countered = 1
     assert [quest.name for quest in current(life)] == ["Behind the Shield", "Empty Pockets"]
-    life.found, life.woodcutting, life.building, life.worn = (1 << 30) - 1, 1, 1, (142,)  # and everything that is made by hand
+    life.found, life.woodcutting, life.building, life.worn = (1 << 30) - 1, 1, 1, (gear(COAT, 2),)  # and everything that is made by hand
     life.blocked, life.trapping = 1, 20 * POINT
     assert [quest.name for quest in current(life)] == ["No Way Out"]
     life.health = 1

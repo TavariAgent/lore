@@ -16,7 +16,7 @@ from functools import lru_cache
 from typing import Final
 
 from .life import SPECIES
-from .things import plain
+from .things import family_of, plain, tier_of
 
 type Colour = tuple[float, float, float]
 type Spot = tuple[float, float, float]
@@ -218,8 +218,8 @@ def armed(body: Figure, held: int, tier: int, shield: int, worn: tuple[int, ...]
     worn = tuple(plain(thing) for thing in worn)
     parts = [right, left or (SHIELD_PART if shield >= 0 else _EMPTY_LEFT)]
     for thing in worn:
-        parts += (WORN_PARTS if (thing - 100) % 10 else ROBES).get((thing - 100) // 10, ())
-    best = max([shield, *((thing - 100) % 10 for thing in worn)], default=0)
+        parts += (WORN_PARTS if tier_of(thing) else ROBES).get(family_of(thing), ())
+    best = max([shield, *(tier_of(thing) for thing in worn)], default=0)
     own = [((c >> 16) / 255, (c >> 8 & 255) / 255, (c & 255) / 255) for c in colours[:8]] or list(body.palette[:8])
     own += list(body.palette[len(own):8])
     palette = (*own, STUFFS[max(tier, 0)], STUFFS[max(best, 0)], GEMS.get(held, (0.9, 0.9, 0.9)))

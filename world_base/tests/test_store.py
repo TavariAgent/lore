@@ -135,7 +135,49 @@ def test_a_world_of_0_3_6_goes_on_with_its_people_and_pieces(tmp_path):
     life.bleeding = server.guests[link.number].person.life.bleeding = 33  # and what is new is written down, too
     server.close()
     again = Store(SEED, tmp_path)
-    assert again._db.execute("PRAGMA user_version").fetchone() == (2,) and again.find("Ada")[1].bleeding == 33 and len(again.works()) == 7
+    assert again._db.execute("PRAGMA user_version").fetchone() == (stores.SAVE,) and again.find("Ada")[1].bleeding == 33 and len(again.works()) == 7
+
+
+def test_gear_of_a_world_from_before_there_was_room_is_what_it_was(tmp_path):
+    """Until save 2 gear began at 100. Every piece gets its new number, once, wherever it lies."""
+    import json
+
+    from world_base.world import things
+    from world_base.world.life import Life
+    from world_base.world.things import GEAR, MAGICAL, Make, Mod, Set, gear
+    from world_base.world.works import BY_NAME, Work
+    sword = Make(gear(things.SWORD, 3), MAGICAL, 2, (Set(1, 3, 9),), 40, (Mod(1, 60),)).number
+    coat, orb = gear(things.COAT, 4), Make(gear(things.ORB, 0), MAGICAL).number
+    bag = (things.PLANK, 300, things.CLOTH, 1000, coat, 1, orb, 1, sword, 2)  # as many of a thing as gear has numbers
+    chest = Work(7, BY_NAME["chest"], 1, 2, 3, 0, 9, (things.STONE, 150, sword, 1), True)
+    store = Store(SEED, tmp_path)
+    for name in ("Ada", "Eve"):
+        store.leave(name, Body(1, 2, 3), Life(bag=bag, worn=(coat,), picked=(things.unworn(sword),), orb=orb))
+    store.build(7, chest)
+
+    def before(thing):
+        return thing - GEAR + 100 if thing >= GEAR else thing
+
+    with store._db:  # as 0.4.7 would have written it
+        for name in ("Ada", "Eve"):
+            x, y, z, life = store._db.execute("SELECT x, y, z, life FROM people WHERE name = ?", (name,)).fetchone()
+            life = json.loads(life)
+            life |= {"bag": [part if n % 2 else before(part) for n, part in enumerate(life["bag"])], "orb": before(orb)}
+            life |= {each: [before(thing) for thing in life[each]] for each in ("worn", "picked")}
+            text = json.dumps(life)
+            store._db.execute("UPDATE people SET life = ?, seal = ? WHERE name = ?", (text, store._sealed(name, x, y, z, text) if name == "Ada" else "no seal", name))
+        what = json.loads(store._db.execute("SELECT what FROM works").fetchone()[0])
+        store._db.execute("UPDATE works SET what = ?", (json.dumps(what | {"bag": [things.STONE, 150, before(sword), 1]}),))
+        store._db.execute("PRAGMA user_version = 2")
+    store.close()
+
+    for _ in range(2):  # and the second time nothing moves
+        store = Store(SEED, tmp_path)
+        life = store.find("Ada")[1]
+        assert (life.bag, life.worn, life.picked, life.orb) == (bag, (coat,), (things.unworn(sword),), orb) and not store.broken
+        assert store.find("Eve")[1].bag == bag and store.broken == ["Eve"]  # whoever had meddled is still found out
+        assert store.works() == [chest] and things.called(life.worn[0]) == "Steel coat"
+        store.close()
 
 
 def test_what_was_poured_before_there_was_a_word_for_it(tmp_path):

@@ -18,7 +18,7 @@ from world_base.world.store import Store
 from world_base.world.things import (ARROW, CORD, IRON, MOST, PLANK, RECIPES, RED, STICK, STONE, STUFF, WOOD, count, gear, pairs, real,
                                      softened, with_more)
 from world_base.world.works import BY_NAME, LOCK, PIECES, numbered, settled, solid_boxes
-from world_base.world.wire import pack, unpack
+from world_base.world.wire import Garbled, pack, unpack
 
 
 def way(east, north, up=0):
@@ -120,6 +120,19 @@ def test_a_newcomer_sees_what_was_taken_and_built():
     settle(table, who)
     late, _ = table.sit()
     assert plant.name in late.ground.taken and late.ground.works.all == who.ground.works.all and late.ground.works.all
+
+
+def test_there_are_numbers_for_many_more_materials():
+    """Five hundred kinds of things and more, and no piece of gear is taken for one of them, nor the other way round."""
+    assert things.GEAR >= 500 and len(things.MATERIALS) < things.GEAR
+    every = [gear(family, tier) for family in range(len(things.FAMILIES)) for tier in range(10)]
+    assert len(set(every)) == len(every) and min(every) == things.GEAR
+    assert all((things.family_of(thing), things.tier_of(thing), things.plain(thing)) == ((thing - things.GEAR) // 10, thing % 10, thing) for thing in every)
+    assert not any(real(thing) for thing in range(len(things.MATERIALS), things.GEAR))  # nothing there yet
+    last, life = things.GEAR - 1, things.Life()
+    assert things.receive(life, last, 3) == 3 and things.family_of(last) == -1 and life.found >> last & 1 and unpack(pack(life)) == life  # whoever found the last of them still gets through the door
+    with pytest.raises(Garbled, match="too large"):
+        unpack(pack(1 << 8 * 126))
 
 
 def test_a_wall_goes_up_and_stops_people():

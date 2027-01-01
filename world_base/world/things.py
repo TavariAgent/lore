@@ -1,6 +1,6 @@
 """What people carry, what it is made of, and what it is made into.
 
-A thing is a number. Below 100 it is a material. From 100 on it is gear: a family, and how good the stuff is that
+A thing is a number. Below 1,000 it is a material. From 1,000 on it is gear: a family, and how good the stuff is that
 it was made of. What sets one sword apart from the next, its magic, the gems in it and how worn it is, stands in the
 higher bits of the same number, see `Make`. A bag is a row of numbers, a thing and how many of it by turns, and part of a player's sealed state,
 so nobody can have what they did not come by.
@@ -43,7 +43,7 @@ MATERIALS: Final = (
 
 LININGS: Final = (SPECTRAL_HIDE, FROST_HIDE, INFERNAL_HIDE)  # what may be worked into a piece as it is made: see gems.forged
 
-GEAR: Final = 100
+GEAR: Final = 1000  # until save 2 it was 100: see store.py
 TIERS: Final = ("wooden", "stone", "bronze", "iron", "steel", "mithril")  # and for armour the first is cloth, the second leather
 STUFF: Final = (PLANK, STONE, BRONZE, IRON, STEEL, MITHRIL)
 WORTH: Final = (60, 80, 100, 130, 165, 215)  # percent of what bronze does
@@ -68,6 +68,7 @@ _GEMS_AT, _GEM_BITS, _WEAR_AT, _WEAR_BITS = _PLAIN + 5, 12, _PLAIN + 5 + 36, 14
 _MODS_AT, _MOD_BITS = _WEAR_AT + _WEAR_BITS, 14
 MOST_MODS: Final = 11
 _ALL: Final = _MODS_AT + _MOD_BITS * MOST_MODS
+assert len(MATERIALS) <= GEAR and GEAR + 10 * len(FAMILIES) <= 1 << _PLAIN and len(TIERS) <= 10
 
 
 class Set(NamedTuple):

@@ -741,7 +741,7 @@ In `world_base/world`, which never needs a GPU (`world_base/view` does):
 
 ## Things
 
-`things.py`. A thing is a number: below 100 a material, from 100 on gear, which is a family times ten and a tier. So the menus, the
+`things.py`. A thing is a number: below 1,000 a material, from 1,000 on gear, which is a family times ten and a tier. So the menus, the
 pictures and the bodies all read the same number, and a new tier or family is one word in a tuple.
 
 - **A bag** is a row of numbers, thing and count by turns, inside `Life`, so it is under the seal with everything else. Nobody can have

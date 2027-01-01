@@ -10,6 +10,7 @@ from dataclasses import fields, is_dataclass
 from typing import Any, Final, cast
 
 DEEPEST: Final = 12  # rows within rows
+LONGEST: Final = 126  # bytes of one whole number. `Life.found` has a bit for each of a thousand materials
 _NONE, _TRUE, _FALSE, _INT, _FLOAT, _TEXT, _ROW, _LIST, _MADE, _BYTES = range(10)
 _SMALL: Final = 64  # from here on the byte is itself a number, from -32 up
 _CARRIED: Final[list[type]] = []
@@ -159,7 +160,7 @@ class _Reader:
                 return tag == _TRUE
             case 3:
                 size = self.take(1)[0]
-                if not 0 < size <= 33:
+                if not 0 < size <= LONGEST:
                     raise Garbled("a number too large")
                 return int.from_bytes(self.take(size), "little", signed=True)
             case 4:

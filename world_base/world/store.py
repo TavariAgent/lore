@@ -30,6 +30,7 @@ from .kinds import KINDS
 from .life import KEPT, Life
 from .pools import Pool
 from .surface import GENERATOR_VERSION
+from .things import GEAR
 from .works import PIECES, Lot, Work
 
 
@@ -39,7 +40,8 @@ def saves_at(asked: str) -> Path:
 
 
 SAVES: Final = saves_at(os.environ.get("LORE_SAVES", ""))
-SAVE: Final = 2  # what is written, and how. It goes up when an older release would no longer read all of it: a new kind of thing, a new field of a life
+SAVE: Final = 3  # what is written, and how. It goes up when an older release would no longer read all of it: a new kind of thing, a new field of a life
+_GEAR_WAS: Final = 100  # where gear began until save 2
 
 _TABLES: Final = """
 CREATE TABLE IF NOT EXISTS holes (
@@ -165,8 +167,33 @@ class Store:
         if not any(row[1] == "level" for row in self._db.execute("PRAGMA table_info(pools)")):
             self._db.execute("ALTER TABLE pools ADD COLUMN level INTEGER NOT NULL DEFAULT 0")
             self._db.execute("ALTER TABLE pools ADD COLUMN molten INTEGER NOT NULL DEFAULT 0")
-        if number < SAVE:
-            self._db.execute(f"PRAGMA user_version = {SAVE}")
+        with self._db:  # both or neither, or it would be moved twice
+            if number < 3:
+                self._make_room()
+            if number < SAVE:
+                self._db.execute(f"PRAGMA user_version = {SAVE}")
+
+    def _make_room(self) -> None:
+        """Gear begins higher up than it did, so that there are numbers for more materials. Every piece in this world gets its new one."""
+        def moved(thing: int) -> int:
+            return thing + GEAR - _GEAR_WAS if thing >= _GEAR_WAS else thing
+
+        def bag(held: list[int]) -> list[int]:
+            return [part if n % 2 else moved(part) for n, part in enumerate(held)]
+
+        for name, x, y, z, old, seal in self._db.execute("SELECT name, x, y, z, life, seal FROM people WHERE life IS NOT NULL").fetchall():
+            life: dict[str, Any] = json.loads(old)
+            life["bag"], life["orb"] = bag(life.get("bag", [])), moved(life.get("orb", 0))
+            for each in ("worn", "picked"):
+                life[each] = [moved(thing) for thing in life.get(each, [])]
+            now = json.dumps(life)
+            # Whose seal was broken keeps a broken one.
+            fits = seal and seal == self._sealed(name, x, y, z, old)
+            self._db.execute("UPDATE people SET life = ?, seal = ? WHERE name = ?", (now, self._sealed(name, x, y, z, now) if fits else seal, name))
+        for number, what in self._db.execute("SELECT number, what FROM works").fetchall():
+            work: dict[str, Any] = json.loads(what)
+            if work.get("bag"):
+                self._db.execute("UPDATE works SET what = ? WHERE number = ?", (json.dumps(work | {"bag": bag(work["bag"])}), number))
 
     def holes(self) -> list[Removal]:
         """Every hole ever made here, oldest first."""
