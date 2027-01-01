@@ -174,6 +174,20 @@ class Menu:
         if wield(self.game.me, which):
             self.game.sound.play("wield", 0.6)
 
+    def _hold_this(self, thing: int) -> None:
+        """Take up this very piece, and not only the best of its kind."""
+        me, family = self.game.me, family_of(thing)
+        if broken(thing):
+            self.game.sound.play("no", 0.4)
+            self.game.say("Worn out", "Mend it, and you can hold it again.", passing=True)
+            return
+        if things.chosen(me.life, family) != thing and things.unworn(thing) not in me.life.picked:
+            prefer(me, thing)
+        if me.life.held == family or wield(me, family):
+            self.game.sound.play("wield", 0.6)
+        else:
+            self.game.sound.play("no", 0.4)
+
     def _at_rest(self) -> bool:
         return bool(sleepers.rests(self.game.me))
 
@@ -357,7 +371,7 @@ class Menu:
                 out.append(Entry("Critical hits, by itself", f"{mods.by_itself(family, tier_of(thing)) / 1000:.2f} %"))
             if (cut := MELEE.get(family)):
                 out.append(Entry("In a clean blow", energy.said(energy.joules(energy.FORCE, cut.damage * WORTH[tier_of(thing)] // 100))))
-            out.append(Entry("Hold", do=partial(self._hold, family), on=life.held == family))
+            out.append(Entry("Hold", do=partial(self._hold_this, thing), on=life.held == family and things.chosen(life, family) == thing))
         elif family in things.TOOLS:
             about = {things.AXE: "Fells trees.", things.PICK: "Breaks rock, ore and what shines in cave walls.", things.SHOVEL: "Digs soil. Under two metres it is rock, and wants a pick."}
             out.append(Entry(about[family] + " Used by itself, whenever it is the best you have.", ink=FAINT, size=14))

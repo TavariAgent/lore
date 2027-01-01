@@ -361,14 +361,15 @@ def wield(who: Person, which: int) -> bool:
 
 
 def to_hand(life: Life) -> tuple[int, ...]:
-    """What there is to take up. A wand is only a stick without Wisdom, and beads are only beads to
-    someone who has never followed five spirits in a row."""
+    """What there is to take up: whatever they have, and in the tutorial what it lends as well. It lends no wand without
+    Wisdom, and no beads to someone who has never followed five spirits in a row."""
+    mine = tuple(family for family in WEAPONS if best(life, family) >= 0)
     if life.survival:  # only what they made with their own hands, and the hands
-        return (*(family for family in WEAPONS if best(life, family) >= 0), FISTS)
+        return (*mine, FISTS)
     wise = skills.awake(life, skills.WISDOM)
-    return tuple(sorted((SWORDS, *((WAND,) if wise else ()), *((BEADS,) if wise and life.best >= 5 else ()),
+    return tuple(sorted({SWORDS, *mine, *((WAND,) if wise else ()), *((BEADS,) if wise and life.best >= 5 else ()),
                          *((BOW, DAGGERS, GREATSWORD, WAR_HAMMER) if life.countered else ()),
-                         *((EMBER_STAFF, TIDE_STAFF, MOSS_STAFF) if wise and life.casts >= 3 else ()))))
+                         *((EMBER_STAFF, TIDE_STAFF, MOSS_STAFF) if wise and life.casts >= 3 else ())}))
 
 
 @confirm

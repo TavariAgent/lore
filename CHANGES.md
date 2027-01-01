@@ -2,6 +2,13 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.15
+
+It does not play with older releases.
+
+- **Hold works in the tutorial, for whatever is in your bag.** It only let you have what your quests had woken, and said nothing about it. What the quests lend is still there as well.
+- **Hold takes the piece you click.** With a sword in hand, a better sword was never taken up. And a piece that is worn out says so.
+
 ## 0.4.14
 
 It does not play with older releases.

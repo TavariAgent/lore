@@ -597,6 +597,10 @@ def fall(who: Person) -> None:
     wards.scatter(who, ward)
     if life.survival and life.held != FISTS and best(life, life.held) < 0:
         life.held = FISTS  # or they would go on with a sword that lies beside their body
+    if not life.survival:
+        from .actions import to_hand  # which reads this
+        if life.held not in to_hand(life):
+            life.held = SWORDS  # that one is always lent
     if ward is not None and held:
         life.down, life.spared = who.tick + wards.LIES, life.lived + wards.TIRED
         life.vigour = POINT
