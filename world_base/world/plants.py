@@ -44,7 +44,8 @@ KINDS: Final = (
     Kind("boulder", 26, "pick", 1), Kind("diamond", 70, "pick", 3), Kind("ruby", 50, "pick", 2), Kind("sapphire", 50, "pick", 2), Kind("emerald", 50, "pick", 2),
     Kind("timber", 1), Kind("rail", 1), Kind("lantern", 1), Kind("sulfur", 18, "pick", 1),
     Kind("amber", 36, "pick", 2), Kind("quartz", 44, "pick", 2),
-    Kind("greens", 1), Kind("bramble", 2), Kind("coral", 7), Kind("cotton", 2))  # timber, rail and lantern stand in old mines: nobody takes those
+    Kind("greens", 1), Kind("bramble", 2), Kind("coral", 7), Kind("cotton", 2),
+    Kind("void", 64, "pick", 3))  # timber, rail and lantern stand in old mines: nobody takes those
 BY_NAME: Final = {kind.name: i for i, kind in enumerate(KINDS)}
 
 # What stands in a biome, as chances of 256: one tree at most, then twice one small thing at most.

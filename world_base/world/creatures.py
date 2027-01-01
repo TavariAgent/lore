@@ -320,6 +320,7 @@ class Wild:
     _heirs: dict[int, int] = field(default_factory=dict[int, int])  # a slime that came apart -> one of its pieces
     _felled: list[Creature] = field(default_factory=list[Creature])
     _calmed: list[tuple[int, int]] = field(default_factory=list[tuple[int, int]])  # player, creature that is no more
+    faint: dict[int, int] = field(default_factory=dict[int, int])  # and by how many percent nearer something has to be to notice whom: see mods.unseen
     _flames: list[Flame] = field(default_factory=list[Flame])
     people: list[Mark] = field(default_factory=list[Mark])
     dozing: list[Mark] = field(default_factory=list[Mark])  # those of them who are asleep
@@ -956,6 +957,10 @@ class Wild:
         c.z = max(c.z, level)
         return True
 
+    def notices(self, far: float, number: int) -> float:
+        """From how far something notices this one that would anybody else from `far`. Once it is after them that is no help any more."""
+        return far * (100 - self.faint.get(number, 0)) / 100
+
     def _live(self, c: Creature, people: Mapping[int, Person]) -> tuple[int, Threat] | None:
         kind = KINDS[c.kind]
         self.settle(c)
@@ -977,7 +982,7 @@ class Wild:
             return None
         if c.mood == Mood.SPENT and c.beats < BEATS:
             return None
-        if person is None or far > kind.wary * (2 if c.mood == Mood.FLEE else 1):
+        if person is None or far > (kind.wary * 2 if c.mood == Mood.FLEE else self.notices(kind.wary, number)):
             c.feel(Mood.GRAZE)
             c.breath = min(c.breath + 1, kind.breath)
             self._graze(c)
@@ -1064,7 +1069,7 @@ class Wild:
         if c.horde and c.along < len(c.way):  # still in its cave: only what it can jump on, or the walls would hold it
             near = [each for each in near if each[0] < kind.close and abs(each[2].z - c.z) < 3 * M]
         far, number, prey = min(near, key=lambda each: each[0], default=(math.inf, 0, None))
-        if prey is None or far > kind.wary * (1.5 if c.pack in self._roused else 1):
+        if prey is None or far > (kind.wary * 1.5 if c.pack in self._roused else kind.wary if c.mood == Mood.HUNT else self.notices(kind.wary, number)):
             if c.horde and self._seek(c, {number: person for number, person in people.items() if number not in self.safe}):
                 c.feel(Mood.HUNT)
                 return None

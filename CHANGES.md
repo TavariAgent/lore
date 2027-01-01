@@ -2,6 +2,17 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.17
+
+It does not play with older releases.
+
+- **Void crystals** glow dark violet in the walls of caves and mines, under at least 60 m of rock, about as rare as diamonds. They take a pick of bronze. At a bench one becomes two heaps of void dust.
+- **The void is a new kind of modifier,** and both the crystal and its dust draw it:
+  - **Faded,** on armour: what lives out there notices you from less far, 9% for a usual one on each piece and 60% at most. Once it is after you that is no help any more.
+  - **Hollow,** on blades: gives back part of its harm as mana, 4% for a usual one.
+  - **Of the void,** on armour and shields: a *Magic Diffusion Rating,* 4% for a usual one. It adds up with that of orichalcum, to 40% at most.
+- **Mistral** makes all of these on it twice as strong.
+
 ## 0.4.16
 
 It does not play with older releases.

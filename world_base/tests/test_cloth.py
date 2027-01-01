@@ -77,7 +77,7 @@ def test_cotton_grows_where_it_is_warm_and_moves_nothing():
         assert sum(chance for _, chance in row) <= 256
         old = tuple(each for each in row if each[0] != "cotton")
         assert all(_pick(row, luck) == _pick(old, luck) for luck in range(256) if _pick(old, luck))
-    assert plants.KINDS[-1].name == "cotton" and things.GIVES["cotton"][0][0] == COTTON
+    assert "cotton" in plants.BY_NAME and things.GIVES["cotton"][0][0] == COTTON
 
 
 def flock(wild, x, y, many=3):

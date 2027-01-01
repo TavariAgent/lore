@@ -148,7 +148,8 @@ def shear(wild: Wild, number: int, body: Body) -> int:
 def _deer(wild: Wild, c: Creature, people: Mapping[int, Person]) -> None:
     """It eats, looks up, and is off. Sheep mind people only once somebody has struck one of them."""
     kind, wary = KINDS[c.kind], KINDS[c.kind].wary * (2 if c.sore or c.mood == Mood.FLEE else 1)
-    scares: list[Body | Creature] = [person.body for _, person in wild.folk(c.x, c.y, people) if (c.kind != SHEEP or c.sore) and not person.life.down and far_from(person.body, c) < wary]
+    scares: list[Body | Creature] = [person.body for number, person in wild.folk(c.x, c.y, people)
+                                     if (c.kind != SHEEP or c.sore) and not person.life.down and far_from(person.body, c) < (wary if c.mood == Mood.FLEE else wild.notices(wary, number))]
     scares += [each for each in wild.others(c.x, c.y) if hostile(each) and far_from(each, c) < kind.close * 2]
     if not scares:
         c.feel(Mood.GRAZE)

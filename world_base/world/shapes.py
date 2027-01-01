@@ -339,7 +339,7 @@ def shapes(kind: str) -> tuple[Shape, ...]:
                 shape = _boulder(d, "stone", 3)
             case "boulder":
                 shape = _boulder(d, "stone", d.roll(8, 13))
-            case "diamond" | "ruby" | "sapphire" | "emerald" | "quartz":
+            case "diamond" | "ruby" | "sapphire" | "emerald" | "quartz" | "void":
                 shape = _crystals(d, kind)
             case "coral":
                 shape = _coral(d)

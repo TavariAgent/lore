@@ -416,6 +416,6 @@ GIVES: Final[dict[str, tuple[tuple[int, int, int], ...]]] = {
     "mithril": ((MITHRIL_ORE, 2, 5), (STONE, 3, 6)), "boulder": ((STONE, 9, 14), (FLINT, 1, 3)),
     "diamond": ((DIAMOND, 1, 2), (STONE, 2, 4)), "ruby": ((RUBY, 1, 3), (STONE, 2, 4)), "sapphire": ((SAPPHIRE, 1, 3), (STONE, 2, 4)),
     "emerald": ((EMERALD, 1, 3), (STONE, 2, 4)), "sulfur": ((SULFUR, 3, 6), (STONE, 1, 3)),
-    "amber": ((AMBER, 1, 3), (COAL, 1, 3)), "quartz": ((QUARTZ, 1, 3), (STONE, 2, 4)),
+    "amber": ((AMBER, 1, 3), (COAL, 1, 3)), "quartz": ((QUARTZ, 1, 3), (STONE, 2, 4)), "void": ((VOID_CRYSTAL, 1, 3), (STONE, 2, 4)),
     "greens": ((GREENS, 2, 4),), "bramble": ((BERRIES, 3, 7), (STICK, 0, 2)),
     "coral": ((BONE, 1, 3), (STONE, 0, 2)), "cotton": ((COTTON, 2, 5),)}

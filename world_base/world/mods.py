@@ -30,9 +30,10 @@ from typing import TYPE_CHECKING, Final, NamedTuple
 
 from .things import (AMBER, ARMOUR, AXE, BEADS, BLOOD_CRYSTAL, BONE, BONE_CRYSTAL, BOOTS, BOW, COAT, DAGGERS, DEEP_CRYSTAL, DIAMOND, EMBER_CRYSTAL, EMBER_GLASS, EMBER_STAFF, EMERALD, FISTS,
                      FROST_CRYSTAL, GREATSWORD, HAMMER, HELM, HERB, HIDE, HORN_CRYSTAL, ICE, JELLY, LEGENDARY, LEGGINGS, MAGICAL, MOSS_GLASS, MOSS_STAFF, MYTHIC, PICK, QUALITIES, QUARTZ, RARE, RUBY, RUNE,
-                     SAPPHIRE, SHIELD, SHOVEL, SLIME_CRYSTAL, SPECTRAL_HIDE, FROST_HIDE, INFERNAL_HIDE, STORM_FLUID, SULFUR, SWORD, TIDE_GLASS, TIDE_STAFF, UNIQUE, VOLCANIC, WAND, WING_CRYSTAL, RANK, Make, Mod, broken, chosen, family_of, make_of,
+                     SAPPHIRE, SHIELD, SHOVEL, SLIME_CRYSTAL, SPECTRAL_HIDE, FROST_HIDE, INFERNAL_HIDE, STORM_FLUID, SULFUR, SWORD, TIDE_GLASS, TIDE_STAFF, UNIQUE, VOID_CRYSTAL, VOID_DUST, VOLCANIC, WAND, WING_CRYSTAL, RANK, Make, Mod, broken, chosen, family_of, make_of,
                      tier_of, unworn, WAR_HAMMER)
 
+from . import metals
 from .metals import lifted
 
 if TYPE_CHECKING:
@@ -166,6 +167,10 @@ MODS: Final[tuple[Kind, ...]] = (
     Kind("Jagged", "gouges", INCREASED, 60, "What it hits bleeds {}% longer", (*EDGED, *BOWS), ("force", "blood"), PREFIX),
     Kind("Crushing", "breaks", INCREASED, 60, "{}% more of a blow goes into the bones", BLADES, ("force",), PREFIX),
     Kind("of the ram", "pushes", INCREASED, 80, "Shoves {}% harder", (*BLADES, *BOWS), ("force", "speed"), SUFFIX),
+    # Of the void: what hides, and what swallows magic. On mistral each is twice as strong: see metals.py.
+    Kind("Faded", "unseen", FLAT, 9, "What lives out there notices you from {}% less far", WORN, ("void",), PREFIX),
+    Kind("Hollow", "drinks", FLAT, 40, "Gives back {}% of its harm as mana", BLADES, ("void",), PREFIX),
+    Kind("of the void", "diffusion", FLAT, 40, "Magic Diffusion Rating: +{}%", (*WORN, SHIELD), ("void",), SUFFIX),
 )
 NUMBER: Final = {(kind.word, kind.how, kind.place): i + 1 for i, kind in enumerate(MODS)}
 
@@ -176,10 +181,12 @@ REAGENTS: Final[dict[int, tuple[tuple[str, ...], int]]] = {
     EMBER_GLASS: (("fire",), 3), TIDE_GLASS: (("cold",), 3), MOSS_GLASS: (("blood", "mind"), 3), DIAMOND: (("force", "guard"), 8), RUBY: (("fire",), 6), SAPPHIRE: (("cold",), 6),
     EMERALD: (("blood", "mind"), 6), SULFUR: (("fire",), 1), VOLCANIC: (("fire", "guard"), 1), ICE: (("cold",), 1), BONE: (("force",), 1), HIDE: (("guard",), 1), HERB: (("blood",), 1),
     JELLY: (("mind", "craft"), 1), AMBER: (("power", "force", "fire", "cold", "shock"), 6),
-    SPECTRAL_HIDE: (("shock",), 12), FROST_HIDE: (("cold",), 12), INFERNAL_HIDE: (("fire",), 12), STORM_FLUID: (("shock",), 8), QUARTZ: (("keen",), 8)}
+    SPECTRAL_HIDE: (("shock",), 12), FROST_HIDE: (("cold",), 12), INFERNAL_HIDE: (("fire",), 12), STORM_FLUID: (("shock",), 8), QUARTZ: (("keen",), 8), VOID_CRYSTAL: (("void",), 10), VOID_DUST: (("void",), 5)}
 CRYSTALS: Final = (EMBER_CRYSTAL, FROST_CRYSTAL, BONE_CRYSTAL, BLOOD_CRYSTAL, WING_CRYSTAL, DEEP_CRYSTAL, SLIME_CRYSTAL, HORN_CRYSTAL)
 LIKELY_RARE, LIKELY_LEGEND = 70, 420  # of what is thrown in, for even odds
 MOST_KEPT: Final = 75  # percent that all wards together can take off
+MOST_UNSEEN: Final = 60  # and by how many percent nearer anything has to be to notice somebody
+MOST_DIFFUSED: Final = 400  # and the highest Magic Diffusion Rating, in thousandths
 
 
 class Sums(NamedTuple):
@@ -203,12 +210,13 @@ def worth(kind: Kind, roll: int, quality: int) -> int:
 
 
 def amount(thing: int, mod: Mod) -> int:
-    return lifted(thing, worth(MODS[mod.which - 1], mod.roll, make_of(thing).quality))
+    kind = MODS[mod.which - 1]
+    return lifted(thing, worth(kind, mod.roll, make_of(thing).quality), "void" in kind.tags)
 
 
 def shown(kind: Kind, much: int) -> str:
     """In words. Harm, health and the like are kept in tenths."""
-    tenths = kind.how == FLAT and kind.word in (*_HARM, "health", "stamina", "mana", "leech")
+    tenths = kind.how == FLAT and kind.word in (*_HARM, "health", "stamina", "mana", "leech", "drinks", "diffusion")
     if kind.word == "critical" and kind.how == FLAT:  # that one is in hundredths
         return kind.says.format(f"{much / 100:g}")
     also = ("for ever" if much >= NO_BREATH else f"{NO_BREATH / (NO_BREATH - much):.1f} times as long") if kind.word == "suppression" else (
@@ -298,6 +306,16 @@ def levels(life: "Life", skill: str) -> int:
 def unique(life: "Life", word: str) -> int:
     """How much of something no number can say, or 0."""
     return total(life, word).flat
+
+
+def unseen(life: "Life") -> int:
+    """By how many percent nearer something has to be to notice them."""
+    return min(unique(life, "unseen"), MOST_UNSEEN)
+
+
+def diffusion(life: "Life") -> int:
+    """Their Magic Diffusion Rating, in thousandths: what is taken off a spell as it hits."""
+    return min(metals.gives(life.worn, "diffusion") + unique(life, "diffusion"), MOST_DIFFUSED)
 
 
 def of_tool(tool: int, word: str) -> Sums:

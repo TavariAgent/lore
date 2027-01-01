@@ -10,7 +10,7 @@ import numpy as np
 from .arms import DRAW, shot, swung
 from .blade import LOOK, Arc, Way, dot, is_look, length, meets, throw
 from .body import EYE, TICKS, UNIT, Intent, advance, push
-from . import blows, grass, guardians, injuries, leaps, lights, mods, needs, points, rides, runes, skills, spirits, wagons
+from . import bars, blows, grass, guardians, injuries, leaps, lights, mods, needs, points, rides, runes, skills, spirits, wagons
 from .cells import Removal
 from .combat import (BEADS, BOW, CASTERS, COUNTERS, DAGGERS, EMBER_STAFF, FISTS, FLOW, GREATSWORD, IN_HAND, MELEE, MOSS_STAFF, MOST_FLOW,
                      ONE_HANDED, SWORDS, TIDE_STAFF, WAND, Blow, Event, Felt, Rite, breathe, cut, rise, set_on, suffer, use_up)
@@ -204,6 +204,7 @@ def swing(who: Person, beat: int, east: int, north: int, up: int) -> bool:
         use_up(who, mine)
         life.learn("attacking", blow)
         life.vigour = min(life.vigour + blow * mods.unique(life, "leech") // 1000, max(life.vigour, life.most_vigour))
+        life.mana = min(life.mana + blow * mods.unique(life, "drinks") // 1000, max(life.mana, bars.MANA.most(life)))
         set_on(who, met[0].creature)
     elif look[2] < 0:  # nothing in the way but what grows
         x, y = who.body.x + east * 3 * STEPS_PER_M // (2 * LOOK), who.body.y + north * 3 * STEPS_PER_M // (2 * LOOK)

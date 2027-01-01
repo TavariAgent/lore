@@ -71,7 +71,7 @@ def put(table, who, x, y, z=None):
         person.body.grounded = True
 
 
-NOT_YET = {things.ORTHRALITE_ORE, things.INSTRAL_ORE, things.ASTRAL, things.RESONIUM_ORE, things.VOID_CRYSTAL}  # they come with the deep caves, and then this has to be empty
+NOT_YET = {things.ORTHRALITE_ORE, things.INSTRAL_ORE, things.ASTRAL, things.RESONIUM_ORE}  # they come with the deep caves, and then this has to be empty
 
 
 def test_every_recipe_can_be_made_from_what_the_world_holds():

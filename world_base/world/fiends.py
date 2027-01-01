@@ -359,7 +359,8 @@ def live(wild: Wild, c: Creature, people: Mapping[int, Person]) -> tuple[int, Th
         if other is not None:
             _go_for(wild, c, kind, *other)
             return None
-    if person is None or far > kind.wary * (3 if c.elite else 2) // (4 if number in wild.hidden and c.mood != Mood.HUNT else 2):
+    sees = kind.wary * (3 if c.elite else 2) // (4 if number in wild.hidden and c.mood != Mood.HUNT else 2)
+    if person is None or far > (sees if c.mood == Mood.HUNT else wild.notices(sees, number)):
         c.feel(Mood.GRAZE)
         _idle(wild, c, kind)
         return None

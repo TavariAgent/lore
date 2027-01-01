@@ -27,9 +27,9 @@ M: Final = STEPS_PER_M
 SOME: Final = 224  # of 256 cubes that a cave passes through. In the open there is next to nothing, so this is where ore comes from
 FEWER: Final = 72  # and of those that lie deep. A great mountain has so many of them that there is plenty all the same
 DEEP: Final = 25 * M  # rock overhead, before there are gems, and from where on a cave counts as deep
-# What it is, as chances of 256, and how much rock there has to be over it.
+# What it is, as chances of 256, and how much rock there has to be over it. With less there is coal instead.
 _KINDS: Final = (("diamond", 7, 60 * M), ("ruby", 14, DEEP), ("sapphire", 14, DEEP), ("emerald", 14, DEEP), ("mithril", 9, 150 * M),
-                 ("iron", 44, 12 * M), ("quartz", 12, DEEP), ("tin", 36, 0), ("copper", 45, 0), ("coal", 31, 0), ("amber", 7, 12 * M), ("sulfur", 23, 0))
+                 ("iron", 44, 12 * M), ("quartz", 12, DEEP), ("tin", 36, 0), ("copper", 45, 0), ("void", 9, 60 * M), ("coal", 22, 0), ("amber", 7, 12 * M), ("sulfur", 23, 0))
 _WAYS: Final = ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 0, -1))
 
 

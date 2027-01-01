@@ -44,7 +44,7 @@ COLOURS: Final = (  # to dress in
     0xC0392B, 0xE0793A, 0xE8B83F, 0x7FA84A, 0x2F7D4F, 0x2E8C94, 0x2F6CB3, 0x3D3F9B, 0x7B3FA0, 0xB8437F, 0x5B3A29, 0x1B1B20)
 SLOTS: Final = ("Skin", "Underside", "Hair", "Eyes", "Cloth", "Leather", "Metal", "Trim")
 PLACED: Final[tuple[Ink, ...]] = ((150, 190, 255, 255), (150, 225, 210, 255), (255, 150, 110, 255), (255, 205, 90, 255))  # prefix, suffix, mythical, unique
-DRAWS: Final = {"force": "force", "fire": "fire", "cold": "cold", "guard": "guard", "blood": "health and thirst", "speed": "speed", "mind": "mana, rest and learning", "craft": "good work", "keen": "critical hits", "power": "Power", "shock": "lightning"}
+DRAWS: Final = {"force": "force", "fire": "fire", "cold": "cold", "guard": "guard", "blood": "health and thirst", "speed": "speed", "mind": "mana, rest and learning", "craft": "good work", "keen": "critical hits", "void": "what hides you and swallows magic", "power": "Power", "shock": "lightning"}
 MEASURING, MEASURED = "Measuring", "Measured"  # while this computer is measured nothing of the menu is drawn, and then the table is: see measure.py
 _HIDDEN: Final = ("Chest", "Lock", MEASURING, MEASURED)  # pages that are not in the row, unless one is on them
 _STATIONS: Final = ("", "campfire", "bench", "tanning rack", "loom", "furnace", "anvil", "cauldron")
@@ -132,7 +132,7 @@ class Menu:
                Entry(life.kind.name, size=16), Entry(life.kind.about, ink=FAINT, size=13)]
         who += [Entry(bar.name, f"{getattr(life, bar.field) // POINT} / {bar.most(life) // POINT}", part=getattr(life, bar.field) / bar.most(life))
                 for bar in BARS if bar.most(life)]
-        who += [Entry(""), Entry("A blow of 100 becomes", f"{mods.capped(life, INFINITE[energy.FORCE], energy.lands(life, energy.FORCE, 100 * POINT)) / POINT:.0f}"), *(Entry(each, ink=GOLD, size=14) for each in metals.whole(life.worn)), Entry("Survival" if life.survival else "Tutorial", ink=FAINT)]
+        who += [Entry(""), Entry("A blow of 100 becomes", f"{mods.capped(life, INFINITE[energy.FORCE], energy.lands(life, energy.FORCE, 100 * POINT)) / POINT:.0f}"), *(Entry(each, ink=GOLD, size=14) for each in metals.whole(life.worn, mods.diffusion(life))), Entry("Survival" if life.survival else "Tutorial", ink=FAINT)]
         hands = [Entry(name.capitalize(), KEYS_OF.get(i, ""), do=partial(self._hold, i), on=i == life.held, thing=things.gear(i, max(things.best(life, i), 2 if not life.survival else 0))
                        if i != things.FISTS else 0) for i, name in IN_HAND.items() if i in to_hand(life)]
         mine = COUNTERS[life.held]
@@ -478,7 +478,7 @@ class Menu:
             Entry("Bars of bronze or better", ink=FAINT, size=14)]
 
         what = [thing for thing, _ in held if thing in mods.REAGENTS or not rune and family_of(thing) == things.RUNE and mods.rune_fits(thing, self.piece)]
-        what.sort(key=lambda thing: (thing < GEAR, thing not in mods.CRYSTALS, thing))
+        what.sort(key=lambda thing: (thing < GEAR, thing not in (*mods.CRYSTALS, things.VOID_CRYSTAL), thing))
         middle = [Entry("At a click:  " + "  ".join(f"<{n}>" if n == self.by else str(n) for n in (1, 10, 100)), do=self._more, ink=FAINT)]
         middle += [Entry(called(thing), f"{self.thrown.get(thing, 0)} / {count(life.bag, thing)}", thing=thing, on=thing in self.thrown, do=partial(self._throw, thing)) for thing in what] or [
             Entry("Crystals. What falls at night leaves them now and then, and rabbits and slimes too.", ink=FAINT, size=14)]

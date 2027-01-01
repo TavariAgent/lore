@@ -1983,6 +1983,7 @@ class Server:
             if self.beat % 8 == 0:
                 self.wild.hidden = frozenset(number for number, person in (*people.items(), *self.wild.abed.items())
                                              if person.life.camped or totems.near(self._ground, person.body, totems.WATCH))
+                self.wild.faint = {number: much for number, person in people.items() if (much := mods.unseen(person.life))}
             for number, coming in self.wild.step(self.beat, people):
                 guest = self.guests[number]
                 guest.person.warn(guest.next, coming)

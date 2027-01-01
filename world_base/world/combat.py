@@ -536,7 +536,7 @@ def _wound(who: Person, damage: int, kind: int = FORCE, braced: bool = False, go
     if life.safe:
         return
     if magic:
-        damage = metals.less(life.worn, "diffusion", damage)
+        damage -= damage * mods.diffusion(life) // 1000
     keeps = sum_of(life, "hardy") + mods.unique(life, WARDS[kind]) + (sum_of(life, KEEPS[kind]) if kind in KEEPS else 0)
     damage = lands(life, kind, damage, braced, breaks) * (100 - min(keeps, mods.MOST_KEPT)) // (500 if braced else 100)
     damage = damage * (100 - min(mods.unique(life, "less"), mods.MOST_KEPT)) // 100

@@ -742,7 +742,7 @@ The level is for gear. The bar itself takes a little less. A void crystal makes 
 
 | | |
 |---|---|
-| Instral, mistral | shoved 40% less far, 40% less of a blow goes into bones and head, 5% off the energy of every attack |
+| Instral, mistral | shoved 40% less far, 40% less of a blow goes into bones and head, 5% off the energy of every attack. On mistral, modifiers of the void are twice as strong as well |
 | Orichalcum | **Magic Diffusion Rating: 10%,** which comes off what a spell does as it hits, and not off what burns on. Mana and focus are 40% smaller |
 | Resonium | 12% less loss of health, stamina and magic, whatever takes them |
 | Astral-steel | every modifier on the piece is half as strong again, on weapons and tools as well. Armour of it shines faintly, which you see once your own light is out |
@@ -760,7 +760,9 @@ what it is made of.
 
 They glow in the walls of caves and mines, under at least 25 m of rock, and diamonds under 60. Rubies, sapphires and emeralds take a pick of stone, diamonds one of bronze.
 
-**Amber** lies where coal does, and **quartz** in deep rock. Both take a pick of bronze.
+**Amber** lies where coal does, and **quartz** in deep rock. Both take a pick of stone.
+
+**Void crystals** lie as deep as diamonds, and are as rare. They take a pick of bronze. They go into no slot: see *Crystals*.
 
 **Now and then a piece comes out magical,** one in five or so, and more often the better you know the craft. It has one to three **slots**. Beside a bench, open your bag, choose the piece and set a gem in it. What
 the gem does there shows a moment later, and is never quite the same twice:
@@ -823,6 +825,16 @@ Now and then what you fell leaves a crystal: skeletons bone, ghouls blood, bats 
 
 Under **Smithy** in the menu, beside an anvil or a bench, **throw them at a piece of gear, as many and as different as you like.** Each draws modifiers of its kind. The more there are, the better the odds of a higher quality, the more modifiers come at once, and the better they turn out. Ember and frost
 together make fire and cold in one blade. Gems, sulfur, coloured glass, ice, bone and hide have a little in them too.
+
+**Void crystals** come out of deep rock and not from creatures. They, and the dust one grinds of them at a bench, draw what hides and what swallows magic:
+
+| | In | What it does |
+|---|---|---|
+| **Faded** | armour | What lives out there notices you from less far, 60% at most. Once it is after you that is no help any more, and wolves go by your scent |
+| **Hollow** | a sword, a greatsword, daggers, a war hammer | Gives back part of its harm as mana |
+| **Of the void** | armour, a shield | A Magic Diffusion Rating, which adds up with that of orichalcum, to 40% at most |
+
+On **mistral** each of these is twice as strong.
 
 A piece never gets worse in quality. Where it is full, its weakest modifier makes way for a better one.
 
