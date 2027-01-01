@@ -16,14 +16,16 @@ import numpy.typing as npt
 from ..world.cells import CHUNK, CHUNK_BITS
 from ..world.ground import Ground
 from ..world.planet import home
-from ..world.plants import BY_NAME, CLIFFS, KINDS, PLOT_BITS, Plant
+from ..world.bluffs import STANDS as STANDS_, TAKEN
+from ..world.plants import ACROSS, BY_NAME, CELL_BITS, CLIFFS, KINDS, ORES, PLOT_BITS, Plant
 from ..world.plots import LEVELS, STANDS, Found, Name, What, find
 from ..world.ring import I64, STEPS_PER_M
 from ..world.runner import Runner, SisterRunner
 from ..world.segments import WIDTH_M
-from ..world.shapes import CRUST, SHAPES, Leaves, shapes
+from ..world.shapes import SHAPES, Leaves, shapes
 from ..world.stream import Key
 from . import gl
+from .bluffs import Told, closed
 from .fire import Light, shine
 from .scene import Sight, aim, in_sight
 from .shaders import WOOD_FRAGMENT, WOOD_VERTEX
@@ -43,9 +45,10 @@ PLOT_M: Final = 1 << PLOT_BITS - 10
 TOO_FAST: Final = 900.0  # m/s: a wood is behind us before it has grown
 _AT_ONCE: Final = (6, 3)  # plots under way: with what grows on them, and with what lies below
 _LANTERN: Final = BY_NAME["lantern"]
+_CLIFFS: Final = [BY_NAME[name] for name in CLIFFS]
+_CRUST, _ROCKS = _CLIFFS[0], _CLIFFS[1:]  # and the crust of cliffs is drawn by bluffs.py
+_ORE: Final = [BY_NAME[name] for name, *_ in ORES]
 _FACES: Final = [(axis, sign) for axis in range(3) for sign in (-1, 1)]
-CUT: Final = 0.17  # metres that the edges of a cliff's small blocks are cut by: WOOD_VERTEX has it too
-SKIRT: Final = 3.5  # and how far the outermost reach down
 SHADE_SIDE: Final = 512  # the map of shade, in halves of a metre
 SHADE_M: Final = SHADE_SIDE / 2
 
@@ -140,74 +143,14 @@ def _trunk(at: npt.NDArray[np.float64]) -> list[int]:
     return carry
 
 
-def _patch(at: npt.NDArray[np.float32], layer: int) -> tuple[Rows, Rows, Rows]:
-    """The small blocks of a cliff as one skin, as the walls of caves are one (world/edges.py): nothing is drawn where two blocks touch, outer edges are cut and inner ones filled.
-
-    How steep the cliff is, and so which of two neighbours stands higher, only the card knows. So each corner brings along whose it is and who is beside it: its place and the height
-    of its own block, then the height of the other, and the middles of both. WOOD_VERTEX makes the rest of that. Half a layer more says that a row is one of these."""
-    tops = at[:, 5].reshape(CRUST, CRUST)
-    lines = np.linspace(-4.0, 4.0, CRUST + 1)
-    grid = np.stack(np.meshgrid(lines, lines, indexing="ij"), axis=-1)
-    lean = at[:, :2].reshape(CRUST, CRUST, 2)[:-1, :-1] + at[:, 3:5].reshape(CRUST, CRUST, 2)[1:, 1:]  # each crossing is moved about by the blocks round it, so no line is straight
-    grid[1:-1, 1:-1] += np.clip((lean - lean.mean(axis=(0, 1))) * 0.9 - (grid[1:-1, 1:-1] - grid[1:-1, 1:-1].mean(axis=(0, 1))) * 1.8, -0.3, 0.3)
-    far = tops[: CRUST // 2 * 2, : CRUST // 2 * 2].reshape(CRUST // 2, 2, CRUST // 2, 2).mean(axis=(1, 3))  # far off one block stands for four
-    return _skin(grid, tops, layer, True), _skin(grid, tops, layer, False), _skin(grid[::2, ::2], far, layer, False)
-
-
-def _skin(grid: npt.NDArray[np.float64], tops: npt.NDArray[np.float32], layer: int, cut: bool) -> Rows:
-    """One patch of blocks between these crossings. Only close by their edges are cut."""
-    many, rows = len(tops), list[tuple[float, ...]]()
-    middles = np.clip(np.round((grid[:-1, :-1] + grid[1:, :-1] + grid[:-1, 1:] + grid[1:, 1:]) * 2 + 32), 0, 63).astype(int)
-    ways = ((0, -1), (1, 0), (0, 1), (-1, 0))  # the side from each crossing of a block to its next
-
-    def corner(spot: tuple[float, float], own: tuple[int, int], other: tuple[int, int], down: float = 0.0, under: float = 0.0) -> tuple[float, ...]:
-        mine, theirs = (int(middles[each][0]) + int(middles[each][1]) * 64 for each in (own, other))
-        return *spot, float(tops[own]) - down, float(tops[other]) - down - under, mine, theirs, 0.86 + 0.14 * ((own[0] * 5 + own[1] * 7) % 11) / 10, layer + 0.5
-
-    def four(a: tuple[float, ...], b: tuple[float, ...], c: tuple[float, ...], d: tuple[float, ...]) -> None:
-        rows.extend((a, b, c, a, c, d))
-
-    for i in range(many):
-        for j in range(many):
-            own = i, j
-            at = [(float(grid[a, b, 0]), float(grid[a, b, 1])) for a, b in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))]
-            inner = [(x + CUT * sx, y + CUT * sy) for (x, y), (sx, sy) in zip(at, ((1, 1), (-1, 1), (-1, -1), (1, -1)), strict=True)] if cut else at
-            four(*(corner(spot, own, own) for spot in inner))
-            rims: list[tuple[tuple[float, ...], tuple[float, ...]]] = []
-            for side, (east, north) in enumerate(ways):
-                a, b = at[side], at[(side + 1) % 4]
-                other = i + east, j + north
-                open_ = not (0 <= other[0] < many and 0 <= other[1] < many)
-                there = own if open_ else other
-                rim = corner(a, own, there if cut else own, 0.0, 9.0 if open_ and cut else 0.0), corner(b, own, there if cut else own, 0.0, 9.0 if open_ and cut else 0.0)
-                rims.append(rim)
-                if cut:
-                    four(corner(inner[side], own, own), corner(inner[(side + 1) % 4], own, own), rim[1], rim[0])
-                if open_:  # down into the hill, past whatever the next patch does
-                    four(rim[0], rim[1], corner(b, own, own, SKIRT), corner(a, own, own, SKIRT))
-                elif side in (1, 2):  # one wall between two of them, and not a side of each
-                    four(rim[0], rim[1], corner(b, other, own if cut else other), corner(a, other, own if cut else other))
-            if cut:
-                for side in range(4):
-                    rows.extend((corner(inner[side], own, own), rims[side][0], rims[side - 1][1]))
-    return np.array(rows, dtype=np.float32)
-
-
-def _in_sight_of(rows: Rows, boxes: npt.NDArray[np.float32]) -> Rows:
-    """Without the triangles that look down into the hill, or are altogether inside another box of the same rock."""
-    at = rows.reshape(-1, 3, 8)
-    inside = ((at[:, :, None, :3] > boxes[None, None, :, :3] + 0.001) & (at[:, :, None, :3] < boxes[None, None, :, 3:] - 0.001)).all(axis=(1, 3)).any(axis=1)
-    return at[~inside & (at[:, :, 5].min(axis=1) > -0.3)].reshape(-1, 8)
-
-
 def _drawn(kind: str, n: int) -> tuple[Rows, Rows, Rows]:
     """One shape three times: near, middle and far."""
     shape = shapes(kind)[n]
     solid, leaf, layer = shape.solid, shape.leaves, LAYER[shape.skin]
     empty = np.zeros((0, 8), dtype=np.float32)
     at = np.array(solid, dtype=np.float32).reshape(-1, 6) / shape.cells
-    if kind == CLIFFS[0]:
-        return _patch(at, layer)
+    if kind in CLIFFS:  # bluffs.py has those
+        return empty, empty, empty
     near, middle, far = [empty], [empty], [empty]
     if solid:
         near.append(bevelled(at[:, :3], at[:, 3:], layer))
@@ -226,10 +169,6 @@ def _drawn(kind: str, n: int) -> tuple[Rows, Rows, Rows]:
     for rows in made:  # darker toward the foot, where a trunk stands in its own shade
         bark = rows[:, 6] < 2
         rows[bark, 6] = np.clip(0.55 + rows[bark, 2] / (4 if leaf else 1.2), 0.5, 1.0)
-        if kind in CLIFFS:  # a cliff stands in the light all the way down, and is not bent: see _patch
-            rows[:, 6] = 0.96
-    if kind in CLIFFS:
-        made = [_in_sight_of(rows, at) for rows in made]
     return made[0], made[1], made[2]
 
 
@@ -266,7 +205,7 @@ class Woods:
                 for level, each in enumerate(_drawn(kind.name, n)):
                     self._part[(k * SHAPES + n) * 3 + level] = total, len(each)
                     if len(each):
-                        self._reach[(k * SHAPES + n) * 3 + level] = np.linalg.norm(each[:, :3], axis=1).max() + (24.0 if kind.name == CLIFFS[0] else 0.1)  # leaves stir, and a cliff climbs
+                        self._reach[(k * SHAPES + n) * 3 + level] = np.linalg.norm(each[:, :3], axis=1).max() + 0.1  # leaves stir
                     rows.append(each)
                     total += len(each)
         self._mesh = ctx.buffer(np.concatenate(rows).tobytes())
@@ -284,6 +223,9 @@ class Woods:
         self._stale, self._count, self._resettled, self._gathered = True, 0, False, 0.0
         self._base, self._shade_from = 0, (0, 0)
         self.spares = True  # whether plots out of sight are left out: nobody sees a difference, so only a test turns it off
+        self._cliffs: dict[Name, Told] = {}  # by plot: what each patch of 8 m is, as world/bluffs.py has it, where ore sits, and what juts out
+        self._as_of: dict[Name, int] = {}  # and since when it is as it is
+        self.as_of = 0  # counts up whenever any of those may have changed
         self._rows: Rows = np.zeros((0, 4), dtype=np.float32)  # all that may be drawn, by shape
         self._first: I64 = np.zeros(0, dtype=np.int64)  # where each shape begins in there
         self._which: I64 = np.zeros(0, dtype=np.int64)  # by row: which of those shapes it is
@@ -304,6 +246,7 @@ class Woods:
         for what, held in self._plots.items():
             if touched is None or what[1:] in touched:
                 self._look_again(held)
+                self._note(what, held)
                 self._stale = True
 
     def _look_again(self, held: Held) -> None:
@@ -313,6 +256,53 @@ class Woods:
         for n, plant in enumerate(plants):
             if self._ground.meddled(plant):
                 rows[n, STANDS] = self._ground.stands(plant)
+
+    def _note(self, what: What, held: Held) -> None:
+        """Which patches of a cliff stand there."""
+        if what[0]:
+            return
+        self.as_of += 1
+        rows, plants, _ = held
+        kinds = rows[: len(plants), 3] // SHAPES
+        page, standing = np.zeros((ACROSS, ACROSS), dtype=np.int64), rows[: len(plants), STANDS] > 0
+        ores, jut = rows[: len(plants)][np.isin(kinds, _ORE) & standing, :2], np.flatnonzero(np.isin(kinds, _ROCKS) & standing)
+        for n in np.flatnonzero(kinds == _CRUST).tolist():
+            i, j, _ = plants[n].name
+            page[i % ACROSS, j % ACROSS] = STANDS_ if rows[n, STANDS] else TAKEN
+        rocks = np.array([(p.x, p.y, p.z, p.kind, p.shape, p.turn) for p in (plants[n] for n in jut.tolist())], dtype=np.int64).reshape(-1, 6)
+        self._cliffs[what[1:]], self._as_of[what[1:]] = (page, ores.copy(), rocks), self.as_of
+
+    def stamp(self, across: int, along: int, many: int) -> tuple[int, ...] | None:
+        """Another one whenever what `patches` says of these may have changed. None if some of that is not known yet."""
+        out = list[int]()
+        for a in range(across // ACROSS, (across + many - 1) // ACROSS + 1):
+            for b in range(along // ACROSS, (along + many - 1) // ACROSS + 1):
+                since, corner = self._as_of.get((a, b)), (a << PLOT_BITS, b << PLOT_BITS)
+                if since is None and home(*corner)[:2] == corner:
+                    return None
+                out.append(since or 0)
+        return tuple(out)
+
+    def patches(self, across: int, along: int, many: int) -> Told | None:
+        """Of so many patches of 8 m each way what they are, and what sits among them. None if some of that is not known yet."""
+        out, ores, rocks = np.zeros((many, many), dtype=np.int64), [np.zeros((0, 2), dtype=np.int64)], [np.zeros((0, 6), dtype=np.int64)]
+        for a in range(across // ACROSS, (across + many - 1) // ACROSS + 1):
+            for b in range(along // ACROSS, (along + many - 1) // ACROSS + 1):
+                had = self._cliffs.get((a, b))
+                if had is None:
+                    corner = a << PLOT_BITS, b << PLOT_BITS
+                    if home(*corner)[:2] == corner:
+                        return None
+                    continue  # on the next face: it shows once we are there
+                i, j = a * ACROSS - across, b * ACROSS - along
+                out[max(i, 0) : i + ACROSS, max(j, 0) : j + ACROSS] = had[0][max(-i, 0) : many - i, max(-j, 0) : many - j]
+                ores.append(had[1])
+                rocks.append(had[2])
+        ground = self._ground
+        out = closed(out, (across, along), lambda x, y: ground.broken(x, y) or bool(ground.lots.all) and ground.lots.yard(x, y))
+        low = np.array([across, along]) << CELL_BITS
+        ore, rock = (each[((each[:, :2] >= low) & (each[:, :2] < low + (many << CELL_BITS))).all(axis=1)] for each in (np.concatenate(ores), np.concatenate(rocks)))
+        return out, ore, rock
 
     def resettled(self) -> None:
         """The land that is drawn has changed, and what stands on it may have to move."""
@@ -356,6 +346,7 @@ class Woods:
         if self._near(what):
             held = found.rows, found.plants, found.rows[: len(found.plants), STANDS].copy()
             self._look_again(held)
+            self._note(what, held)
             self._plots[what] = held
             self._stale = True
 
@@ -382,6 +373,9 @@ class Woods:
                 break
         for what in [what for what in self._plots if what[0] == below and max(abs(what[1] - px), abs(what[2] - py)) > many + 2]:
             del self._plots[what]
+            if not below:
+                self._cliffs.pop(what[1:], None)
+                self._as_of.pop(what[1:], None)
 
     def _in_reach(self, what: What, rows: I64, x: int, y: int) -> I64:
         """What may be seen of a plot from here: nearly all there is on it is small, and most plots are too far off for that."""
@@ -399,7 +393,7 @@ class Woods:
         dx, dy = (all_of[:, 0] - x) / STEPS_PER_M, (all_of[:, 1] - y) / STEPS_PER_M
         plot = np.repeat(np.arange(len(self._plots), dtype=np.int64), [len(rows) for rows in parts])
         far = np.hypot(dx, dy)
-        seen = (all_of[:, 6] > 0) & (far < REACHES[all_of[:, 5]])
+        seen = (all_of[:, 6] > 0) & (far < REACHES[all_of[:, 5]]) & ~np.isin(all_of[:, 3] // SHAPES, _CLIFFS)
         level = _land_under(all_of, live)
         seen &= level < np.where(all_of[:, 5] > 0, LEVELS, 1)
         all_of, dx, dy, far, level, plot = all_of[seen], dx[seen], dy[seen], far[seen], level[seen], plot[seen]

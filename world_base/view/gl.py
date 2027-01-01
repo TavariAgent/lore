@@ -377,6 +377,10 @@ class Context:
         self._for = what
         return what not in self.how.without
 
+    def shown(self) -> str:
+        """As what it counts just now."""
+        return self._for
+
     def count(self, triangles: int, instances: int) -> None:
         times, before = self.sent.get(self._for, (0, 0))
         self.sent[self._for] = times + 1, before + triangles * instances

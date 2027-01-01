@@ -806,6 +806,69 @@ void main() {
 """
 )
 
+# The rock of cliffs, which stands on the land and is painted as it is: see bluffs.py.
+BLUFF_VERTEX: Final = (
+    """
+#version 330 core
+"""
+    + BEND
+    + """
+in vec3 in_position;    // metres from the corner of its square, and from its base
+in float in_above;      // how far that is above the land
+in float in_climate;    // of the land: three parts of 8 bits
+in float in_look;       // how the land leans, east and north, and how open it is here
+
+uniform mat3 view;
+uniform vec2 lens;
+uniform float planet_radius;
+uniform vec3 corner;    // metres from the camera to the corner and the base
+uniform float base;     // metres above the sea
+uniform ivec2 first;    // the first quad
+
+centroid out vec3 v_flat;
+centroid out vec3 v_normal;
+centroid out vec3 v_climate;
+centroid out float v_height;
+centroid out float v_shore;
+centroid out vec2 v_quad;
+centroid out float v_depth;
+centroid out float v_under;
+flat out ivec2 v_first;
+flat out int v_level;
+flat out int v_slot;
+flat out int v_cut;
+flat out int v_turn;
+out vec3 v_even;
+flat out float v_least;
+centroid out vec3 v_shade;
+centroid out float v_polar;
+
+void main() {
+    int climate = int(in_climate), look = int(in_look);
+    v_flat = in_position + corner;
+    // Nobody is to look out of a rock, so right before the eye it lies down, a hand under the ground. And the farthest of it rises out of the land.
+    float off = length(v_flat), down = (in_above + 0.25) * max(1.0 - smoothstep(0.9, 2.2, off), smoothstep(215.0, 255.0, length(v_flat.xy)));
+    v_flat.z -= down;
+    vec2 lean = (vec2(look & 255, look >> 8 & 255) - 128.0) / 127.0;
+    v_normal = vec3(lean, sqrt(max(1.0 - dot(lean, lean), 0.01)));
+    v_climate = vec3(climate & 255, climate >> 8 & 255, climate >> 16 & 255) / 255.0;
+    v_polar = v_least = 0.0;
+    v_shade = vec3(1.0, 1.0, float(look >> 16 & 255) / 170.0);
+    v_height = v_shore = in_position.z - down + base;
+    v_quad = in_position.xy / 4.0;
+    v_under = in_above - down;
+    v_cut = 2;
+    v_turn = v_level = 0;
+    v_slot = -1;
+    v_even = vec3(v_quad, v_height);
+    v_first = first;
+    vec3 eye = view * bend(v_flat, v_height, planet_radius);
+    v_depth = eye.z;
+    gl_Position = vec4(eye.xy * lens, eye.z - 0.1, eye.z);
+}
+"""
+)
+
 SEA_FRAGMENT: Final = (
     """
 #version 330 core
@@ -1069,6 +1132,36 @@ float blocks(int size, float share, inout vec3 normal, inout float corner) {
     return mix(1.0, (0.91 + 0.18 * float(mine >> 24) / 255.0) * (0.72 + 0.28 * smoothstep(0.0, 0.07, gap)), share);
 }
 
+// What grows out of a cliff is slate: sheets that lie on each other, dip a little, and run on from one block to the next. Each is as thick as luck has
+// it, stands out a little more or less than the one below, and is cracked across here and there. `size` in quarters of a metre. Like `blocks`, it
+// changes how the rock leans and how much light gets there, and says by how much it is brighter or darker.
+float sheets(int size, float share, float wave, inout vec3 normal, inout float corner) {
+    const vec3 dip = vec3(2.0, 1.0, 4.0);       // for each quad east and north, and each metre up. Whole numbers, so nothing is lost far from the middle of a face
+    float blur = max(abs(dot(over_x, dip)), abs(dot(over_y, dip))) / float(size);
+    share *= 1.0 - smoothstep(0.25, 0.65, blur);        // gone before it shimmers
+    if (share < 0.004) return 1.0;
+    int first = v_first.x * 2 + v_first.y;
+    float at = (float(first % size) + v_quad.x * 2.0 + v_quad.y + v_height * 4.0) / float(size) + wave;
+    int whole = first / size + int(floor(at));
+    at = fract(at);
+    float low = 0.55 * float(hash(uvec2(whole + 65536, size)) & 255u) / 255.0, high = 1.0 + 0.55 * float(hash(uvec2(whole + 65537, size)) & 255u) / 255.0;
+    if (at < low) { high = low; low = 0.55 * float(hash(uvec2(whole + 65535, size)) & 255u) / 255.0 - 1.0; whole--; }
+    uint mine = hash(uvec2(whole + 65536, size + 9));
+    // Across it is cracked every few metres, and never where the sheet below is.
+    float often = 2.0 / float(size > 2 ? 4 : 1), along = float((v_first.x + v_first.y) % 4) * often + (v_quad.x + v_quad.y) * often + float(mine & 255u) / 255.0;
+    int piece = (v_first.x + v_first.y) / 4 * int(often * 4.0) + int(floor(along));
+    float crack = min(fract(along), 1.0 - fract(along)) / often * 4.0;      // in metres
+    mine = hash(uvec2(uint(piece), mine));
+    float thick = (high - low) * float(size) * 0.25, up = (high - at) * float(size) * 0.25, down = (at - low) * float(size) * 0.25;      // in metres too
+    float edge = 0.022 * sqrt(float(size)), lit = 1.0 - smoothstep(0.0, 2.0 * edge, up), dark = 1.0 - smoothstep(0.0, 2.5 * edge, down);
+    vec3 lean = vec3(mine & 255u, mine >> 8 & 255u, 128u) / 127.5 - 1.0;
+    lean = vec3(quarter(0.16 * lean.xy, v_turn), 0.55 * lit - 0.45 * dark);
+    normal = normalize(normal + share * (lean - normal * dot(lean, normal)));
+    float split = min(smoothstep(0.0, edge, down), mix(0.45, 1.0, smoothstep(0.0, edge, crack)));
+    corner *= mix(1.0, 0.64 + 0.36 * split, share);
+    return mix(1.0, (0.84 + 0.30 * float(mine >> 24) / 255.0) * (0.74 + 0.26 * split), share);
+}
+
 // Follow the look into the relief until it meets something.
 vec2 sunk(int which, vec3 look, float tall) {
     float often = OFTEN[which], steps = mix(20.0, 8.0, look.z);
@@ -1094,7 +1187,9 @@ void main() {
     bool gone = v_level == 0 && v_slot >= 0 && broken(v_quad, v_slot);
     vec3 normal = normalize(v_normal);
     bool wall = v_height - v_even.z > 1.0;      // a skirt that shows, for as long as the land beside it is not finished: it is to look like that land
-    vec3 across = wall ? normalize(cross(dFdx(v_flat), dFdy(v_flat))) : normal;
+    vec3 across = wall || v_cut == 2 ? normalize(cross(dFdx(v_flat), dFdy(v_flat))) : normal;
+    if (v_cut == 2 && dot(across, v_flat) > 0.0) across = -across;
+    bool top = v_cut == 2 && abs(across.z) > 0.62;      // of a block
     Shade shade = Shade(v_shade.x, v_shade.y, v_shade.z);
 
     float near = patches(16), wide = patches(240), region = patches(2640);
@@ -1130,6 +1225,7 @@ void main() {
     snowy *= 1.0 - ashen;
     vec2 inland = min(vec2(v_first) + v_quad, vec2(FACE - v_first) - v_quad);      // the next face of the planet has blocks of its own
     float bluff = v_cut == 1 ? 0.0 : smoothstep(0.305, 0.345, 1.0 - normal.z + 0.03 * (near - 0.5)) * smoothstep(0.0, 8.0, min(inland.x, inland.y));   // from about 47 degrees on
+    if (v_cut == 2) bluff = max(bluff, smoothstep(0.05, 0.35, v_under));     // what stands on gentler land is rock all the same
     snowy *= 1.0 - 0.85 * bluff;
     float ravine = v_climate.z * (0.35 + 0.6 * smoothstep(0.01, 0.06, steep));
     float edge = v_under + 0.35 * (near - 0.5), stony = smoothstep(1.7, 2.3, edge);
@@ -1158,7 +1254,7 @@ void main() {
     vec3 stain = mix(vec3(1.22, 0.93, 0.70), vec3(1.0), smoothstep(0.25, 0.45, humid));
     stain = mix(stain, vec3(0.74, 0.88, 0.68), smoothstep(0.60, 0.80, humid));
     Skin skin;
-    if (v_cut == 0) {
+    if (v_cut != 1) {
         float open_ = bluff > 0.996 ? 0.0 : 1.0;    // what a cliff hides altogether is not looked up
         if (open_ > 0.0) skin = skin_of(GRASS); else skin = Skin(vec3(0.0), vec4(0.5));
         lay(skin, DRY, parched * open_, vec3(1.0));
@@ -1172,9 +1268,11 @@ void main() {
         if (bluff > 0.004) {        // its picture stands upright, or it would be drawn out from top to bottom
             vec2 flat_uv = uv, flat_x = uv_x, flat_y = uv_y;
             bool other = facing.x > facing.y;
-            uv = vec2(other ? uv.y : uv.x, v_height / 4.0);
-            uv_x = side_x + vec2(other ? uv_x.y : uv_x.x, 0.0);
-            uv_y = side_y + vec2(other ? uv_y.y : uv_y.x, 0.0);
+            if (!top) {
+                uv = vec2(other ? uv.y : uv.x, v_height / 4.0);
+                uv_x = side_x + vec2(other ? uv_x.y : uv_x.x, 0.0);
+                uv_y = side_y + vec2(other ? uv_y.y : uv_y.x, 0.0);
+            }
             Skin face = skin_of(ROCK);
             uv = flat_uv; uv_x = flat_x; uv_y = flat_y;
             skin.colour = mix(skin.colour, face.colour * stain, bluff);
@@ -1210,6 +1308,7 @@ void main() {
     }
     vec3 base = skin.colour;
     float shine = skin.form.w;
+    if (v_cut == 2) normal = normalize(across + 1.1 * normal);      // light falls on the block, and a little as on the slope it is part of
     // Dots that lean catch the light on one side, and what lies low between them gets less of it.
     float fine = 1.0 - smoothstep(60.0, 160.0, far);
     if (fine > 0.0) {
@@ -1217,13 +1316,16 @@ void main() {
         normal = normalize(normal + (east * lean.x + north * lean.y));
         shade.corner *= mix(1.0, 0.62 + 0.46 * skin.form.z, fine);
     }
-    if (bluff > 0.004) {    // and the blocks it is broken into: small and jagged all over, and the larger the fainter
+    if (v_cut == 2) {
+        float wave = 0.5 * (near - 0.5), seen = sheets(1, 0.9, 2.0 * wave, normal, shade.corner);
+        base *= seen * sheets(5, 0.8, wave, normal, shade.corner);
+    } else if (bluff > 0.004) {    // and the blocks it is broken into: small and jagged all over, and the larger the fainter
         float seen = blocks(3, bluff * 0.8, normal, shade.corner);
         seen *= blocks(9, bluff * 0.5, normal, shade.corner);
         seen *= blocks(36, bluff * 0.5, normal, shade.corner);
         base *= seen;
     }
-    if (v_cut == 0) {       // a shore is wet: darker, and it shines
+    if (v_cut != 1) {       // a shore is wet: darker, and it shines
         float wet = smoothstep(2.2, 0.4, v_shore) * smoothstep(-1.0, 0.0, v_shore);
         base *= 1.0 - 0.30 * wet;
         shine = mix(shine, 0.85, wet);
@@ -1379,7 +1481,7 @@ layout(location = 1) out ivec4 look;
 int whole(float part, float most) { return int(clamp(part, 0.0, 1.0) * most + 0.5); }
 
 void main() {
-    if (v_level == 0 && broken(v_quad, v_slot)) discard;        // one looks into a cave there, and out at the other end
+    if (v_level == 0 && v_slot >= 0 && broken(v_quad, v_slot)) discard;        // one looks into a cave there, and out at the other end
     gl_FragDepth = depth_at(v_depth, v_least);
     vec2 quad = max(v_quad, 0.0);
     ivec2 full = ivec2(floor(quad));
@@ -2141,7 +2243,7 @@ WOOD_VERTEX: Final = """
 in vec3 in_position;
 in vec3 in_normal;
 in vec2 in_look;        // how open to the sky, and 2 more for a leaf; which picture
-in vec4 in_spot;        // where its foot is, and its quarter turns, with 4 more where no sky reaches. A 64th for each of its rank. Above them what it has to know of its cliff: see `of_cliff` in world/plots.py
+in vec4 in_spot;        // where its foot is, and its quarter turns, with 4 more where no sky reaches. A 64th for each of its rank.
 uniform vec3 shift;     // from the camera to where the spots are counted from
 uniform mat3 view;
 uniform vec2 lens;
@@ -2155,7 +2257,6 @@ flat out int v_turn;
 centroid out float v_depth;
 out float v_open;
 flat out float v_layer;
-flat out vec3 v_tint;
 vec2 turned(vec2 at, int turn) {
     return turn == 0 ? at : turn == 1 ? vec2(-at.y, at.x) : turn == 2 ? -at : vec2(at.y, -at.x);
 }
@@ -2165,37 +2266,19 @@ void main() {
     v_open = leaf ? in_look.x - 2.0 : in_look.x;
     int more = int(in_spot.w + 0.5);
     if ((more & 4) != 0) v_open *= 0.06;
-    v_tint = vec3(1.0);
-    vec2 climb = vec2(0.0);
-    if ((more & 8) != 0) {      // as the ground does it: red in deserts, mossy in jungles, and brown in ravines
-        float humid = float(more >> 4 & 15) / 15.0, ravine = float(more >> 8 & 3) / 3.0;
-        climb = vec2(more >> 10 & 63, more >> 16 & 63) / 8.0 - 4.0;
-        v_tint = mix(vec3(1.22, 0.93, 0.70), vec3(1.0), smoothstep(0.25, 0.45, humid));
-        v_tint = mix(v_tint, vec3(0.74, 0.88, 0.68), smoothstep(0.60, 0.80, humid));
-        v_tint = mix(v_tint, vec3(1.14, 0.90, 0.73), ravine);
-    }
     v_layer = floor(in_look.y);
     v_turn = turn;
     vec3 foot = in_spot.xyz + shift;
-    bool skin = (more & 8) != 0 && fract(in_look.y) > 0.25;       // small blocks that are one skin: see `_patch` in woods.py
     vec3 at = in_position * smoothstep(far, far * 0.86, length(foot.xy));     // the farthest rise out of the ground
     at.xy = turned(at.xy, turn);
-    if (skin) {                 // each block stands as high as the slope is under its middle. Between two the edge of the higher is cut, and the notch of the lower filled
-        ivec2 whose = ivec2(in_normal.yz + 0.5);
-        float mine = at.z + dot(turned(vec2(whose.x & 63, whose.x >> 6) / 8.0 - 4.0, turn), climb);
-        float other = in_normal.x + dot(turned(vec2(whose.y & 63, whose.y >> 6) / 8.0 - 4.0, turn), climb);
-        at.z = mine + clamp(0.5 * (other - mine), -0.17, 0.17) - 5.0 * smoothstep(200.0, 258.0, length(foot.xy));    // and far off they sink into the hill
-    }
-    v_cell = skin ? vec3(in_position.xy, at.z) : in_position - in_normal * 0.01;
-    v_side = skin ? vec3(0.0) : in_normal;
+    v_cell = in_position - in_normal * 0.01;
+    v_side = in_normal;
     if (leaf) at += vec3(0.035, 0.03, 0.02) * sin(time * vec3(1.3, 1.1, 1.7) + dot(foot.xy, vec2(0.7, 0.9)) + in_position.z * 1.5);
     v_flat = foot + at;
     v_normal = vec3(turned(in_normal.xy, turn), in_normal.z);
-    if ((more & 8) != 0) v_normal = normalize((skin ? vec3(0.0) : v_normal) + 1.1 * normalize(vec3(-climb, 1.0)));     // light falls on it as on the slope it is part of, or cliffs would be black at noon
     vec3 eye = view * v_flat;
     v_depth = eye.z - fract(in_spot.w) * 64.0 * (0.0001 + 0.00002 * eye.z);    // where two pieces share a face, the same one is always seen
     gl_Position = vec4(eye.xy * lens, eye.z - 0.05, eye.z);
-    if ((more & 8) != 0 && !skin && dot(vec3(turned(in_normal.xy, turn), in_normal.z), v_flat) > 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);    // rock has no holes, so what looks away is not seen
 }
 """
 
@@ -2219,7 +2302,6 @@ flat in int v_turn;
 centroid in float v_depth;
 in float v_open;
 flat in float v_layer;
-flat in vec3 v_tint;
 out vec4 colour;
 vec2 back(vec2 at) {        // from the world's grain to the shape's own
     return v_turn == 0 ? at : v_turn == 1 ? vec2(at.y, -at.x) : v_turn == 2 ? -at : vec2(-at.y, at.x);
@@ -2229,13 +2311,6 @@ vec2 out_(vec2 at) {
 }
 void main() {
     vec3 normal = normalize(v_normal), side = abs(v_side), suit = suits[int(v_layer + 0.5)];
-    bool skin = side == vec3(0.0);
-    if (skin) {                 // which way it looks follows from the triangle itself
-        vec3 own = normalize(cross(dFdx(v_flat), dFdy(v_flat)));
-        own = dot(own, v_flat) > 0.0 ? -own : own;
-        side = abs(vec3(back(own.xy), own.z)) * vec3(1.1, 1.0, 1.25);      // edges are cut at 45 degrees, and would flicker between two pictures
-        normal = normalize(own + 1.1 * normal);
-    }
     int face = side.z > max(side.x, side.y) ? 2 : side.x > side.y ? 0 : 1;      // the way it faces most
     vec2 uv = (face == 2 ? v_cell.xy : face == 0 ? v_cell.yz : v_cell.xz) * suit.x;
     vec2 uv_x = dFdx(uv), uv_y = dFdy(uv);
@@ -2258,7 +2333,6 @@ void main() {
     }
     vec4 dot_ = textureGrad(skins, vec3(uv, v_layer), uv_x, uv_y);
     if (dot_.a < 0.45) discard;
-    dot_.rgb *= v_tint;
     vec4 form = textureGrad(forms, vec3(uv, v_layer), uv_x, uv_y);
     float fine = suit.y > 0.0 ? 1.0 - smoothstep(30.0, 70.0, far) : 0.0;
     if (fine > 0.0) {
@@ -2266,7 +2340,7 @@ void main() {
         vec3 own = face == 2 ? vec3(lean, 0.0) : face == 0 ? vec3(0.0, lean) : vec3(lean.x, 0.0, lean.y);
         normal = normalize(normal + vec3(out_(own.xy), own.z));
     }
-    if (!skin && !gl_FrontFacing) normal = -normal;
+    if (!gl_FrontFacing) normal = -normal;
     vec3 lit = 1.2 * dot_.rgb * gathered(Shade(v_open, v_open * v_open, mix(1.0, 0.60 + 0.46 * form.z, fine)), normal, sun, v_flat);
     if (fine > 0.0 && form.w > 0.02) {
         vec3 half_way = normalize(toward + sun);

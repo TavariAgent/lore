@@ -174,7 +174,7 @@ CRUST: Final = 6  # blocks each way in one patch of it
 
 
 def _crust(d: Dice) -> Shape:
-    """Small jagged blocks side by side, eight metres of a cliff at once. It is drawn bent to the slope: see WOOD_VERTEX."""
+    """Small jagged blocks side by side, eight metres of a cliff at once. On a cliff it is not drawn as this, but bent to the slope: see bluffs.py."""
     shape, wide = Shape(8, skin="crag"), 64 // CRUST + 1
     for i in range(CRUST):
         for j in range(CRUST):

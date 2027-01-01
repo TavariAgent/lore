@@ -102,6 +102,7 @@ from .sparks import Sparks
 from .rides import Rides
 from .hud import FAINT, GOLD, INK, Gauge, Glass, Hud, Line, Need, longest, quest_lines, trance_lines
 from .keys import KEYS
+from .bluffs import HIGH_M
 from .pages import MEASURED, MEASURING, Menu, low_end, still
 from .scene import FOV, WATER, Scene, aim, view_rows
 from .sound import Sound, place
@@ -1882,7 +1883,7 @@ class Game:
         self.ctx.tidy()
         if tidy.managed:
             tidy.quiet(not self.measure.going and (bool(self.menu.open) or self._speed() < 0.5 and not self.me.life.guarding))
-        elif self.streamer.settled and self.woods.settled and self.mists.settled:
+        elif self.streamer.settled and self.woods.settled and self.scene.bluffs.settled and self.mists.settled:
             tidy.settle()
 
     def _gauge(self, began: float) -> None:
@@ -1894,7 +1895,7 @@ class Game:
         elif self.me.life.health < self.unhurt:
             self.measure.stop()
             self.say("Something hurts you", "So the measuring was broken off.")
-        elif self.measure.frame(began, self.streamer.settled and self.woods.settled and self.mists.settled):
+        elif self.measure.frame(began, self.streamer.settled and self.woods.settled and self.scene.bluffs.settled and self.mists.settled):
             self._open(MEASURED)
             return
         if not self.measure.going and self.menu.open == MEASURING:
@@ -2110,6 +2111,7 @@ class Game:
                 self._under_the_sky((x, y, z), passed)
                 self.woods.update(x, y, (self.body.z - floor) / STEPS_PER_M,
                                   self.streamer.whole, self._speed())
+                self.scene.bluffs.update(x, y, self.woods, (self.body.z - floor) / STEPS_PER_M > HIGH_M)
                 CANOPY[0] = self.woods.shade_corner(x, y)
                 self.woods.shade.use(6)
                 self.scene.draw(target, x, y, z, self.heading, self.pitch, self.levels, now % 3600.0,

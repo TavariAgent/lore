@@ -64,7 +64,7 @@ _SMALL: Final[dict[Biome, tuple[tuple[str, int], ...]]] = {
     Biome.TUNDRA: (("stone", 24), ("branch", 8), ("herb", 4), ("greens", 4), ("bramble", 4))}
 # What came later stands last in each row, so that everything before it still grows where it did.
 # Ore belongs in the walls of caves (veins.py). In the open there is only a piece here and there, where rock shows or a lake lies: how much of each, and from what height on.
-_ORES: Final = (("coal", 14, 0), ("copper", 14, 0), ("tin", 10, 0), ("iron", 12, 300), ("mithril", 6, 9000))
+ORES: Final = (("coal", 14, 0), ("copper", 14, 0), ("tin", 10, 0), ("iron", 12, 300), ("mithril", 6, 9000))
 OPEN: Final = 82  # of `FINE` cells there that have one: half a percent
 FINE: Final = 1 << 14
 SHORE: Final = 3  # quads from a lake that count as beside it
@@ -213,7 +213,7 @@ def _juts(place: int, luck: int, more: int, deep: int, clump: int, z: int) -> st
     if luck >= (24 + deep * 5 // 8 if deep else 6):
         return None
     if place == 2 and more & 1 and clump & 7 < _BEARS:  # all the ore of a clump is of one kind
-        here = tuple((name, share) for name, share, over in _ORES if z >= over * STEPS_PER_M)
+        here = tuple((name, share) for name, share, over in ORES if z >= over * STEPS_PER_M)
         return _pick(here, (clump >> 3) % sum(share for _, share in here))
     if place == 2 or deep < 90:
         return "ledge"
@@ -233,7 +233,7 @@ def _ore(fine: int, z: int) -> str | None:
     """What lies in the open there, if anything does."""
     if fine >= OPEN:
         return None
-    here = tuple((name, share) for name, share, over in _ORES if z >= over * STEPS_PER_M)
+    here = tuple((name, share) for name, share, over in ORES if z >= over * STEPS_PER_M)
     return _pick(here, fine * sum(share for _, share in here) // OPEN)
 
 

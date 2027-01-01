@@ -175,7 +175,7 @@ def _gone(seed: int, column: Column, floors: range, stack: Stack) -> Bools:
     return out
 
 
-def _lumps(seed: int, x: I64, y: I64, z: I64) -> I64:
+def lumps(seed: int, x: I64, y: I64, z: I64) -> I64:
     """A gentle push in three directions, the same for everyone who asks about a point."""
     cells = [(at // _LUMP, ((at % _LUMP) << 8) // _LUMP) for at in (x, y, z)]
     total = np.zeros((*x.shape, 3), dtype=np.int64)
@@ -309,7 +309,7 @@ def cut(seed: int, column: Column, floors: range, stack: Stack, before: Stack) -
     under = np.maximum(surface - z, 0)
     grip = np.minimum(under, CELL)
     wide_x, wide_y = x + (column[0] << CHUNK_BITS), y + (column[1] << CHUNK_BITS)
-    push = _lumps(seed, wide_x, wide_y, z) * grip[..., None] // CELL
+    push = lumps(seed, wide_x, wide_y, z) * grip[..., None] // CELL
     # None by an edge, as above, nor as far to either side as a bevel can lean.
     along_x = (wide_x + FACE_STEPS // 2) % (2 * FACE_STEPS) - FACE_STEPS // 2
     inland = np.minimum.reduce([np.abs(at) for at in (along_x, along_x - FACE_STEPS, wide_y, wide_y - FACE_STEPS)])

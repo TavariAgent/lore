@@ -17,9 +17,10 @@ from ..world.stream import Change, Key, camera_offsets, complete
 from ..world.terrain import FOOT, FROZEN, ORDINARY_M, RIM, volcano
 from . import gl
 from .bedrock import Bedrock
+from .bluffs import Bluffs
 from .fire import Light, shine
 from .kit import Kit
-from .shaders import CUT_VERTEX, DAYLIGHT, GROUND_FRAGMENT, GROUND_VERTEX, SEA_FRAGMENT, SKY_FRAGMENT, SKY_VERTEX
+from .shaders import BLUFF_VERTEX, CUT_VERTEX, DAYLIGHT, GROUND_FRAGMENT, GROUND_VERTEX, SEA_FRAGMENT, SKY_FRAGMENT, SKY_VERTEX, SPOT_FRAGMENT
 from .slices import MERGES_M, NEVER, Slices
 from .soil import soils
 
@@ -114,6 +115,10 @@ class Scene:
         self._cut = ctx.program(vertex_shader=CUT_VERTEX, fragment_shader=GROUND_FRAGMENT)
         self._sky_vao = ctx.vertex_array(self._sky, [])
         self.slices = Slices(ctx)
+        self._bluff = ctx.program(vertex_shader=BLUFF_VERTEX, fragment_shader=GROUND_FRAGMENT)
+        self._bluff_spot = ctx.program(vertex_shader=BLUFF_VERTEX, fragment_shader=SPOT_FRAGMENT)
+        self.bluffs = Bluffs(ctx, seed, self._bluff, self._bluff_spot)
+        self._look_up, self._rocks = Sight(), np.zeros(0, dtype=np.bool_)  # which of its squares are in sight
         self.sliced = True  # whether far land is painted by spots: see slices.py
         self._colours, self._reliefs = self._load_textures(kit)
         self.deep = True  # whether the ground near by has relief
@@ -345,6 +350,22 @@ class Scene:
         self._ctx.disable(gl.CULL_FACE)  # but where two sizes meet one may look at a skirt from behind
         vao.render(gl.TRIANGLES, vertices=self._skirts, first=QUADS * QUADS * 6, instances=many)
 
+    def _draw_bluffs(self, target: gl.Framebuffer, eye: tuple[int, int, int], yaw: float, pitch: float, spots: bool) -> None:
+        part = self._ctx.shown()
+        if self._ctx.shows("cliffs") and self.bluffs.shown:
+            if self.bluffs.changed or len(self._rocks) != len(self.bluffs.shown) or self._look_up.stale(eye, yaw, pitch, target.size, self.spares):
+                if self.bluffs.changed:
+                    self._look_up.forget()
+                    self._look_up.stale(eye, yaw, pitch, target.size, self.spares)
+                middle, reach = self.bluffs.balls(*eye)
+                self._rocks = in_sight(middle, reach, yaw, pitch, target.size) if self.spares else np.ones(len(reach), dtype=np.bool_)
+                self.bluffs.changed = False
+            if self.one_sided:
+                self._ctx.enable(gl.CULL_FACE)
+            self.bluffs.draw(eye, self._rocks, spots)
+            self._ctx.disable(gl.CULL_FACE)
+        self._ctx.shows(part)
+
     def _draw_sky(self) -> None:
         """Wherever nothing stands before it. So it comes after the land, and before the water, which one sees through."""
         if self._ctx.shows("sky"):
@@ -358,13 +379,13 @@ class Scene:
         """Draw from an eye position in steps."""
         target.use()
         target.clear(depth=1.0)
-        for program in (self._sky, self._ground, self._sea, self._cut, self.slices.spot, self.slices.paint):
+        for program in (self._sky, self._ground, self._sea, self._cut, self._bluff, self._bluff_spot, self.slices.spot, self.slices.paint):
             aim(program, target, x, y, z, yaw, pitch)
         dx, dy = apart(x, y, self._volcano.x << QUAD_BITS, self._volcano.y << QUAD_BITS)  # so far off that it matters to nobody, from another face
-        for program in (self._ground, self._sea, self._cut, self.slices.paint):
+        for program in (self._ground, self._sea, self._cut, self._bluff, self.slices.paint):
             program["crater"] = dx / STEPS_PER_M, dy / STEPS_PER_M, FOOT * QUAD_M * 1.0, RIM * QUAD_M * 1.0
 
-        shine((self._ground, self._cut, self.slices.paint), lights or [], marks or [])
+        shine((self._ground, self._cut, self._bluff, self.slices.paint), lights or [], marks or [])
         self._ctx.disable(gl.CULL_FACE)
         self._ctx.enable(gl.DEPTH_TEST)
         if not self._slot:
@@ -395,7 +416,7 @@ class Scene:
         self._corners.use(9)
         self._colours.use(0)
         self._reliefs.use(3)
-        for program in (self._ground, self._cut, self.slices.paint):
+        for program in (self._ground, self._cut, self._bluff, self.slices.paint):
             program["lantern"], program["show_levels"] = lantern, show_levels
             program["deep"] = self.deep and "relief" not in self._ctx.how.without
         for program in (self._ground, self._sea, self.slices.spot):
@@ -403,15 +424,17 @@ class Scene:
             program["water"] = program is self._sea
         if self._ctx.shows("ground"):
             sliced = self.sliced and not show_levels
-            self._ground["sliced"] = self._cut["sliced"] = sliced
+            self._ground["sliced"] = self._cut["sliced"] = self._bluff["sliced"] = sliced
             if sliced:
                 self.slices.look(target.size)
                 self._draw_land(self._spot_vao, len(slots))
+                self._draw_bluffs(target, (x, y, z), yaw, pitch, spots=True)
                 self.slices.fill()
                 self._ground["merges"] = self.slices.merges
                 target.use()
                 self._ctx.enable(gl.DEPTH_TEST)
             self._draw_land(self._vao, len(slots))
+        self._draw_bluffs(target, (x, y, z), yaw, pitch, spots=False)
         if self.one_sided:
             self._ctx.enable(gl.CULL_FACE)
 

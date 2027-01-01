@@ -126,6 +126,7 @@ def _woods(ground):
     woods = Woods.__new__(Woods)
     woods._ground, woods._nature, woods._jobs = ground, ground.twin(), InlineRunner()
     woods._plots, woods._asked, woods._stale = {}, set(), False
+    woods._cliffs, woods._as_of, woods.as_of = {}, {}, 0
     return woods
 
 

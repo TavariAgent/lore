@@ -300,7 +300,7 @@ def test_every_shader_is_one_that_browsers_read(ctx):
     made = 0
     for where in (shaders, sparks):
         pairs = [(each, each.replace("_VERTEX", "_FRAGMENT")) for each in vars(where) if each.endswith("_VERTEX")]
-        for name, other in pairs + [("GROUND_VERTEX", "SPOT_FRAGMENT"), ("SKY_VERTEX", "PAINT_FRAGMENT")] * (where is shaders):  # the last two: see slices.py
+        for name, other in pairs + [("GROUND_VERTEX", "SPOT_FRAGMENT"), ("SKY_VERTEX", "PAINT_FRAGMENT"), ("BLUFF_VERTEX", "GROUND_FRAGMENT"), ("BLUFF_VERTEX", "SPOT_FRAGMENT")] * (where is shaders):  # the last ones: see slices.py and bluffs.py
             fragment = getattr(where, other, None)
             for source in (getattr(where, name), fragment):
                 if source is not None:

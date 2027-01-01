@@ -2,6 +2,16 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.23
+
+It does not play with older releases.
+
+- **Cliffs grow out of the slope now,** the way the walls of caves are made, only outwards. Blocks of a quarter, a half, one, two and four metres lie over each other, small ones nearly everywhere and large ones here and there. Before, each patch of 8 m was a flat plate with a blunt end.
+- **The rock runs on past the edge of a cliff** by a metre and a half in full, and then thins out into single blocks over some metres more.
+- **It is slate:** thin sheets that dip a little, run on from block to block and break off in shelves. The cells are only on the bare slopes between.
+- What you mine leaves bare ground, and ore is never grown over. You mine it as before.
+- On a mountain this costs the graphics card about half a millisecond more than before.
+
 ## 0.4.22
 
 It does not play with older releases.
