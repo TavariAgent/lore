@@ -472,7 +472,7 @@ from world_base.world import bluffs, kernels
 from world_base.world.ground import Ground
 rules = [rule for name, rule in vars(kernels).items() if hasattr(rule, "signatures") and not name.startswith("_")]
 bluffs.ready().join()
-print([len(rule.signatures) for rule in rules] == [1] * len(rules) and len(rules) > 3)
+print([len(rule.signatures) for rule in rules] == [1] * len(rules) and len(rules) > 8)
 ground = Ground(SEED)
 for size in range(bluffs.SIZES):
     shift = bluffs.WIDE_BITS[size] - CELL_BITS

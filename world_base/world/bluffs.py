@@ -21,7 +21,7 @@ from . import kernels, terrain
 from .biomes import pack
 from .edges import stitched
 from .field import lumps
-from .noise import key_of, lattice
+from .noise import key_of, lattice, perlin, scatter, simplex
 from .plants import CELL_BITS as PATCH_BITS
 from .plants import KINDS, turned
 from .ring import I64, QUAD_BITS, STEPS_PER_M
@@ -536,6 +536,9 @@ def ready() -> Thread | None:
     """Have the kernels compiled, before anybody stands before a cliff. Each with the very kinds of arrays it gets later: another kind is compiled when
     it turns up, and the game would stand still for that."""
     def once() -> None:
+        at = np.zeros(1, dtype=np.int64)
+        for noise in (perlin, simplex, scatter):
+            noise(0, 0, at, at, 1)
         whole = np.full((1 + 2 * AROUND, 1 + 2 * AROUND), STANDS, dtype=np.int64)
         build(0, (0, 0, 0), (whole, np.zeros((0, 2), dtype=np.int64), np.zeros((0, 6), dtype=np.int64)), _Slope())
         _cut(np.zeros((8, 8, 8), dtype=np.bool_), np.array([[4, 4, 4, 1, 1, 1, 1 << 11]], dtype=np.int64), 1 << FINEST)  # of a boulder, and here is none

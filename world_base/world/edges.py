@@ -19,6 +19,7 @@ from typing import Final
 import numpy as np
 import numpy.typing as npt
 
+from . import kernels
 from .cells import Bools
 from .ring import I64
 
@@ -147,6 +148,11 @@ _JOINED: Final = np.array([fan + [(0, 0, 0)] * (int(_MANY.max()) - len(fan)) for
 _PULLS: Final = (PULL + 1) @ np.array([9, 3, 1])
 _GUESTS: Final = (GUEST + 1) @ np.array([9, 3, 1])
 _WAYS: Final = np.stack(np.unravel_index(np.arange(27), (3, 3, 3)), axis=1).astype(np.int64) - 1
+# The same again for the kernels: what a quarter face is called at the far end of an edge, and the rim of a face: on which side of it each corner
+# lies, which quarter face that is there, and whose point it takes (-1 for its own).
+_FLIPS: Final = np.array([[_ID[n, -sb if _OTHERS[n][0] == axis else sb, -sc if _OTHERS[n][1] == axis else sc] for n, sb, sc in QUARTERS] for axis in range(3)], dtype=np.int64)
+_ROUND: Final = ((1, 1, (1, -1, 0)), (-1, 1, (0, -1, 1)), (-1, -1, (1, -1, 0)), (1, -1, (0, -1, 1)))
+_RIMS: Final = np.array([[(sb < 0, sc < 0, _ID[axis, sb, sc], side) for sb, sc, order in _ROUND for side in order] for axis in range(3)], dtype=np.int64)
 
 
 def stitched(solid: Bools, bevel: Bevel, cell: int, low: Pair = (True, True), high: Pair = (False, False), shift: npt.NDArray[np.integer] | None = None) -> tuple[I64, I64]:
@@ -165,6 +171,12 @@ def stitched(solid: Bools, bevel: Bevel, cell: int, low: Pair = (True, True), hi
     """
     nx, ny, nz = (n - 2 for n in solid.shape)
     planes = [range(0 if low[0] else 1, nx + high[0]), range(0 if low[1] else 1, ny + high[1]), range(nz)]
+    if kernels.on[0]:
+        sides = np.array([(each.start, each.stop) for each in planes], dtype=np.int64)
+        mixed, joined, round_, up = kernels.join(np.ascontiguousarray(solid).astype(np.bool_), sides, _MANY, _JOINED, _PULLS, _GUESTS, LINKS, _FLIPS, _RIMS)
+        place, wide = _placed(mixed, bevel, cell, shift)
+        made: tuple[I64, I64] = kernels.place(place, wide, _WAYS, joined, round_, up)
+        return made
     grid = np.zeros((nx + 1, ny + 1, nz + 1), dtype=np.uint8)
     cells = solid.view(np.uint8)
     for octant in range(8):
@@ -192,8 +204,7 @@ def stitched(solid: Bools, bevel: Bevel, cell: int, low: Pair = (True, True), hi
 
         # Edges: the stitch between the two faces that meet there.
         live = np.flatnonzero(ours[b] & ours[c] & (mixed[:, axis] < (nx, ny, nz)[axis]))
-        flip = np.array([_ID[n, -sb if _OTHERS[n][0] == axis else sb, -sc if _OTHERS[n][1] == axis else sc]
-                         for n, sb, sc in QUARTERS])
+        flip = _FLIPS[axis]
         for slot in range(2):
             pair = LINKS[case[live], axis, slot]
             has = pair[:, 0] >= 0
@@ -210,11 +221,9 @@ def stitched(solid: Bools, bevel: Bevel, cell: int, low: Pair = (True, True), hi
         ups.append(below[x, y, z])  # solid behind, open ahead: faces the + side
         first = x * on[0] + y * on[1] + z + start * on[axis]
         rim: list[I64] = []
-        for sb, sc, order in ((1, 1, (1, None, 0)), (-1, 1, (0, None, 1)),
-                              (-1, -1, (1, None, 0)), (1, -1, (0, None, 1))):
-            corner = number[first + on[b] * (sb < 0) + on[c] * (sc < 0)].astype(np.int64)
-            here, quarter = case[corner], _ID[axis, sb, sc]
-            rim += [27 * corner + (_PULLS[here, quarter] if side is None else _GUESTS[here, quarter, side]) for side in order]
+        for at_b, at_c, quarter, side in _RIMS[axis].tolist():
+            corner = number[first + on[b] * at_b + on[c] * at_c].astype(np.int64)
+            rim.append(27 * corner + (_PULLS[case[corner], quarter] if side < 0 else _GUESTS[case[corner], quarter, side]))
         rims.append(np.stack(rim, axis=1))
 
     round_, up = np.concatenate(rims), np.concatenate(ups)
@@ -225,11 +234,7 @@ def stitched(solid: Bools, bevel: Bevel, cell: int, low: Pair = (True, True), hi
     which = np.zeros(len(named), dtype=np.int64)
     which[names] = np.arange(len(names))
     corner, way = names // 27, names % 27
-    x, y, z = mixed.T
-    wide = bevel(mixed) if callable(bevel) else bevel[x, y, z]
-    place = mixed * cell
-    if shift is not None:
-        place += shift[x, y, z]
+    place, wide = _placed(mixed, bevel, cell, shift)
     points = place[corner] + _WAYS[way] * wide[corner][:, None]
     round_ = which[round_]
     middles = sum((points[round_[:, i]] for i in (4, 7, 10)), points[round_[:, 1]]) // 4
@@ -237,6 +242,16 @@ def stitched(solid: Bools, bevel: Bevel, cell: int, low: Pair = (True, True), hi
     middle = np.repeat(len(points) + np.arange(len(round_)), round_.shape[1])
     fans = np.stack([middle, np.where(up[:, None], round_, after).ravel(), np.where(up[:, None], after, round_).ravel()], axis=1)
     return np.concatenate([points, middles]), np.concatenate([which[joined], fans])
+
+
+def _placed(mixed: I64, bevel: Bevel, cell: int, shift: npt.NDArray[np.integer] | None) -> tuple[I64, I64]:
+    """Where these corners are, in steps, and how far each is cut back."""
+    x, y, z = mixed.T
+    wide = bevel(mixed) if callable(bevel) else bevel[x, y, z]
+    place = mixed * cell
+    if shift is not None:
+        place += shift[x, y, z]
+    return place, np.ascontiguousarray(wide, dtype=np.int64)
 
 
 def wall(solid: Bools, bevel: Bevel, cell: int, low: Pair = (True, True), high: Pair = (False, False), shift: npt.NDArray[np.integer] | None = None) -> I64:

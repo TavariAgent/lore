@@ -4,20 +4,20 @@ Positions are in steps. Values are 16.16 fixed point, so ONE means 1.0. Cell siz
 in quads. Every layer runs on for ever in all directions; terrain.py joins the faces.
 """
 
+from collections.abc import Callable
 from typing import Final
 
 import numpy as np
 import numpy.typing as npt
 
+from . import kernels
+from .kernels import FAR, KM, KX, KY, NEAR
 from .ring import I64, QUAD_BITS
 
 type U64 = npt.NDArray[np.uint64]
 
-ONE: Final = 1 << 16
+ONE: Final = kernels.ONE
 _MASK: Final = (1 << 64) - 1
-_KX, _KY = np.uint64(0x9E3779B97F4A7C15), np.uint64(0xC2B2AE3D27D4EB4F)
-_KM: Final = np.uint64(0xBF58476D1CE4E5B9)
-_S32, _S29 = np.uint64(32), np.uint64(29)
 
 
 def times(a: I64, b: I64 | int) -> I64:
@@ -62,18 +62,21 @@ def key_of(seed: int, salt: int) -> np.uint64:
     return np.uint64(((seed * 0x94D049BB133111EB) ^ (salt * 0xD6E8FEB86659FD93)) & _MASK)
 
 
-def hash_numbers() -> tuple[np.uint64, np.uint64, np.uint64, np.uint64, np.uint64]:
-    """What `lattice` multiplies and shifts by, for kernels.py."""
-    return _KX, _KY, _KM, _S32, _S29
+def _laid(rule: Callable[..., None], rows: int, seed: int, salt: int, x: I64, y: I64, quads: int) -> I64:
+    """One of the compiled noises, for arrays of any shape. All of them are handed over as the one kind that it is compiled for."""
+    flat = [each if each.flags.writeable else each.copy() for each in (np.ascontiguousarray(at, dtype=np.int64).reshape(-1) for at in np.broadcast_arrays(x, y))]
+    out = np.empty((rows, flat[0].size), dtype=np.int64)
+    rule(key_of(seed, salt), *flat, quads, out)
+    return out.reshape(rows, *np.broadcast_shapes(x.shape, y.shape))
 
 
 def lattice(seed: int, salt: int, ix: I64, iy: I64) -> U64:
     """64 random bits for a lattice point."""
     key = key_of(seed, salt)
-    h = (ix.astype(np.uint64) * _KX) ^ (iy.astype(np.uint64) * _KY) ^ key
-    h = (h ^ (h >> _S32)) * _KM
-    h = (h ^ (h >> _S29)) * _KX
-    bits: U64 = h ^ (h >> _S32)
+    h = (ix.astype(np.uint64) * KX) ^ (iy.astype(np.uint64) * KY) ^ key
+    h = (h ^ (h >> FAR)) * KM
+    h = (h ^ (h >> NEAR)) * KX
+    bits: U64 = h ^ (h >> FAR)
     return bits
 
 
@@ -96,6 +99,8 @@ def perlins(seed: int, salt: int, x: I64, y: I64, quads: int) -> tuple[I64, I64]
 
 
 def _gradients(seed: int, salt: int, x: I64, y: I64, quads: int, many: int) -> list[I64]:
+    if kernels.on[0]:
+        return list(_laid(kernels.gradients, many, seed, salt, x, y, quads))
     x0, x1, u = _cell(x, quads)
     y0, y1, v = _cell(y, quads)
     fu, fv = smooth(u), smooth(v)
@@ -121,6 +126,9 @@ def simplex(seed: int, salt: int, x: I64, y: I64, quads: int) -> I64:
     The usual skew is irrational. Here every other row of points is shifted half a cell
     instead: the same triangles, exact in integers.
     """
+    if kernels.on[0]:
+        out: I64 = _laid(kernels.triangles, 1, seed, salt, x, y, quads)[0]
+        return out
     row, row_up, v = _cell(y, quads)
     odd = row & 1
     size = quads << QUAD_BITS
@@ -159,6 +167,9 @@ def scatter(seed: int, salt: int, x: I64, y: I64, quads: int) -> tuple[I64, I64]
     One point per cell, thrown up to a quarter cell off centre, reaching three
     quarters of a cell. So the four nearest cells are always enough.
     """
+    if kernels.on[0]:
+        lift, bite = _laid(kernels.points, 2, seed, salt, x, y, quads)
+        return lift, bite
     size = quads << QUAD_BITS
     # Shift half a cell, so we sit between the centres of cells -1 and 0.
     sx, sy = x + size // 2, y + size // 2

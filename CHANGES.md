@@ -2,6 +2,10 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.31
+
+- **The noise that makes the land is compiled too,** and so are the cut edges and triangles of rock, for cliffs, caves and whatever is dug. Land comes in nearly three times as fast. It is the very same land, to the last step.
+
 ## 0.4.30
 
 - **Three times as many great mountains, and walls between them.** Where two stand close, a wall of mountain goes from one to the other, a little lower than they are. Many of them close a ring round a valley.
