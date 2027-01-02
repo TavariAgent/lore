@@ -67,6 +67,7 @@ class Growth:
 
 
 OAK: Final = Growth((60, 92), (3, 4), 1, 38, (9, 16), (5, 8))
+BIRCH: Final = Growth((80, 116), (2, 3), 1, 42, (6, 10), (4, 7), 120, (1, 2))
 KAPOK: Final = Growth((120, 190), (5, 8), 1, 62, (16, 28), (8, 13), 70, (6, 12))
 MANGROVE: Final = Growth((44, 70), (3, 4), 3, 45, (8, 14), (5, 8), 70, (6, 10))
 ACACIA: Final = Growth((40, 60), (2, 3), 2, 60, (12, 20), (9, 14), 28)
@@ -123,8 +124,8 @@ def _join(shape: Shape, feet: list[tuple[int, int, int]]) -> None:
                                     (aw + bw) * STEPS_PER_M // 20, top * STEPS_PER_M // 12))
 
 
-def _tree(d: Dice, grow: Growth, stems: int, leaf: str) -> Shape:
-    shape = Shape(8, leaf=leaf)
+def _tree(d: Dice, grow: Growth, stems: int, leaf: str, skin: str = "bark") -> Shape:
+    shape = Shape(8, skin=skin, leaf=leaf)
     spots = [(0, 0), (d.roll(8, 12), d.roll(-5, 5)), (d.roll(-6, 4), d.roll(8, 13))][:stems]
     _join(shape, [(x, y, _stem(shape, d, grow, x, y)) for x, y in spots])
     return shape
@@ -527,6 +528,12 @@ def shapes(kind: str) -> tuple[Shape, ...]:
                 shape = _tree(d, OAK, stems, "blossom")
             case "autumn oak":
                 shape = _tree(d, OAK, stems, "autumn")
+            case "spring oak":
+                shape = _tree(d, OAK, stems, "spring leaf")
+            case "maple":
+                shape = _tree(d, OAK, stems, "maple leaf")
+            case "birch":
+                shape = _tree(d, BIRCH, stems, "birch leaf", "birch bark")
             case "snowy oak":
                 shape = _tree(d, OAK, stems, "snowy leaf")
             case "snowy pine":

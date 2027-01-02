@@ -14,9 +14,11 @@ from . import sheets
 
 # Name: how tall its relief is in metres, how many quads of 4 m it takes to repeat, how much its low and its high parts shine, of 1, which tile
 # of our sheets it is, and what colour it is meant to have. The order is that of `GROUND_FRAGMENT` in shaders.py, which has the first two too: a test compares them.
-SOILS: Final[dict[str, tuple[float, int, float, float, str, tuple[int, int, int]]]] = {
+SOILS: Final[dict[str, tuple[float, float, float, float, str, tuple[int, int, int]]]] = {
     "grass": (0.10, 1, 0.05, 0.30, "grass", (76, 110, 45)), "dry_grass": (0.09, 1, 0.05, 0.22, "dry_grass", (126, 120, 67)), "dirt": (0.02, 1, 0.10, 0.18, "dirt", (103, 81, 58)),
     "rock": (0.20, 2, 0.15, 0.45, "cliff", (115, 112, 106)), "sand": (0.12, 2, 0.12, 0.25, "sand", (207, 182, 128)), "snow": (0.11, 2, 0.35, 0.65, "snow", (232, 236, 242)), "strata": (0.22, 2, 0.12, 0.35, "slate", (115, 112, 106)),
+    "fallen": (0.09, 0.5, 0.08, 0.25, "fallen", (150, 78, 34)), "meadow": (0.08, 0.5, 0.05, 0.30, "meadow", (88, 120, 44)),
+    "forest_floor": (0.07, 0.5, 0.05, 0.20, "forest floor", (82, 76, 36)), "thin_snow": (0.05, 0.5, 0.30, 0.55, "thin snow", (206, 212, 208)),
 }
 KEEPS: Final = 0.9  # how far a tile is drawn to that
 SHADE: Final = 0.3  # how much darker than the middle the lowest dot is, and how much lighter the highest: far off this is all that is left of the relief

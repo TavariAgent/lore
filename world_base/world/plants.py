@@ -50,9 +50,11 @@ KINDS: Final = (
     Kind("driftwood", 9, "axe"), Kind("wrack", 1), Kind("seagrass", 1), Kind("kelp", 2),
     Kind("brain coral", 7), Kind("table coral", 7), Kind("fan coral", 4), Kind("tube sponge", 3),
     Kind("blossom tree", 24, "axe", 1), Kind("autumn oak", 24, "axe", 1), Kind("snowy oak", 24, "axe", 1), Kind("snowy pine", 24, "axe", 1),
-    Kind("mushroom tree", 16, "axe", 1), Kind("great mushroom", 90, "axe", 2))  # timber, rail and lantern stand in old mines: nobody takes those
+    Kind("mushroom tree", 16, "axe", 1), Kind("great mushroom", 90, "axe", 2),
+    Kind("spring oak", 24, "axe", 1), Kind("birch", 20, "axe", 1), Kind("maple", 24, "axe", 1))  # timber, rail and lantern stand in old mines: nobody takes those
 BY_NAME: Final = {kind.name: i for i, kind in enumerate(KINDS)}
-TREES: Final = frozenset(BY_NAME[name] for name in ("oak", "pine", "kapok", "mangrove", "acacia", "cactus", "blossom tree", "autumn oak", "snowy oak", "snowy pine", "mushroom tree", "great mushroom"))
+TREES: Final = frozenset(BY_NAME[name] for name in ("oak", "pine", "kapok", "mangrove", "acacia", "cactus", "blossom tree", "autumn oak", "snowy oak", "snowy pine", "mushroom tree", "great mushroom",
+                                                     "spring oak", "birch", "maple"))
 # These are part of the rock they stand on, from small to large. The first is a patch of small jagged blocks, and nine tenths of every cliff are covered with it. On that lie the others,
 # the larger the rarer.
 CLIFFS: Final = ("crust", "ledge", "crag", "tor")
@@ -72,7 +74,7 @@ _SMALL: Final[dict[Biome, tuple[tuple[str, int], ...]]] = {
     Biome.TUNDRA: (("stone", 24), ("branch", 8), ("herb", 4), ("greens", 4), ("bramble", 4))}
 # And where it is always the same season, in place of a forest or of grassland.
 _TREES_IN: Final[dict[int, tuple[tuple[str, int], ...]]] = {
-    SPRING: (("blossom tree", 110), ("oak", 40)), AUTUMN: (("autumn oak", 140), ("pine", 14)), WINTER: (("snowy pine", 110), ("snowy oak", 50))}
+    SPRING: (("blossom tree", 90), ("spring oak", 60)), AUTUMN: (("autumn oak", 72), ("maple", 36), ("birch", 36), ("pine", 10)), WINTER: (("snowy pine", 110), ("snowy oak", 50))}
 _SMALL_IN: Final[dict[int, tuple[tuple[str, int], ...]]] = {
     SPRING: (("herb", 74), ("bush", 26), ("flax", 16), ("greens", 20), ("stone", 10), ("branch", 10), ("cotton", 4)),
     AUTUMN: (("mushroom", 56), ("branch", 40), ("bramble", 18), ("stone", 14), ("greens", 6)), WINTER: (("branch", 22), ("stone", 16), ("bramble", 4))}

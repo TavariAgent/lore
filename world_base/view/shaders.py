@@ -1106,9 +1106,9 @@ float patches(int size) {
 }
 
 // Metres from its lowest to its highest dot, and how often it repeats in a quad. From view/soil.py.
-const float TALL[7] = float[7](0.10, 0.09, 0.02, 0.20, 0.12, 0.11, 0.22);
-const float OFTEN[7] = float[7](1.0, 1.0, 1.0, 0.5, 0.5, 0.5, 0.5);
-const int GRASS = 0, DRY = 1, DIRT = 2, ROCK = 3, SAND = 4, SNOW = 5, BEDS = 6;
+const float TALL[11] = float[11](0.10, 0.09, 0.02, 0.20, 0.12, 0.11, 0.22, 0.09, 0.08, 0.07, 0.05);
+const float OFTEN[11] = float[11](1.0, 1.0, 1.0, 0.5, 0.5, 0.5, 0.5, 2.0, 2.0, 2.0, 2.0);
+const int GRASS = 0, DRY = 1, DIRT = 2, ROCK = 3, SAND = 4, SNOW = 5, BEDS = 6, FALLEN = 7, MEADOW = 8, FLOOR = 9, THIN = 10;
 
 vec2 uv, uv_x, uv_y;        // where in the pictures, in quads, and how that changes over the screen
 
@@ -1268,7 +1268,10 @@ void main() {
     snowy = max(snowy, smoothstep(0.3, 0.7, v_polar + 0.3 * (wide - 0.5)) * smoothstep(0.55, 0.28, steep));   // the poles are white, but for what is too steep
     vec3 always = v_cut == 1 || v_polar > 0.25 ? vec3(0.0) : seasons(v_first, v_quad, v_climate.x);      // spring, autumn, winter
     always.xy *= 1.0 - tundra;
-    snowy = max(snowy, smoothstep(0.35, 0.65, always.z + 0.30 * (near - 0.5)) * smoothstep(0.55, 0.28, steep) * smoothstep(0.2, 1.5, v_shore));
+    float flat_ = smoothstep(0.55, 0.28, steep) * smoothstep(0.2, 1.5, v_shore), thin = smoothstep(0.08, 0.40, always.z + 0.15 * (near - 0.5) * step(0.001, always.z)) * flat_;
+    snowy = max(snowy, smoothstep(0.35, 0.65, always.z * (0.05 + 1.1 * (0.5 * near + 0.5 * patches(5)))) * flat_);      // with thinner places, where grass looks through
+    float drifts = smoothstep(0.36, 0.58, 0.6 * patches(3) + 0.4 * near), fallen = always.y * drifts;
+    float mossy = smoothstep(0.55, 0.62, humid) * smoothstep(0.80, 0.72, humid) * smoothstep(0.34, 0.52, 0.4 * near + 0.6 * patches(5)) * (1.0 - min(always.x + always.y + always.z, 1.0)) * (1.0 - tundra);
     float to_crater = length(v_flat.xy - crater.xy);
     float ashen = smoothstep(crater.z, crater.z * 0.82, to_crater + crater.z * 0.16 * (wide - 0.5));     // and but for the volcano, where it melts
     snowy *= 1.0 - ashen;
@@ -1287,10 +1290,10 @@ void main() {
     if (sharp > 0.0) {
         int most = GRASS;
         float even = 1.0;
-        float shares[7] = float[7](parched, tundra, bare, beach, rocky, 0.0, snowy);
-        int whose[7] = int[7](DRY, DRY, DIRT, SAND, ROCK, BEDS, SNOW);
-        if (v_cut == 1) { shares = float[7](0.0, 0.0, 1.0, desert, 0.0, stony, 0.0); }
-        for (int i = 0; i < 7; i++) {
+        float shares[11] = float[11](parched, mossy, always.x, fallen, tundra, bare, beach, rocky, 0.0, thin, snowy);
+        int whose[11] = int[11](DRY, FLOOR, MEADOW, FALLEN, DRY, DIRT, SAND, ROCK, BEDS, THIN, SNOW);
+        if (v_cut == 1) { shares = float[11](0.0, 0.0, 0.0, 0.0, 0.0, 1.0, desert, 0.0, stony, 0.0, 0.0); }
+        for (int i = 0; i < 11; i++) {
             if (shares[i] > 0.5) { most = whose[i]; even = 1.0; }
             even = min(even, abs(2.0 * shares[i] - 1.0));
         }
@@ -1311,15 +1314,17 @@ void main() {
         skin.colour *= mix(vec3(1.0), vec3(0.62, 0.95, 0.72), smoothstep(0.68, 0.78, humid));      // jungle
         skin.colour *= mix(vec3(1.0), vec3(0.58, 0.62, 0.50), smoothstep(0.55, 0.60, humid) * smoothstep(24.0, 16.0, v_height));  // swamp
         if (always.x + always.y > 0.004) {      // what has fallen from the trees lies in drifts, and from afar one sees the trees themselves
-            float drifts = smoothstep(0.42, 0.66, 0.7 * patches(3) + 0.3 * near), crowns = smoothstep(350.0, 900.0, length(v_flat)) * 0.6;
+            float crowns = smoothstep(350.0, 900.0, length(v_flat)) * 0.6;
             float one = float(hash(uvec2(v_first * 32 + ivec2(floor(v_quad * 32.0)))) >> 24) / 255.0;       // and single ones, a hand wide
             float near_ = 1.0 - smoothstep(25.0, 70.0, length(v_flat)), strewn = mix(0.12, step(0.88, one), near_);
             float light_ = dot(skin.colour, vec3(0.3, 0.6, 0.1)) * 3.0;
             skin.colour = mix(skin.colour, skin.colour * vec3(1.45, 1.00, 0.55), always.y * 0.8);
-            skin.colour = mix(skin.colour, light_ * vec3(0.62, 0.27, 0.07), always.y * max(max(0.75 * drifts, 0.6 * strewn), crowns));
-            skin.colour = mix(skin.colour, skin.colour * vec3(1.02, 1.22, 0.86), always.x);
-            skin.colour = mix(skin.colour, light_ * vec3(0.95, 0.50, 0.66), always.x * max(0.75 * strewn * (0.4 + 0.6 * drifts), crowns * 0.8));
+            skin.colour = mix(skin.colour, light_ * vec3(0.62, 0.27, 0.07), always.y * max(0.5 * strewn, crowns));
+            lay(skin, FALLEN, fallen * (1.0 - crowns) * open_, vec3(1.0));
+            lay(skin, MEADOW, always.x * open_, vec3(1.0));
+            skin.colour = mix(skin.colour, light_ * mix(vec3(0.95, 0.50, 0.66), vec3(0.62, 0.52, 0.50), crowns), always.x * max(0.7 * strewn * drifts, crowns * 0.7));
         }
+        lay(skin, FLOOR, mossy * open_, vec3(1.0));
         lay(skin, DRY, tundra * open_, vec3(0.86, 0.92, 0.94));
         lay(skin, DIRT, bare * open_, vec3(1.0));
         lay(skin, SAND, beach * open_, vec3(1.0));
@@ -1354,6 +1359,7 @@ void main() {
         }
         // Snow needs weather. A giant wears a wide white collar, and above it only bare dark rock.
         skin.colour *= mix(vec3(1.0), vec3(0.52, 0.50, 0.62), dry_air);
+        lay(skin, THIN, thin * (1.0 - bluff), vec3(1.0));
         lay(skin, SNOW, snowy, vec3(1.0));
         skin.colour *= 0.86 + 0.28 * region;
         skin.colour *= mix(1.0, 0.35, smoothstep(0.0, -60.0, v_shore));

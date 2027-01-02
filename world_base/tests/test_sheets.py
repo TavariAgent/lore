@@ -6,7 +6,7 @@ import pytest
 from PIL import Image
 
 from world_base.view import sheets
-from world_base.view.skins import LARGE
+from world_base.view.skins import LARGE, LEAVES
 from world_base.view.soil import SOILS, soils
 
 
@@ -60,6 +60,46 @@ def test_what_the_game_uses_is_all_there_and_repeats():
         assert colour.size == high.size and colour.width >= 256 and jump(np.asarray(colour)) < 4.5 and np.ptp(np.asarray(high)) > 200, name
     with pytest.raises(KeyError, match="no such stuff"):
         sheets.tile("no such stuff")
+
+
+def test_leaves_have_gaps_between_them_and_repeat():
+    for name in {which for which, *_ in LEAVES.values()}:
+        colour, high, solid = (np.asarray(each) for each in (*sheets.tile(name), sheets.solid(name)))
+        assert colour.shape[:2] == high.shape == solid.shape and 0.25 < (solid < 128).mean() < 0.42, name
+        assert jump(colour) < 4.5 and high[solid > 200].mean() > high[solid < 50].mean() + 40, name
+
+
+def discs(clear):
+    """Four tiles of round leaves, light in the middle, with nothing between them or with pink."""
+    across, along = np.mgrid[:512, :512] % 64 - 32
+    far = np.hypot(across, along)
+    colour = np.dstack([np.full((512, 512), 60.0), 200 - far * 3, np.full((512, 512), 40.0)])
+    if clear:
+        return Image.fromarray(np.dstack([colour, (far < 29) * 255]).astype(np.uint8))
+    return Image.fromarray(np.where((far < 29)[..., None], colour, (255, 0, 255)).astype(np.uint8))
+
+
+@pytest.mark.parametrize("clear", [True, False])
+def test_holes_are_found_and_heights_guessed(clear):
+    rgb, solid = sheets.holed(discs(clear))
+    assert abs((solid < 0.5).mean() - (1 - np.pi * 29**2 / 64**2)) < 0.03 and rgb[solid < 0.1][:, 0].max() < 130  # no pink is left
+    high = np.asarray(sheets.guessed(discs(clear)), dtype=float)
+    assert high[32, 32] > high[32, 10] + 10 > high[0, 0] + 40
+    with pytest.raises(ValueError, match="no holes"):
+        sheets.holed(Image.new("RGB", (256, 256), (40, 160, 50)))
+
+
+def test_leaves_without_a_material_are_kept_all_the_same(tmp_path, monkeypatch):
+    monkeypatch.setattr(sheets, "WHERE", tmp_path / "kept")
+    sheets._tiles.cache_clear()
+    sheets._holes.cache_clear()
+    try:
+        discs(True).save(tmp_path / "painted.png")
+        sheets.keep("blooms", tmp_path)
+        assert sheets.tile("maple")[0].size == sheets.solid("maple").size == (512, 512)
+    finally:
+        sheets._tiles.cache_clear()
+        sheets._holes.cache_clear()
 
 
 def test_the_ground_has_the_colours_the_rest_is_painted_for():

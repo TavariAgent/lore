@@ -51,8 +51,9 @@ SKINS: Final[dict[str, tuple[tuple[int, int, int], float, str, tuple[int, int, i
     "cotton": ((238, 236, 226), 0.10, "o", (255, 255, 252), 20),
     "grain": ((146, 104, 62), 0.10, "w", (112, 76, 42), 10), "grain up": ((146, 104, 62), 0.10, "u", (112, 76, 42), 10), "paint": ((240, 228, 200), 0.05, "", (240, 228, 200), 0),
     "marked": ((255, 196, 72), 0.05, "g", (255, 236, 170), 0), "held": ((214, 246, 255), 0.05, "g", (255, 255, 255), 0),
-    "blossom": ((244, 116, 168), 0.24, "l", (252, 214, 226), 20), "autumn": ((206, 104, 34), 0.30, "l", (232, 168, 52), 20),
-    "snowy leaf": ((206, 216, 226), 0.20, "l", (120, 128, 112), 12), "snowy needle": ((190, 206, 214), 0.22, "l", (60, 96, 78), 16),
+    "blossom": ((240, 122, 170), 0.24, "l", (252, 214, 226), 20), "autumn": ((206, 104, 34), 0.30, "l", (232, 168, 52), 20),
+    "snowy leaf": ((206, 216, 226), 0.20, "l", (120, 128, 112), 12), "spring leaf": ((134, 186, 52), 0.28, "l", (176, 216, 84), 16), "birch leaf": ((226, 180, 36), 0.26, "l", (246, 216, 92), 18), "maple leaf": ((178, 26, 34), 0.28, "l", (222, 66, 50), 16),
+    "birch bark": ((224, 220, 208), 0.12, "h", (58, 52, 48), 13), "snowy needle": ((190, 206, 214), 0.22, "l", (60, 96, 78), 16),
     "stem": ((236, 214, 170), 0.10, "v", (198, 180, 148), 10), "cap": ((178, 50, 38), 0.14, "o", (204, 84, 56), 12),
 }
 METALS: Final = "metal", "iron plate", "steel plate"  # these ring
@@ -70,7 +71,7 @@ class Form(NamedTuple):
 
 _ORE: Final = Form(0.05, 0.8)
 FORMS: Final[dict[str, Form]] = {
-    "stem": Form(0.008, 0.2, 0.10), "cap": Form(0.02, 0.5),
+    "birch bark": Form(0.012, 0.2), "stem": Form(0.008, 0.2, 0.10), "cap": Form(0.02, 0.5),
     "bark": Form(0.06), "stalk": Form(0.02), "cactus": Form(0.03, 0.3), "mushroom": Form(0.01, 0.35), "berry": Form(0.01, 0.5), "stone": Form(0.055, 0.25), "crag": Form(0.055, 0.25), "coal": _ORE, "copper": _ORE,
     "tin": _ORE, "iron": _ORE, "mithril": Form(0.05, 0.9, 0.05), "wood": Form(0.015, 0.2), "grain": Form(0.012, 0.2), "grain up": Form(0.012, 0.2), "brick": Form(0.045, 0.25), "thatch": Form(0.05),
     "metal": Form(0.008, 0.85), "earth": Form(0.04), "basalt": Form(0.05, 0.35), "diamond": Form(0.01, 1.0, 0.22), "ruby": Form(0.01, 1.0, 0.30),
@@ -82,8 +83,9 @@ LARGE: Final = {  # by skin: which it is, and over how many metres one goes. Nam
     "earth": ("pebbles", 2.0), "basalt": ("cooled", 2.0), **{ore: ("granite", 2.0) for ore in ("coal", "copper", "tin", "iron", "mithril", "sulfur", "amber")}}
 # By skin: which leaves of ours, over how many metres one goes, and how far they are drawn to the colour of the skin.
 LEAVES: Final = {"leaf": ("oak", 1.0, 0.6), "needle": ("pine", 1.0, 0.6), "jungle": ("jungle", 1.5, 0.6), "dry": ("acacia", 1.0, 0.6), "moss": ("mangrove", 1.0, 0.6),
-                 "autumn": ("autumn", 1.0, 0.3), "snowy leaf": ("snowy oak", 1.0, 0.8), "snowy needle": ("snowy pine", 1.0, 0.8), "blossom": ("oak", 1.0, 1.0)}
-LIT: Final = {"needle": 1.55, "blossom": 1.45, "snowy leaf": 1.6, "snowy needle": 1.7}  # and how much lighter, where it isn't by a quarter: a crown shades itself
+                 "autumn": ("autumn", 1.0, 0.3), "snowy leaf": ("snowy oak", 1.0, 0.8), "snowy needle": ("snowy pine", 1.0, 0.8), "blossom": ("cherry", 1.0, 0.9),
+                 "spring leaf": ("spring oak", 1.0, 0.3), "birch leaf": ("birch", 1.0, 0.3), "maple leaf": ("maple", 1.0, 0.3)}
+LIT: Final = {"needle": 1.55, "blossom": 1.35, "snowy leaf": 1.6, "snowy needle": 1.7}  # and how much lighter, where it isn't by a quarter: a crown shades itself
 KEEPS: Final = 0.85  # how far a large picture is drawn to our own colour
 SHADE: Final = 0.35  # how much darker than the middle its lowest dot is, and how much lighter the highest
 
@@ -202,9 +204,6 @@ def pages() -> tuple[bytes, bytes, bytes]:
             theirs, tall, solid = (np.asarray(each.resize((FINE, FINE), Image.Resampling.BOX), dtype=np.float64) for each in (*sheets.tile(which), sheets.solid(which)))
             there, tall = solid > 127, tall / 255
             to = (np.array(SKINS[name][0]) / theirs[there].mean(axis=0)) ** towards
-            if name == "blossom":  # green leaves cannot be made pink, but how light they are can
-                theirs = np.repeat(theirs.mean(axis=2, keepdims=True), 3, axis=2)
-                to = np.array(SKINS[name][0]) / theirs[there].mean(axis=0)
             page = theirs * LIT.get(name, 1.25) * to * (1 + SHADE * (tall - tall[there].mean()))[..., None]
             colours.append(np.dstack([np.clip(page, 0, 255), solid]).astype(np.uint8).tobytes())
             reliefs.append(_relief(tall, form, metres).tobytes())

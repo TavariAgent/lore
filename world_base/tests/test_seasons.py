@@ -47,7 +47,7 @@ def test_there_is_some_of_each_and_more_of_none():
 
 
 def test_trees_are_those_of_the_season():
-    for name, own, never in (("Autumn Forest", "autumn oak", "snowy pine"), ("Winter Forest", "snowy pine", "flax"), ("Spring Forest", "blossom tree", "snowy oak")):
+    for name, own, never in (("Autumn Forest", "maple", "snowy pine"), ("Winter Forest", "snowy pine", "flax"), ("Spring Forest", "blossom tree", "snowy oak")):
         kinds = [KINDS[plant.kind].name for plant in grown(name, 0)]
         assert kinds.count(own) > 10 and never not in kinds, name
 
@@ -87,7 +87,7 @@ def test_nobody_begins_in_one():
 
 
 def test_all_trees_are_known_as_trees():
-    assert {KINDS[n].name for n in TREES} >= {"oak", "cactus", "autumn oak", "great mushroom"} and all(KINDS[n].tool == "axe" for n in TREES)
+    assert {KINDS[n].name for n in TREES} >= {"oak", "cactus", "autumn oak", "birch", "great mushroom"} and all(KINDS[n].tool == "axe" for n in TREES)
 
 
 def test_the_screen_says_the_same(ctx):

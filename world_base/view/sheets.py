@@ -9,6 +9,7 @@ trimmed, evened out and sewn to itself, once, and what comes out is kept in `wor
 
 Leaves have holes between them, and a third file says where. The one that reads heights knows nothing of holes: it paints them grey, or leaves them the
 pink they were marked with. If the picture as it was painted lies in the same folder as `painted.png`, colours and holes are taken from that.
+If there is nothing else in it, the heights are guessed: a leaf is highest in its middle, and where it is light.
 """
 
 import io
@@ -35,8 +36,10 @@ SHEETS: Final[dict[str, tuple[str, ...]]] = {
              "cobbles", "bricks", "shingles", "plaster", "marble", "linen", "leather", "mossy"),
     "leaves": ("oak", "pine", "jungle", "acacia"),
     "seasons": ("autumn", "snowy oak", "snowy pine", "mangrove"),
+    "blooms": ("cherry", "spring oak", "birch", "maple"),
+    "floors": ("fallen", "meadow", "forest floor", "thin snow"),
 }
-HOLED: Final = "leaves", "seasons"
+HOLED: Final = "leaves", "seasons", "blooms"
 OPEN: Final = 0.33  # of a tile of leaves, that much is hole: the lowest leaves go too, or a crown would be a wall
 SIDE: Final = 1024  # dots along a whole sheet
 
@@ -212,10 +215,23 @@ def solid(name: str) -> Image.Image:
     return Image.fromarray(next(_holes(sheet) for sheet in HOLED if name in SHEETS[sheet])[name])
 
 
+def guessed(painted: Image.Image) -> Image.Image:
+    """How high leaves stand, if nobody has said: higher the farther from a hole, and the lighter they are for where they are."""
+    rgb, solid = holed(painted)
+    light = rgb.mean(axis=2, keepdims=True)
+    around = _softly(light, max(painted.width // 32, 2))
+    inside = _softly(solid[..., None], max(painted.width // 80, 2))
+    high = 0.5 * inside**2 + 0.5 * np.clip(0.5 + (light - around) / 110, 0, 1)
+    return Image.fromarray(np.clip(high[..., 0] * solid * 255, 0, 255).astype(np.uint8))
+
+
 def opened(where: Path) -> tuple[Image.Image, Image.Image]:
     """Colours and heights, out of the zip that they came in or the folder that it was unpacked to."""
     wanted = "basecolor.png", "height.png"
     if where.is_dir():
+        if (where / "painted.png").is_file() and not (where / "height.png").is_file():
+            painted = Image.open(where / "painted.png")
+            return painted, guessed(painted)
         colour, high = (Image.open(where / name) for name in wanted)
         return Image.open(where / "painted.png") if (where / "painted.png").is_file() else colour, high
     with zipfile.ZipFile(where) as packed:

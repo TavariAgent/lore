@@ -2,6 +2,14 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.36
+
+- **Autumn has red maples and yellow birches with white bark** between its orange oaks, and the ground is deep in fallen leaves.
+- **Spring has real cherry blossom,** oaks in fresh green, and a meadow with flowers in the grass.
+- **In winter grass looks through where the snow lies thin.**
+- The floor of every forest has patches of moss, needles and twigs.
+- `python -m world_base.view.sheets` can take leaves that have no material: it guesses how high they stand.
+
 ## 0.4.35
 
 - **Three new forests, each with a season that never ends.** In an **Autumn Forest** the oaks are orange and leaves lie in drifts. A **Winter Forest** has snowy oaks and pines, snow on the ground, ice on its lakes, and it is cold. A **Spring Forest** is in pink blossom. From the first start the nearest autumn is 5.5 km away. There is no calendar: each is a place.

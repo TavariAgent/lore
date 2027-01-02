@@ -174,10 +174,10 @@ def test_the_ground_shader_knows_the_same_numbers():
     from world_base.view.shaders import GROUND_FRAGMENT
     from world_base.view.soil import SOILS, soils
     for name, which in (("TALL", [tall for tall, *_ in SOILS.values()]), ("OFTEN", [1 / often for _, often, *_ in SOILS.values()])):
-        found = re.search(rf"{name}\[7\] = float\[7\]\(([^)]*)\)", GROUND_FRAGMENT)
+        found = re.search(rf"{name}\[11\] = float\[11\]\(([^)]*)\)", GROUND_FRAGMENT)
         assert [float(each) for each in found[1].split(",")] == which
     colours, reliefs = soils()
-    assert len(colours) == len(reliefs) == 7 and reliefs.shape[1:] == (*colours.shape[1:3], 4)
+    assert len(colours) == len(reliefs) == 11 and reliefs.shape[1:] == (*colours.shape[1:3], 4)
     flat = reliefs[..., :2].mean(axis=(1, 2))
     assert np.abs(flat - 127.5).max() < 8  # about as many dots lean one way as the other. Beds of rock are steeper below than above, and lean most: 7.2
 

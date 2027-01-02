@@ -243,7 +243,7 @@ wheel set how hard, and L shows the LODs (colour per level, thin lines per quad,
 - Every segment is an instance of one 32 x 32 mesh: one draw call for all land.
 - The shader wraps the flat land over the ball, so the horizon is already the true one.
   Collision stays on the flat face; the bend is far below 1 mm within 100 m.
-- **The ground** has seven coverings: grass, dry grass, dirt, rock, sand, snow, and rock in beds for ravines and the walls of holes. `view/soil.py` has a row for each: how tall its relief is, how often
+- **The ground** has eleven coverings: grass, dry grass, dirt, rock, sand, snow, rock in beds for ravines and the walls of holes, and for forests fallen leaves, a meadow, a mossy floor and thin snow. `view/soil.py` has a row for each: how tall its relief is, how often
   it repeats, how it shines. And which tile of our sheets it is,
   and the colour that it is drawn to, so it goes with all that is painted. What lies low is darkened a little: far off that is all that is left of the relief.
 - **Sheets of pictures,** `view/sheets.py`: 4 or 16 tiles in one file, and their heights in a second. An image AI paints them, and another reads the heights from that (`basecolor.png` and `height.png` in the zip that comes out).
