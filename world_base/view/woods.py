@@ -159,6 +159,12 @@ def _drawn(kind: str, n: int) -> tuple[Rows, Rows, Rows]:
         rest = [n for n in np.argsort(-(at[:, 5] - at[:, 2]) * (at[:, 3] - at[:, 0])).tolist() if n not in carry]
         thick = at[carry + rest[: max(8 - len(carry), 2)]]
         far.append(plain_boxes(thick[:, :3], thick[:, 3:], layer))
+    if shape.caps:
+        caps = np.array(shape.caps, dtype=np.float32) / shape.cells
+        near.append(bevelled(caps[:, :3], caps[:, 3:], LAYER[shape.cap]))
+        plain = plain_boxes(caps[:, :3], caps[:, 3:], LAYER[shape.cap])
+        middle.append(plain)
+        far.append(plain)
     if leaf:
         whole = _bushels(leaf, shape.cells, LAYER[shape.leaf])
         near.append(whole)
@@ -449,7 +455,8 @@ class Woods:
         if key not in self._stamps:
             shape = shapes(KINDS[kind].name)[n]
             patches: list[tuple[int, int, int, int]] = []
-            for x, y, z, half, _ in shape.leaves:
+            hats = [((x0 + x1) // 2, (y0 + y1) // 2, z0, (x1 - x0) // 2, 0) for x0, y0, z0, x1, y1, _ in shape.caps[::3] if x1 - x0 >= y1 - y0]
+            for x, y, z, half, _ in shape.leaves or hats[:1]:
                 x, y = ((x, y), (-y, x), (-x, -y), (y, -x))[turn]
                 x, y = x + z // 3, y + z // 3
                 patches.append(tuple(at * 2 // shape.cells for at in (x - half, y - half, x + half, y + half)))  # type: ignore[arg-type]

@@ -15,6 +15,7 @@ from .noise import ONE, lattice
 from .plants import TREE_LINE_M
 from .terrain import FROZEN
 from .ring import STEPS_PER_M
+from .seasons import WINTER
 
 if TYPE_CHECKING:
     from .ground import Ground
@@ -53,6 +54,12 @@ def lush(ground: "Ground", i: int, j: int) -> int:
     corners = [ground.height((i + a << BITS) + 0, (j + b << BITS) + 0) for a in (0, 1) for b in (0, 1)]
     if max(corners) - min(corners) > 3 * M // 2:
         return 0
-    least, most = _GROWS.get(biome_at(height, humid * ONE // 255), (256, 0))
+    biome = biome_at(height, humid * ONE // 255)
+    which, much = ground.season(x, y)
+    if much >= 128 and biome in (Biome.GRASSLAND, Biome.FOREST):
+        if which == WINTER:
+            return 0
+        biome = Biome.FOREST
+    least, most = _GROWS.get(biome, (256, 0))
     high = (_lump(ground.seed, 700, i, j, 4) * 5 + _lump(ground.seed, 710, i, j, 1) * 3) // 8
     return min(max(high - least, 0) * 5, most) * (110 - max(mountain, ravine)) // 110

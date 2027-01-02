@@ -12,6 +12,7 @@ from ..world.biomes import COLD_BITS
 from ..world.ground import FROZEN_FROM
 from ..world.planet import RADIUS_M, apart, face_of, home, seen_from, sun_at
 from ..world.ring import FACE_QUADS, QUAD_BITS, QUAD_M, STEPS_PER_M
+from ..world.seasons import salt
 from ..world.segments import COUNT, QUADS, STRIDES
 from ..world.stream import Change, Key, camera_offsets, complete
 from ..world.terrain import FOOT, FROZEN, ORDINARY_M, RIM, volcano
@@ -107,7 +108,7 @@ def bent(flat: npt.NDArray[np.float64], height: npt.NDArray[np.float64]) -> npt.
 
 class Scene:
     def __init__(self, ctx: gl.Context, slots: int = 4096, seed: int = 2026) -> None:
-        self._ctx, self._volcano = ctx, volcano(seed)
+        self._ctx, self._volcano, self._seasoned = ctx, volcano(seed), salt(seed)
         self._ground = ctx.program(vertex_shader=GROUND_VERTEX, fragment_shader=GROUND_FRAGMENT)
         self._sky = ctx.program(vertex_shader=SKY_VERTEX, fragment_shader=SKY_FRAGMENT)
         self._sea = ctx.program(vertex_shader=GROUND_VERTEX, fragment_shader=SEA_FRAGMENT)
@@ -383,6 +384,8 @@ class Scene:
             aim(program, target, x, y, z, yaw, pitch)
         dx, dy = apart(x, y, self._volcano.x << QUAD_BITS, self._volcano.y << QUAD_BITS)  # so far off that it matters to nobody, from another face
         for program in (self._ground, self._sea, self._cut, self._bluff, self.slices.paint):
+            if "seasoned" in program:
+                program["seasoned"] = self._seasoned
             program["crater"] = dx / STEPS_PER_M, dy / STEPS_PER_M, FOOT * QUAD_M * 1.0, RIM * QUAD_M * 1.0
 
         shine((self._ground, self._cut, self._bluff, self.slices.paint), lights or [], marks or [])

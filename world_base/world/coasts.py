@@ -12,6 +12,7 @@ import numpy.typing as npt
 
 from .biomes import doorstep
 from .ring import I64, QUAD_BITS, STEPS_PER_M
+from .seasons import WINTER, shares
 from .terrain import ARID, DRY, MILD, WET, Land, giants, grow
 
 type Bools = npt.NDArray[np.bool_]
@@ -117,7 +118,8 @@ def _welcoming(seed: int, x: int, y: int) -> Bools:
     height, wild = land.height.reshape(shape), (np.maximum(land.mountain, land.ravine) > 0).reshape(shape)
     hard = (height > 0) & ((land.humidity >= MILD) | (land.humidity < ARID)).reshape(shape)
     good = _grass(land).reshape(shape) & (_many(hard, MILD_FOR) * 100 <= HARD * (2 * MILD_FOR + 1) ** 2)
-    good &= ~_wider(wild, CLEAR) & ~_wider(height <= 3 * M, DRY_FOR) & _wider(height < 0, SHORE)
+    snow: Bools = np.asarray(shares(seed, qx, qy, land.humidity.reshape(shape))[..., WINTER] > 0)
+    good &= ~snow & ~_wider(wild, CLEAR) & ~_wider(height <= 3 * M, DRY_FOR) & _wider(height < 0, SHORE)
     return np.asarray(good[edge:-edge, edge:-edge])
 
 

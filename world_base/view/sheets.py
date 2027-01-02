@@ -6,6 +6,9 @@
 An image AI paints them, and another one reads from that how high each dot stands. What comes from there is never quite right: lines are off by
 some dots, a neighbour reaches into a tile, tiles do not go on at their far side, and one corner is lighter than another. So each tile is found,
 trimmed, evened out and sewn to itself, once, and what comes out is kept in `world_assets/world_textures/sheets`. The game only cuts that up.
+
+Leaves have holes between them, and a third file says where. The one that reads heights knows nothing of holes: it paints them grey, or leaves them the
+pink they were marked with. If the picture as it was painted lies in the same folder as `painted.png`, colours and holes are taken from that.
 """
 
 import io
@@ -30,7 +33,11 @@ SHEETS: Final[dict[str, tuple[str, ...]]] = {
                "bark", "planks", "blocks", "thatch", "hammered", "pebbles", "cooled", "granite"),
     "land": ("tilled", "mud", "leaves", "moss", "tundra", "ice", "seabed", "sandstone",
              "cobbles", "bricks", "shingles", "plaster", "marble", "linen", "leather", "mossy"),
+    "leaves": ("oak", "pine", "jungle", "acacia"),
+    "seasons": ("autumn", "snowy oak", "snowy pine", "mangrove"),
 }
+HOLED: Final = "leaves", "seasons"
+OPEN: Final = 0.33  # of a tile of leaves, that much is hole: the lowest leaves go too, or a crown would be a wall
 SIDE: Final = 1024  # dots along a whole sheet
 
 OFF: Final = 0.03  # how far a line may lie from where it should, of a tile
@@ -98,6 +105,52 @@ def sewn(tile: Floats) -> Floats:
     return out
 
 
+def _softly(what: Floats, by: int) -> Floats:
+    """The mean of all that is so near, round and round."""
+    summed = np.pad(what.astype(np.float64), ((by + 1, by), (by + 1, by), (0, 0)), mode="wrap").cumsum(0).cumsum(1)
+    wide = 2 * by + 1
+    return np.asarray((summed[wide:, wide:] - summed[:-wide, wide:] - summed[wide:, :-wide] + summed[:-wide, :-wide]) / wide**2, dtype=np.float32)
+
+
+def holed(colour: Image.Image) -> tuple[Floats, Floats]:
+    """Leaves without what shows between them, and how solid each dot is, of 1. Their colour goes on a little into the holes, so no rim of another shows."""
+    if colour.mode == "RGBA":
+        whole = np.asarray(colour, dtype=np.float32)
+        rgb, solid = whole[..., :3].copy(), whole[..., 3] / 255
+    else:
+        rgb = np.asarray(colour.convert("RGB"), dtype=np.float32).copy()
+        pink = (rgb[..., 0] > 190) & (rgb[..., 2] > 190) & (rgb[..., 1] < 90)
+        behind = pink if pink.mean() > 0.01 else (np.ptp(rgb, axis=2) < 10) & (np.abs(rgb.mean(axis=2) - 128) < 32)
+        if behind.mean() < 0.005:
+            raise ValueError("there are no holes between these leaves")
+        solid = np.clip((np.abs(rgb - np.median(rgb[behind], axis=0)).max(axis=2) - 14) / 14, 0, 1)
+    sure = (solid > 0.95).astype(np.float32)[..., None]
+    left = sure[..., 0] == 0
+    for by in (2, 6, 20, 60):
+        share = _softly(sure, by)
+        here = left & (share[..., 0] > 0.02)
+        rgb[here] = (_softly(rgb * sure, by) / np.maximum(share, 1e-3))[here]
+        left &= ~here
+    return rgb, solid.astype(np.float32)
+
+
+def leafy(colour: Image.Image, high: Image.Image, across: int) -> list[tuple[Dots, Dots, Dots]]:
+    """As `mended`, with how solid every dot is."""
+    rgb, solid = holed(colour)
+    tall = np.asarray(high.convert("L").resize(colour.size), dtype=np.float32)
+    side = SIDE // across
+    out: list[tuple[Dots, Dots, Dots]] = []
+    for tile in cut(np.dstack([rgb, tall * solid, solid * 255]), across):
+        tile = np.dstack([evened(tile[..., :3]), tile[..., 3:]])
+        tile = sewn(sewn(tile).transpose(1, 0, 2)).transpose(1, 0, 2)
+        red, green, blue, stands, full = (np.asarray(Image.fromarray(tile[..., n]).resize((side, side), Image.Resampling.LANCZOS)) for n in range(5))
+        up = stretched(stands)
+        least = float(np.quantile(up, OPEN)) / 255
+        full = np.minimum(full, np.clip((up / 255.0 - least) / 0.04 + 0.5, 0, 1) * 255)
+        out.append((np.clip(np.dstack([red, green, blue]), 0, 255).astype(np.uint8), up, np.clip(full, 0, 255).astype(np.uint8)))
+    return out
+
+
 def mended(colour: Image.Image, high: Image.Image, across: int) -> list[tuple[Dots, Dots]]:
     """Every tile of a sheet, what it looks like and how high it stands, and each goes on at all four sides. Both are cut and sewn in the same places."""
     whole = np.dstack([np.asarray(colour.convert("RGB"), dtype=np.float32), np.asarray(high.convert("L").resize(colour.size), dtype=np.float32)])
@@ -143,12 +196,28 @@ def tile(name: str) -> tuple[Image.Image, Image.Image]:
     raise KeyError(f"no sheet in {WHERE} has {name}")
 
 
+@lru_cache(maxsize=None)
+def _holes(sheet: str) -> dict[str, Dots]:
+    path = WHERE / f"{sheet}_solid.png"
+    if not path.is_file():
+        return {}
+    whole, names = np.asarray(Image.open(path).convert("L")), SHEETS[sheet]
+    across = round(len(names) ** 0.5)
+    side = len(whole) // across
+    return {name: whole[n // across * side:(n // across + 1) * side, n % across * side:(n % across + 1) * side] for n, name in enumerate(names)}
+
+
+def solid(name: str) -> Image.Image:
+    """Where a tile of leaves has any, and where one looks through it."""
+    return Image.fromarray(next(_holes(sheet) for sheet in HOLED if name in SHEETS[sheet])[name])
+
+
 def opened(where: Path) -> tuple[Image.Image, Image.Image]:
     """Colours and heights, out of the zip that they came in or the folder that it was unpacked to."""
     wanted = "basecolor.png", "height.png"
     if where.is_dir():
         colour, high = (Image.open(where / name) for name in wanted)
-        return colour, high
+        return Image.open(where / "painted.png") if (where / "painted.png").is_file() else colour, high
     with zipfile.ZipFile(where) as packed:
         names = {name.rsplit("/", 1)[-1]: name for name in packed.namelist()}
         if missing := [name for name in wanted if name not in names]:
@@ -162,19 +231,23 @@ def keep(sheet: str, where: Path, only: tuple[str, ...] = ()) -> Path:
     names = SHEETS[sheet]
     if unknown := set(only) - set(names):
         raise ValueError(f"{sheet} has no {', '.join(sorted(unknown))}. It has {', '.join(names)}")
-    was = _tiles(sheet)
+    was: dict[str, tuple[Dots, ...]] = {name: (*pair, _holes(sheet)[name]) if sheet in HOLED else pair for name, pair in _tiles(sheet).items()}
     if only and not was:
         raise ValueError(f"there is no {sheet} yet to change a tile of")
     across = round(len(names) ** 0.5)
-    new = dict(zip(names, mended(*opened(where), across), strict=True))
-    colours, heights = Image.new("RGB", (SIDE, SIDE)), Image.new("L", (SIDE, SIDE))
+    found: list[tuple[Dots, ...]] = [*(leafy if sheet in HOLED else mended)(*opened(where), across)]
+    new = dict(zip(names, found, strict=True))
+    colours, heights, solids = (Image.new(mode, (SIDE, SIDE)) for mode in ("RGB", "L", "L"))
     for n, name in enumerate(names):
-        for whole, part in zip((colours, heights), new[name] if not only or name in only else was[name], strict=True):
+        for whole, part in zip((colours, heights, solids), new[name] if not only or name in only else was[name], strict=False):
             whole.paste(Image.fromarray(part), (n % across * SIDE // across, n // across * SIDE // across))
     WHERE.mkdir(parents=True, exist_ok=True)
     colours.save(WHERE / f"{sheet}.jpg", quality=93, subsampling=0, optimize=True)  # a browser fetches them, and as PNG they are four times as much
     heights.save(WHERE / f"{sheet}_height.png", optimize=True)
+    if sheet in HOLED:
+        solids.save(WHERE / f"{sheet}_solid.png", optimize=True)
     _tiles.cache_clear()
+    _holes.cache_clear()
     return WHERE / f"{sheet}.jpg"
 
 

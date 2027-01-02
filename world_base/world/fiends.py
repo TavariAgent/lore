@@ -88,7 +88,7 @@ def _kin(wild: Wild, x: int, y: int, kind: int = 0) -> int:
     words, luck = wild.ground.biome(x, y).split(), wild.dice.randrange(100)
     if kind == SPRITE:
         return (0, 3, 4, 5)[luck % 4]
-    embers, frost = (55, 2) if "Desert" in words else (2, 55) if {"Tundra", "Mountains", "Giant", "Polar"} & set(words) else (7, 7)
+    embers, frost = (55, 2) if "Desert" in words else (2, 55) if {"Tundra", "Mountains", "Giant", "Polar", "Winter"} & set(words) else (7, 7)
     return 1 if luck < embers else 2 if luck < embers + frost else 0
 
 

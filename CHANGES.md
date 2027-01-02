@@ -2,6 +2,15 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.35
+
+- **Three new forests, each with a season that never ends.** In an **Autumn Forest** the oaks are orange and leaves lie in drifts. A **Winter Forest** has snowy oaks and pines, snow on the ground, ice on its lakes, and it is cold. A **Spring Forest** is in pink blossom. From the first start the nearest autumn is 5.5 km away. There is no calendar: each is a place.
+- **Giant mushrooms grow in Autumn Forests,** in groves, some as tall as a small tree. In the middle of a few groves stands one of 20 m, with a hollow foot and a door. An axe takes them, and they give mushrooms and fibre.
+- **All leaves are new,** with real gaps to look through: oak, pine, jungle, acacia and mangrove each have their own.
+- A tree with several trunks can be felled from any of them.
+- `python -m world_base.view.sheets` mends sheets of leaves, too, and finds the holes between them.
+- Trees stand in other places than before where a forest has a season now. Worlds from before go on, but may miss a tree or have one in the way.
+
 ## 0.4.34
 
 - **Sound comes from all round.** With a 5.1 or 7.1 device one hears what is behind, and bangs and thunder go to the deep speaker as well. Nothing has to be set. The Settings page can go back to two speakers. A browser does up to 5.1.

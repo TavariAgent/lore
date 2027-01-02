@@ -3,6 +3,9 @@
 import re
 from typing import Final
 
+from ..world.seasons import LUCK, WIDE
+from ..world.terrain import DRY, WET
+
 DAYLIGHT: Final[dict[str, object]] = {}  # what `Heaven` last made of the hour and the weather, for whichever program asks
 
 _DAY: Final = """
@@ -608,6 +611,53 @@ void main() {
 """
 )
 
+# Where it is always spring, autumn or winter: world/seasons.py says the same, and what it means. For a program that has `hash`, `v_first` and the rest.
+SEASONS: Final = """
+uniform int seasoned;       // what the seed does to the hash
+float frayed(ivec2 first, vec2 on, int size) {
+    vec2 f = (vec2(first % size) + on + 0.5) / float(size);
+    ivec2 cell = first / size + ivec2(floor(f));
+    f = fract(f);
+    f = f * f * (3.0 - 2.0 * f);
+    float sum = 0.0;
+    for (int i = 0; i < 4; i++) {
+        float luck = float(hash(uvec2(cell + ivec2(i & 1, i >> 1)) + uint(seasoned + size)) >> 8) / 16777215.0;
+        sum += luck * ((i & 1) == 1 ? f.x : 1.0 - f.x) * (i >> 1 == 1 ? f.y : 1.0 - f.y);
+    }
+    return sum - 0.5;
+}
+vec3 seasons(ivec2 first, vec2 on, float humid) {       // how much spring, autumn and winter
+    const int size = WIDE;
+    float bears = smoothstep(DRY - 0.04, DRY + 0.02, humid) * (1.0 - smoothstep(WET - 0.02, WET + 0.04, humid));
+    vec2 inland = min(vec2(first) + on, vec2(FACE - 1 - first) - on);
+    bears *= smoothstep(0.0, float(size / 4), min(inland.x, inland.y));
+    if (bears <= 0.0) return vec3(0.0);
+    vec2 f = (vec2(first % size) + on + 0.5) / float(size);
+    ivec2 cell = first / size + ivec2(floor(f));
+    f = fract(f);
+    f = f * f * (3.0 - 2.0 * f);
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 4; i++) {
+        int roll = int(hash(uvec2(cell + ivec2(i & 1, i >> 1)) + uint(seasoned)) >> 24);
+        float part = ((i & 1) == 1 ? f.x : 1.0 - f.x) * (i >> 1 == 1 ? f.y : 1.0 - f.y);
+        if (roll < LUCK0) sum.x += part; else if (roll < LUCK1) sum.y += part; else if (roll < LUCK2) sum.z += part;
+    }
+    if (max(sum.x, max(sum.y, sum.z)) < 0.09) return vec3(0.0);     // the edge is not frayed farther than that
+    sum += 0.5 * frayed(first, on, size / 4) + 0.14 * frayed(first, on, size / 32);
+    sum = smoothstep(0.42, 0.58, sum);
+    return sum / max(sum.x + sum.y + sum.z, 1.0) * bears;
+}
+""".replace("WIDE", str(WIDE)).replace("DRY", f"{DRY / 65536:.6f}").replace("WET", f"{WET / 65536:.6f}").replace("LUCK0", str(LUCK[0])).replace("LUCK1", str(LUCK[1])).replace("LUCK2", str(LUCK[2]))
+HASH: Final = """
+const int FACE = 16777200;      // quads across a face of the planet
+uint hash(uvec2 p) {
+    uint h = p.x * 0x9E3779B1u ^ p.y * 0x85EBCA77u;
+    h ^= h >> 15; h *= 0x2C1B3C6Du;
+    h ^= h >> 12; h *= 0x297A2D39u;
+    return h ^ (h >> 15);
+}
+"""
+
 GROUND_VERTEX: Final = (
     """
 #version 330 core
@@ -670,6 +720,8 @@ int height_at(ivec2 corner) {
 }
 """
     + TURN
+    + HASH
+    + SEASONS
     + """
 // Where a corner of the segment stands inside its square, by the camera's grain.
 ivec2 seat(ivec2 at, int turn) {
@@ -728,6 +780,7 @@ void main() {
     v_quad = vec2(corner) * in_place.z / 4.0;
     v_first = in_segment.zw;
     v_level = level;
+    if (water && here.z > 0 && v_polar < 0.25 && seasons(v_first, v_quad, v_climate.x).z >= 0.5) v_ice = 1.0;      // lakes of an everlasting winter
     v_slot = in_segment.x;
     v_cut = 0;
     v_turn = turn;
@@ -1023,17 +1076,11 @@ centroid in vec3 v_shade;
 uniform isampler2D corners;
 out vec4 colour;
 
-const int FACE = 16777200;      // quads across a face of the planet
 """
     + _BROKEN
+    + HASH
+    + SEASONS
     + """
-
-uint hash(uvec2 p) {
-    uint h = p.x * 0x9E3779B1u ^ p.y * 0x85EBCA77u;
-    h ^= h >> 15; h *= 0x2C1B3C6Du;
-    h ^= h >> 12; h *= 0x297A2D39u;
-    return h ^ (h >> 15);
-}
 
 vec3 over_x, over_y;        // how much `v_even` changes to the next dot, across and up
 
@@ -1219,6 +1266,9 @@ void main() {
     // (quads of a kilometre lie flatter than what they stand for: with half as much again there is as much rock on them as there is nearer by)
     float snowy = smoothstep(2300.0, 2700.0, high) * smoothstep(0.42, 0.22, steep * (1.0 + dry_air)) * (1.0 - 0.5 * desert) * (1.0 - 0.9 * dry_air);
     snowy = max(snowy, smoothstep(0.3, 0.7, v_polar + 0.3 * (wide - 0.5)) * smoothstep(0.55, 0.28, steep));   // the poles are white, but for what is too steep
+    vec3 always = v_cut == 1 || v_polar > 0.25 ? vec3(0.0) : seasons(v_first, v_quad, v_climate.x);      // spring, autumn, winter
+    always.xy *= 1.0 - tundra;
+    snowy = max(snowy, smoothstep(0.35, 0.65, always.z + 0.30 * (near - 0.5)) * smoothstep(0.55, 0.28, steep) * smoothstep(0.2, 1.5, v_shore));
     float to_crater = length(v_flat.xy - crater.xy);
     float ashen = smoothstep(crater.z, crater.z * 0.82, to_crater + crater.z * 0.16 * (wide - 0.5));     // and but for the volcano, where it melts
     snowy *= 1.0 - ashen;
@@ -1260,6 +1310,16 @@ void main() {
         skin.colour *= mix(vec3(1.0), vec3(0.72, 0.88, 0.64), smoothstep(0.54, 0.64, humid));      // forest
         skin.colour *= mix(vec3(1.0), vec3(0.62, 0.95, 0.72), smoothstep(0.68, 0.78, humid));      // jungle
         skin.colour *= mix(vec3(1.0), vec3(0.58, 0.62, 0.50), smoothstep(0.55, 0.60, humid) * smoothstep(24.0, 16.0, v_height));  // swamp
+        if (always.x + always.y > 0.004) {      // what has fallen from the trees lies in drifts, and from afar one sees the trees themselves
+            float drifts = smoothstep(0.42, 0.66, 0.7 * patches(3) + 0.3 * near), crowns = smoothstep(350.0, 900.0, length(v_flat)) * 0.6;
+            float one = float(hash(uvec2(v_first * 32 + ivec2(floor(v_quad * 32.0)))) >> 24) / 255.0;       // and single ones, a hand wide
+            float near_ = 1.0 - smoothstep(25.0, 70.0, length(v_flat)), strewn = mix(0.12, step(0.88, one), near_);
+            float light_ = dot(skin.colour, vec3(0.3, 0.6, 0.1)) * 3.0;
+            skin.colour = mix(skin.colour, skin.colour * vec3(1.45, 1.00, 0.55), always.y * 0.8);
+            skin.colour = mix(skin.colour, light_ * vec3(0.62, 0.27, 0.07), always.y * max(max(0.75 * drifts, 0.6 * strewn), crowns));
+            skin.colour = mix(skin.colour, skin.colour * vec3(1.02, 1.22, 0.86), always.x);
+            skin.colour = mix(skin.colour, light_ * vec3(0.95, 0.50, 0.66), always.x * max(0.75 * strewn * (0.4 + 0.6 * drifts), crowns * 0.8));
+        }
         lay(skin, DRY, tundra * open_, vec3(0.86, 0.92, 0.94));
         lay(skin, DIRT, bare * open_, vec3(1.0));
         lay(skin, SAND, beach * open_, vec3(1.0));

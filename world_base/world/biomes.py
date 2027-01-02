@@ -16,6 +16,7 @@ from .lakes import SORTS
 from .noise import ONE
 from .planet import home_all
 from .ring import FACE_QUADS, I64, QUAD_BITS, STEPS_PER_M
+from .seasons import NAMES, shares
 from .terrain import ARID, DRY, FROZEN, MILD, ORDINARY_M, SEA_LEVEL, WET, Land, giants, grow, lakes_near
 
 M: Final = STEPS_PER_M
@@ -38,6 +39,9 @@ class Biome(StrEnum):
     FOREST = "Forest"
     JUNGLE = "Jungle"
     TUNDRA = "Tundra"
+
+
+_SEASONED: Final = (Biome.GRASSLAND, Biome.FOREST)  # where it may always be spring, autumn or winter: see seasons.py
 
 
 def by_humidity(humidity: int) -> Biome:
@@ -79,6 +83,11 @@ def name_at(height: int, climate: int, water: int = SEA_LEVEL) -> str:
     return biome_at(height, humidity)
 
 
+def in_season(name: str, which: int, much: int) -> str:
+    """What a place is called that has so much of a season, of 256. All that lives in a forest lives in these too, so that word stays."""
+    return NAMES[which] if much >= 128 and name in _SEASONED else name
+
+
 def pack(land: Land) -> I64:
     """Humidity, mountain and ravine in one integer, a byte each, and above them how much of a pole it is. Signed and sent as is.
     Bits 24 and 25 are left free for the screen."""
@@ -112,6 +121,7 @@ def gentle(seed: int, from_x: int, from_y: int, wide: int, grass: bool = False) 
     good = (land.height > 25 * M) & (land.height < 250 * M) & (land.humidity > (DRY + MILD) // 2)
     good &= (land.humidity < (MILD if grass else WET)) & (land.mountain == 0) & (land.ravine == 0)
     good &= away > (wide + 25_000) ** 2
+    good &= shares(seed, x, y, land.humidity).sum(axis=1) == 0  # nobody begins in the snow
     near = np.argsort(np.where(good, dx * dx + dy * dy, np.iinfo(np.int64).max), kind="stable")
     near = near[:min(int(good.sum()), 60)]
     if not len(near):
@@ -158,7 +168,15 @@ def nearest(seed: int, x: int, y: int, name: str) -> tuple[int, int] | None:
         qx, qy = home_all(here_x + dx, here_y + dy, FACE_QUADS)
         land = grow(seed, qx, qy, wet=False)
         climate = pack(land)
+        sought: tuple[str, ...] = (name,)
+        fits = np.ones(len(qx), dtype=np.bool_)
+        if name in NAMES or name in _SEASONED:
+            much = shares(seed, qx, qy, land.humidity)
+            if name in NAMES:
+                sought, fits = _SEASONED, (much[:, NAMES.index(name)] > 0.8) & (land.cold == 0)
+            else:
+                fits = much.sum(axis=1) < 0.2
         for n in np.argsort(dx * dx + dy * dy, kind="stable").tolist():
-            if name_at(int(land.height[n]), int(climate[n])) == name:
+            if fits[n] and name_at(int(land.height[n]), int(climate[n])) in sought:
                 return int(qx[n]) << QUAD_BITS, int(qy[n]) << QUAD_BITS
     return None

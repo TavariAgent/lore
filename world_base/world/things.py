@@ -421,4 +421,6 @@ GIVES: Final[dict[str, tuple[tuple[int, int, int], ...]]] = {
     "greens": ((GREENS, 2, 4),), "bramble": ((BERRIES, 3, 7), (STICK, 0, 2)),
     "cotton": ((COTTON, 2, 5),),
     **dict.fromkeys(("coral", "brain coral", "table coral", "fan coral"), ((BONE, 1, 3), (STONE, 0, 2))), "tube sponge": ((FIBRE, 2, 4),),
+    **dict.fromkeys(("blossom tree", "autumn oak", "snowy oak"), ((WOOD, 8, 12), (STICK, 2, 5))), "snowy pine": ((WOOD, 7, 11), (STICK, 2, 4)),
+    "mushroom tree": ((MUSHROOM, 4, 7), (FIBRE, 1, 3)), "great mushroom": ((MUSHROOM, 16, 24), (FIBRE, 8, 14)),
     "driftwood": ((WOOD, 3, 6), (STICK, 1, 3)), "wrack": ((SEAWEED, 1, 3),), "seagrass": ((FIBRE, 1, 3),), "kelp": ((SEAWEED, 2, 5),)}

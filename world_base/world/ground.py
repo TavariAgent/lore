@@ -13,7 +13,7 @@ import numpy as np
 
 from . import grass, lots, terrain, veins
 from .air import LAKES_KEEP_ICE, mean
-from .biomes import COLD_BITS, name_at, pack
+from .biomes import COLD_BITS, in_season, name_at, pack
 from .bluffs import AROUND, STANDS, TAKEN, Hewn, Shell, Told, hew, shell, tell
 from .cells import CELL_BITS
 from .caves import Caves, those_of
@@ -24,6 +24,7 @@ from .kept import Kept
 from .planet import apart, home
 from .ring import LOCAL_BITS, QUAD_BITS, QUADS_PER_TILE, STEPS_PER_M
 from .runner import Runner, job
+from .seasons import CHILL, WINTER, season
 from .terrain import FROZEN, SEA_LEVEL
 from .works import Deed, Grant, Lot, Mark, Rest, Taken, Work, Works, looks_the_same
 
@@ -191,7 +192,7 @@ class Ground:
         climate = self._climate(x, y)
         if climate >> COLD_BITS and self.ashen(x, y):
             return False
-        return climate >> COLD_BITS >= FROZEN or level > _WARM_BELOW and level >= _FROM[climate & 0xFF]
+        return climate >> COLD_BITS >= FROZEN or level > _WARM_BELOW and level >= _FROM[climate & 0xFF] or level > SEA_LEVEL and self.winter(x, y) >= 128
 
     def solid(self, x: int, y: int, z: int) -> bool:
         """Ground, the rock of a cliff, or something built."""
@@ -622,7 +623,17 @@ class Ground:
         """What this place is called."""
         if self.ashen(x, y):
             return "Lava Lake" if self.molten(x, y) else "Volcano" if self.height(x, y) >= self.water(x, y) else "Volcano Lake"
-        return name_at(self.height(x, y), self._climate(x, y), self.water(x, y))
+        return in_season(name_at(self.height(x, y), self._climate(x, y), self.water(x, y)), *self.season(x, y))
+
+    def season(self, x: int, y: int) -> tuple[int, int]:
+        """Which season it always is here, and how much of 256: see seasons.py."""
+        x, y, _ = home(x, y)
+        return season(self.seed, x, y, self._climate(x, y))
+
+    def winter(self, x: int, y: int) -> int:
+        """How much of a winter it is here, of 256."""
+        which, much = self.season(x, y)
+        return much if which == WINTER else 0
 
     def climate(self, x: int, y: int) -> tuple[int, int, int]:
         """How humid it is here, how much of a mountain and how much of a ravine, each of 255."""
@@ -646,7 +657,7 @@ class Ground:
     def clime(self, x: int, y: int) -> int:
         """What air.py wants to know about a place: how humid it is, and above that how cold."""
         packed = self._climate(x, y)
-        return packed & 0xFF | (0 if packed >> COLD_BITS and self.ashen(x, y) else packed >> COLD_BITS) << 8
+        return packed & 0xFF | (0 if packed >> COLD_BITS and self.ashen(x, y) else max(packed >> COLD_BITS, self.winter(x, y) * CHILL >> 8)) << 8
 
     def stoked(self, x: int, y: int) -> int:
         """How much warmer the volcano makes a place than its height would have it, in quarters of a degree."""

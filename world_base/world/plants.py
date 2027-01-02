@@ -15,6 +15,7 @@ from . import terrain
 from .biomes import Biome, by_humidity
 from .noise import ONE, lattice, perlin
 from .ring import FACE_QUADS, I64, QUAD_BITS, STEPS_PER_M
+from .seasons import AUTUMN, SPRING, WINTER, shares
 from .shapes import ROCKS, SHAPES, Stem, shapes
 
 CELL_BITS: Final = 13  # 8 m
@@ -47,8 +48,11 @@ KINDS: Final = (
     Kind("greens", 1), Kind("bramble", 2), Kind("coral", 7), Kind("cotton", 2),
     Kind("void", 64, "pick", 3), Kind("crust", 18, "pick", 1), Kind("ledge", 20, "pick", 1), Kind("crag", 70, "pick", 1), Kind("tor", 130, "pick", 1),
     Kind("driftwood", 9, "axe"), Kind("wrack", 1), Kind("seagrass", 1), Kind("kelp", 2),
-    Kind("brain coral", 7), Kind("table coral", 7), Kind("fan coral", 4), Kind("tube sponge", 3))  # timber, rail and lantern stand in old mines: nobody takes those
+    Kind("brain coral", 7), Kind("table coral", 7), Kind("fan coral", 4), Kind("tube sponge", 3),
+    Kind("blossom tree", 24, "axe", 1), Kind("autumn oak", 24, "axe", 1), Kind("snowy oak", 24, "axe", 1), Kind("snowy pine", 24, "axe", 1),
+    Kind("mushroom tree", 16, "axe", 1), Kind("great mushroom", 90, "axe", 2))  # timber, rail and lantern stand in old mines: nobody takes those
 BY_NAME: Final = {kind.name: i for i, kind in enumerate(KINDS)}
+TREES: Final = frozenset(BY_NAME[name] for name in ("oak", "pine", "kapok", "mangrove", "acacia", "cactus", "blossom tree", "autumn oak", "snowy oak", "snowy pine", "mushroom tree", "great mushroom"))
 # These are part of the rock they stand on, from small to large. The first is a patch of small jagged blocks, and nine tenths of every cliff are covered with it. On that lie the others,
 # the larger the rarer.
 CLIFFS: Final = ("crust", "ledge", "crag", "tor")
@@ -66,6 +70,16 @@ _SMALL: Final[dict[Biome, tuple[tuple[str, int], ...]]] = {
     Biome.GRASSLAND: (("flax", 14), ("herb", 14), ("stone", 14), ("branch", 9), ("bush", 6), ("greens", 9), ("bramble", 4), ("cotton", 5)),
     Biome.SAVANNA: (("flax", 16), ("stone", 16), ("branch", 8), ("bush", 6), ("greens", 5), ("bramble", 3), ("cotton", 14)), Biome.DESERT: (("stone", 14),),
     Biome.TUNDRA: (("stone", 24), ("branch", 8), ("herb", 4), ("greens", 4), ("bramble", 4))}
+# And where it is always the same season, in place of a forest or of grassland.
+_TREES_IN: Final[dict[int, tuple[tuple[str, int], ...]]] = {
+    SPRING: (("blossom tree", 110), ("oak", 40)), AUTUMN: (("autumn oak", 140), ("pine", 14)), WINTER: (("snowy pine", 110), ("snowy oak", 50))}
+_SMALL_IN: Final[dict[int, tuple[tuple[str, int], ...]]] = {
+    SPRING: (("herb", 74), ("bush", 26), ("flax", 16), ("greens", 20), ("stone", 10), ("branch", 10), ("cotton", 4)),
+    AUTUMN: (("mushroom", 56), ("branch", 40), ("bramble", 18), ("stone", 14), ("greens", 6)), WINTER: (("branch", 22), ("stone", 16), ("bramble", 4))}
+# In autumn giant mushrooms stand in groves, and in the middle of some is one that is far larger, with room in its foot for somebody.
+GROVE: Final = 6  # cells from one to the next, if there is one
+_GROVES: Final = 3  # of eight
+_IN_GROVE: Final = (("mushroom tree", 130), ("autumn oak", 40))
 # What came later stands last in each row, so that everything before it still grows where it did.
 # Ore belongs in the walls of caves (veins.py). In the open there is only a piece here and there, where rock shows or a lake lies: how much of each, and from what height on.
 ORES: Final = (("coal", 14, 0), ("copper", 14, 0), ("tin", 10, 0), ("iron", 12, 300), ("mithril", 6, 9000))
@@ -113,7 +127,7 @@ class Plant:
 
     @property
     def is_tree(self) -> bool:
-        return self.kind <= 5
+        return self.kind in TREES
 
 
 def turned(x: int, y: int, turn: int) -> tuple[int, int]:
@@ -141,11 +155,15 @@ def plot(seed: int, across: int, along: int) -> Plot:
     reefs = perlin(seed, 93, qx << QUAD_BITS, qy << QUAD_BITS, _REEF) if heights.min() < -2 * STEPS_PER_M else np.zeros_like(heights)
     water, cold = land.water.reshape(qx.shape), land.cold.reshape(qx.shape)
     bare = (wild > ONE // 3) | _beside(water > np.maximum(heights, 0))
+    seasons = shares(seed, qx[::4, ::4], qy[::4, ::4], humidity[::4, ::4]) if heights.max() > BEACH else np.zeros((1, 1, 3))  # every 16 m: they change slowly
+    seasons[..., WINTER] = np.minimum(seasons[..., WINTER] * 2, 1)  # nothing green stands in the snow
+    tells: list[list[list[int]]] = (seasons.cumsum(axis=2) * 256).astype(np.int64).tolist() if seasons.any() else []
     face_edge = corner_x // (2 * FACE_QUADS) * 2 * FACE_QUADS + FACE_QUADS
     cells = np.arange(ACROSS, dtype=np.int64)
     cx, cy = np.meshgrid((across << PLOT_BITS - CELL_BITS) + cells, (along << PLOT_BITS - CELL_BITS) + cells, indexing="ij")
     found: Plot = {}
     clumps: tuple[list[list[int]], list[list[int]]] | None = None  # worked out only where there is a cliff
+    groves = _groves(seed, cx, cy) if seasons[..., AUTUMN].any() else None
     for place in range(PLACES):
         luck = lattice(seed, 90 + place, cx, cy).tolist()
         for i in range(ACROSS):
@@ -172,7 +190,10 @@ def plot(seed: int, across: int, along: int) -> Plot:
                 elif z < int(water[a, b]) + STEPS_PER_M // 8:
                     continue  # nothing grows in a lake
                 else:
-                    kind = _what(place, roll & 0xFF, z, steep, int(humidity[a, b]), int(wild[a, b]), roll >> 50, bool(bare[a, b]), (cliff := over * over + up * up >= CLIFF * CLIFF))
+                    season = sum(upto <= roll >> 56 for upto in tells[a >> 2][b >> 2]) if tells else 3  # where two meet, the trees of both stand among each other
+                    grove = groves[i][j] if groves and season == AUTUMN else 0
+                    kind = _what(place, roll & 0xFF, z, steep, int(humidity[a, b]), int(wild[a, b]), roll >> 50, bool(bare[a, b]), (cliff := over * over + up * up >= CLIFF * CLIFF),
+                                 season, grove)
                     if cliff and place and kind is None and z > 2 * STEPS_PER_M:
                         clumps = clumps or _clumps(seed, cx, cy)
                         kind = _juts(place, roll & 0xFF, roll >> 50, clumps[0][i][j], clumps[1][i][j], z)
@@ -232,6 +253,21 @@ def _juts(place: int, luck: int, more: int, deep: int, clump: int, z: int) -> st
     return "tor" if deep > 200 and more & 3 == 0 else "crag" if more & 12 else "ledge"
 
 
+def _groves(seed: int, cx: I64, cy: I64) -> list[list[int]]:
+    """Of each cell whether mushrooms stand there: 1 in a grove, 2 beside a great one, where nothing else has room, and 3 where that stands."""
+    what: I64 = np.zeros_like(cx)
+    for i in (-1, 0, 1):
+        for j in (-1, 0, 1):
+            gx, gy = cx // GROVE + i, cy // GROVE + j
+            luck = lattice(seed, 470, gx, gy).view(np.int64)
+            dx, dy = (g * GROVE + ((luck >> shift & 0xFF) * GROVE >> 8) - c for g, c, shift in ((gx, cx, 0), (gy, cy, 8)))
+            there, great = (luck >> 16 & 7) < _GROVES, (luck >> 19 & 3) == 0
+            deep = np.where(great & (np.maximum(abs(dx), abs(dy)) <= 1), np.where((dx == 0) & (dy == 0), 3, 2), np.where(dx * dx + dy * dy <= 6, 1, 0))
+            what = np.maximum(what, np.where(there, deep, 0))
+    found: list[list[int]] = what.tolist()
+    return found
+
+
 def _beside(lake: Bools) -> Bools:
     """A lake, and so many quads round it. What lies beyond the plot is not looked at."""
     if lake.any():
@@ -249,7 +285,7 @@ def _ore(fine: int, z: int) -> str | None:
     return _pick(here, fine * sum(share for _, share in here) // OPEN)
 
 
-def _what(place: int, luck: int, z: int, steep: int, humidity: int, wild: int, more: int, bare: bool = False, cliff: bool = False) -> str | None:
+def _what(place: int, luck: int, z: int, steep: int, humidity: int, wild: int, more: int, bare: bool = False, cliff: bool = False, season: int = 3, grove: int = 0) -> str | None:
     if z < BEACH:
         return _washed_up(place, luck, z, steep)
     biome = by_humidity(humidity)
@@ -270,9 +306,13 @@ def _what(place: int, luck: int, z: int, steep: int, humidity: int, wild: int, m
         return None
     if z > TREE_LINE_M * STEPS_PER_M or steep > 5 * STEPS_PER_M:
         return "stone" if place and luck < 20 and steep < 6 * STEPS_PER_M else None
-    if place == 0:
-        return _pick(_TREES[biome], luck * 2 if rocky else luck)
-    return _pick(_SMALL[biome], luck)
+    if season > WINTER or biome not in (Biome.GRASSLAND, Biome.FOREST):
+        return _pick(_TREES[biome], luck * 2 if rocky else luck) if place == 0 else _pick(_SMALL[biome], luck)
+    if place:
+        return _pick(_SMALL_IN[season], luck)
+    if grove > 1 and not rocky:
+        return None if grove == 2 else "great mushroom" if steep < 2 * STEPS_PER_M else "mushroom tree"
+    return _pick(_IN_GROVE if grove else _TREES_IN[season], luck * 2 if rocky else luck)
 
 
 def _washed_up(place: int, luck: int, z: int, steep: int) -> str | None:

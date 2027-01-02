@@ -757,7 +757,7 @@ class Wild:
                 x, y, _ = home(body.x + round(math.sin(turn) * away), body.y + round(math.cos(turn) * away))
                 level = self.ground.height(x, y)
                 if (abs(level - body.z) < 60 * M and level > self.ground.water(x, y) + 3 * M // (1 if level < 4 * M else 8) and not self.ground.broken(x, y)
-                        and self.ground.biome(x, y).split()[0] in each.homes):
+                        and any(word in each.homes for word in self.ground.biome(x, y).split())):
                     self.add(kind, x, y)
             self._wake_nests(body)
             fiends.gather(self, person, people)

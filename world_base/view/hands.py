@@ -67,12 +67,13 @@ def aimed(who: Person, eye: Place, look: tuple[int, int, int], magma_at: Callabl
             return Aim(magma=(x, y, z))
         for plant in near:
             dx, dy = apart(plant.x, plant.y, x, y)
-            wide = max((half for *_, half, _ in plant.stems), default=0) + STEPS_PER_M * (2 if plant.is_tree else 5) // 10
+            beside = STEPS_PER_M * (2 if plant.is_tree else 5) // 10
             if plant.root:  # it sits in a wall, or in the roof
                 if max(abs(dx), abs(dy), abs(z - plant.z)) < STEPS_PER_M * 7 // 8:
                     return Aim(plant=plant)
                 continue
-            if abs(dx) < wide and abs(dy) < wide and -STEPS_PER_M // 2 < z - plant.z < (5 if plant.is_tree else 1) * STEPS_PER_M + STEPS_PER_M // 4:
+            hit = any(abs(dx - east) < half + beside and abs(dy - north) < half + beside for east, north, half, _ in plant.stems or ((0, 0, 0, 0),))
+            if hit and -STEPS_PER_M // 2 < z - plant.z < (5 if plant.is_tree else 1) * STEPS_PER_M + STEPS_PER_M // 4:
                 return Aim(plant=plant)
         if ground.rock(x, y, z):  # after the ore that sits in it
             return Aim(plant=ground.patch_of(x, y, z))

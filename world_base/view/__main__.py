@@ -36,6 +36,7 @@ from ..world import admin, bluffs, heavens, injuries, mods, needs, orbs, skills,
 from ..world.bluffs import Hewn
 from ..world.bars import BARS, FOCUS, HEALTH, MANA, SPIRIT, STAMINA
 from ..world.biomes import Biome, nearest
+from ..world.seasons import NAMES
 from ..world.blade import LOOK, STAB, Arc, dot, length, throw
 from ..world.air import warmth
 from ..world.body import EYE, TICKS, UNIT, Body
@@ -122,7 +123,7 @@ CAVES_SEEN: Final = 300 * STEPS_PER_M  # higher than this, no cave is worth buil
 CAVES_AHEAD: Final = 3000 * STEPS_PER_M  # and higher than this, none is worth finding. One can come down from here in a second
 SCALE: Final = (0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24)  # half tones: any order of these sounds like a tune
 TURN: Final = 0.0022  # radians per pixel
-LANDS: Final = (*Biome, "Lake", "Ravine Pool", *(f"{each} {kind}" for kind in ("Mountains", "Ravine") for each in Biome))
+LANDS: Final = (*Biome, *NAMES, "Lake", "Ravine Pool", *(f"{each} {kind}" for kind in ("Mountains", "Ravine") for each in Biome))
 PLACES: Final = ("home", "cave", "mine", "edge", "corner", "north", "south", "volcano")
 COMPASS: Final = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 type Wish = tuple[int, int, int, bool, bool, bool, bool]  # what `walk` takes

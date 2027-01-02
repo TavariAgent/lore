@@ -113,6 +113,11 @@ Sizes and heights are the constants at the top of the file. Cell sizes are in qu
 Altitude overrules it for Deep Ocean, Shallows, Beach, and Tundra above 900 m. Mountains
 and ravines are features and take their biome's name: Jungle Mountains, Savanna Ravine.
 
+**Forests of one season.** `seasons.py` lays a lattice over the land, 8 km from point to point. Each point is of spring, autumn, winter or none, and they fade into each other. Where that is at least half, Grassland and Forest are called
+Spring, Autumn or Winter Forest. It is worked out from the place alone, so nobody has to be told, and nothing of it is in the packed climate. The screen does the same sum in the shader (`SEASONS` in `view/shaders.py`), and `test_seasons.py` compares the two.
+Trees come from `_TREES_IN` in `plants.py`, and where two meet they stand mixed. Winter counts as a third of a pole for the warmth of the air (`CHILL`), and freezes lakes. Nobody begins in a winter.
+**Giant mushrooms** stand in groves (`_groves`), and a great one has a ring of stems for a wall with a gap for its door, and nothing else within 8 m.
+
 ### Lakes
 
 `lakes.py`. `Land.water` says how high water stands at every corner, 0 being the sea's own level, and it shows wherever the ground is lower. Whoever
@@ -247,7 +252,7 @@ wheel set how hard, and L shows the LODs (colour per level, thin lines per quad,
 - **Its relief** is worked out from the heights: which way each dot leans, for light on one side of it, and within 34 m the look is followed down into it (parallax occlusion), so blades, ripples and
   cracks have depth. **Farther off the pictures grow:** four times as wide for every four times the distance from 26 m on, one size melting into the next, so a plain never shows its tiles. Where one covering meets another, what stands higher comes through first. A shore is dark and shines, because it is wet. **O** turns the depth off.
 - **What grows and is built** has pictures and relief of its own, `view/skins.py`: ours are painted from a row of numbers each, and their heights with them. Those in `LARGE` have a
-  large picture instead, from our sheets, drawn to our colours. `FORMS` says how tall each stands, how it shines and whether it glows. Relief is followed down within 16 m.
+  large picture instead, from our sheets, drawn to our colours. Leaves are in `LEAVES`, and their sheets have a third file, `_solid.png`, that says where the holes are. `FORMS` says how tall each stands, how it shines and whether it glows. Relief is followed down within 16 m.
 - **Frozen lakes** are a bit in each corner of the land (`FROZEN_FROM` in `ground.py`), so what looks like ice is what carries you.
 - **What is let go of.** Things on the graphics card are released by hand. Under that is a net (`gl._net`): what nobody holds any more is found by Type Sister's `cleanup()` and
   released between two frames, on the thread that draws. L prints what the net had to catch, and each of those is something to put right. Python's own search for rings of things that hold
@@ -687,6 +692,7 @@ In `world_base/world`, which never needs a GPU (`world_base/view` does):
 | `terrain.py` | the layers of the land |
 | `lakes.py` | water above the sea |
 | `biomes.py` | names for the land, and a gentle place to start |
+| `seasons.py` | where it is always spring, autumn or winter |
 | `ruins.py` | where a ruin goes: ground that is kept free, though nothing stands there yet |
 | `starts.py` | the six places to begin, and how hard each land is |
 | `coasts.py` | the two of them that face each other over a sea |

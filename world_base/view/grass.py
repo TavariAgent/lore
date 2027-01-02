@@ -18,6 +18,7 @@ from ..world.grass import BITS, PATCH
 from ..world.ground import Ground
 from ..world.planet import home
 from ..world.ring import STEPS_PER_M as M
+from ..world.seasons import AUTUMN
 from . import gl
 from .fire import Light, shine
 from .scene import aim
@@ -27,6 +28,7 @@ FAR: Final = 22  # patches each way
 BLADE: Final = 24  # corners of one: four cells, each a face
 # Up to so many patches away, a patch has so many blades, and each is so many times as wide.
 _BANDS: Final = ((5.0, 84, 1.0), (11.0, 40, 1.45), (FAR + 0.0, 16, 2.3))
+_STRAW: Final = 100  # how humid autumn grass looks, of 255: it is half straw
 _NEW: Final = 90  # patches asked about in one picture
 _LONGEST: Final = 0.005  # and seconds. Where nobody has been, each may have to look at the land first
 _COLUMN: Final = CHUNK_BITS - BITS
@@ -56,6 +58,9 @@ class Grass:
             return 0, 0, 0, 0, 0, 0, 0
         humid = ground.climate(x + M, y + M)[0]
         a, b, c, d = (ground.height(x + p * (PATCH - 1), y + q * (PATCH - 1)) for p, q in ((0, 0), (1, 0), (0, 1), (1, 1)))
+        which, share = ground.season(x + M, y + M)
+        if which == AUTUMN:
+            humid -= max(humid - _STRAW, 0) * share >> 8
         return a, b, c, d, much, humid, ground.turf(i, j)
 
     def _hear(self) -> None:

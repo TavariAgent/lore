@@ -5,6 +5,7 @@ ones. Some are several stems close together. The sides-modulator (`_join`) adds 
 feet until they are one thick tree.
 """
 
+import math
 from dataclasses import dataclass, field
 from functools import cache
 from typing import Final
@@ -41,11 +42,13 @@ class Shape:
     stems: list[Stem] = field(default_factory=list[Stem])
     skin: str = "bark"
     leaf: str = "leaf"
+    caps: list[Box] = field(default_factory=list[Box])  # solid too, but with a look of their own
+    cap: str = "cap"
 
     @property
     def tall(self) -> int:
         """In steps."""
-        tops = [box[5] for box in self.solid] + [leaf[2] + leaf[4] for leaf in self.leaves]
+        tops = [box[5] for box in (*self.solid, *self.caps)] + [leaf[2] + leaf[4] for leaf in self.leaves]
         return max(tops) * STEPS_PER_M // self.cells
 
 
@@ -127,8 +130,8 @@ def _tree(d: Dice, grow: Growth, stems: int, leaf: str) -> Shape:
     return shape
 
 
-def _pine(d: Dice, stems: int) -> Shape:
-    shape = Shape(8, leaf="needle")
+def _pine(d: Dice, stems: int, leaf: str) -> Shape:
+    shape = Shape(8, leaf=leaf)
     feet = list[tuple[int, int, int]]()
     for x, y in [(0, 0), (d.roll(9, 12), d.roll(-6, 6))][:stems]:
         tall, half = d.roll(80, 130), d.roll(2, 3)
@@ -418,6 +421,80 @@ def _mushrooms(d: Dice) -> Shape:
     return shape
 
 
+def _disc(half: int, low: int, high: int, x: int, y: int) -> list[Box]:
+    """About round, out of three blocks."""
+    return [(x - a, y - b, low, x + a, y + b, high) for a, b in ((half, half * 2 // 5), (half * 2 // 5, half), (half * 3 // 4, half * 3 // 4))]
+
+
+def _hat(shape: Shape, d: Dice, x: int, y: int, z: int, half: int, high: int) -> None:
+    """The cap of a mushroom from here up: a dome in steps, pale below, with pale warts."""
+    shape.solid += _disc(half * 9 // 10, z - 1, z + 1, x, y)
+    layers = max(high // 4, 3)
+    for n in range(layers):
+        wide = half * math.isqrt((layers * layers - n * n) * 4096 // (layers * layers)) // 64
+        low = z + n * high // layers
+        shape.caps += _disc(max(wide, 2), low - (high // 6 if n == 0 else 0), z + (n + 1) * high // layers, x, y)
+        if n < layers - 1:
+            inner = half * math.isqrt((layers * layers - (n + 1) * (n + 1)) * 4096 // (layers * layers)) // 64
+            for _ in range(d.roll(2, 4)):  # they sit on a step, half sunk into the next one
+                east, north = _WAYS[d.roll(0, 3)]
+                size, aside = d.roll(max(half // 16, 1), max(half // 10, 1)), d.roll(-inner // 3, inner // 3)
+                wx, wy, up = x + east * inner + north * aside, y + north * inner + east * aside, z + (n + 1) * high // layers
+                shape.solid.append((wx - size, wy - size, up - 1, wx + size, wy + size, up + size))
+    top = max(half // 8, 1)
+    shape.solid.append((x - top, y - top, z + high - 1, x + top, y + top, z + high + top // 2 + 1))
+
+
+def _mushroom_tree(d: Dice, stems: int) -> Shape:
+    """As tall as a small tree, by itself or with a smaller one or two beside it."""
+    shape = Shape(8, skin="stem")
+    for n, (x, y) in enumerate([(0, 0), (d.roll(13, 17), d.roll(-7, 7)), (d.roll(-8, 4), d.roll(-18, -14))][:stems]):
+        tall, half, wide = (d.roll(32, 66), d.roll(3, 4), d.roll(16, 27)) if n == 0 else (d.roll(14, 26), 2, d.roll(8, 12))
+        shape.stems.append((x * STEPS_PER_M // 8, y * STEPS_PER_M // 8, (2 * half + 1) * STEPS_PER_M // 16, tall * STEPS_PER_M // 8))
+        shape.solid += _disc(half + 2, -6, 3, x, y)
+        z = -6
+        while z < tall:
+            up = d.roll(8, 13)
+            shape.solid.append((x - half, y - half, z, x + half, y + half, min(z + up + 1, tall + 1)))
+            z += up
+            x, y = x + d.roll(-1, 1), y + d.roll(-1, 1)
+        shape.solid += _disc(half + 2, tall * 2 // 3, tall * 2 // 3 + 2, x, y)  # its ring
+        _hat(shape, d, x, y, tall, wide, wide * d.roll(50, 75) // 100)
+    return shape
+
+
+ROOM: Final = 16, 21  # eighths of a metre from the middle of a great mushroom to the inside of its wall, and to the outside
+DOOR: Final = 7, 22  # half as wide, and as high
+
+
+def _great_mushroom(d: Dice) -> Shape:
+    """As tall as a church. Its foot is hollow, and a door leads in, along x."""
+    shape, (inner, outer), (door, lintel), tall, wide = Shape(8, skin="stem"), ROOM, DOOR, d.roll(112, 150), d.roll(58, 76)
+    corner, high = outer * 7 // 10, 40
+    for side in (-1, 1):
+        shape.solid.append((-corner, min(side * inner, side * outer), -14, corner, max(side * inner, side * outer), high))
+        shape.solid.append((inner, min(side * door, side * corner), -14, outer, max(side * door, side * corner), high))
+        for east in (-1, 1):  # its corners are cut, so it is nearly round
+            shape.solid.append((min(east * (corner - 3), east * (inner + 2)), min(side * (corner - 3), side * (inner + 2)), -14,
+                                max(east * (corner - 3), east * (inner + 2)), max(side * (corner - 3), side * (inner + 2)), high))
+    shape.solid.append((-outer, -corner, -14, -inner, corner, high))
+    shape.solid.append((inner, -door, lintel, outer, door, high))
+    half, x, y, z = outer - 2, 0, 0, high - 2
+    while z < tall:
+        up = d.roll(7, 11)
+        shape.solid += _disc(half, z, min(z + up + 1, tall + 1), x, y)
+        z, half = z + up, max(half - 1, 11)
+        x, y = x + d.roll(-1, 1), y + d.roll(-1, 1)
+    shape.solid += _disc(half + 9, tall * 3 // 4, tall * 3 // 4 + 3, x, y)
+    _hat(shape, d, x, y, tall, wide, wide * d.roll(48, 62) // 100)
+    middle, thick = (inner + outer) // 2, (outer - inner) * STEPS_PER_M // 16
+    for along in range(-corner, corner + 1, 4):
+        for east, north in ((along, middle), (along, -middle), (-middle, along), (middle, along)):
+            if (east, abs(north) < door) != (middle, True):
+                shape.stems.append((east * STEPS_PER_M // 8, north * STEPS_PER_M // 8, thick, high * STEPS_PER_M // 8))
+    return shape
+
+
 def _branch(d: Dice) -> Shape:
     """Fallen wood."""
     shape, far = Shape(16), d.roll(9, 15)
@@ -445,7 +522,19 @@ def shapes(kind: str) -> tuple[Shape, ...]:
             case "acacia":
                 shape = _tree(d, ACACIA, min(stems, 2), "dry")
             case "pine":
-                shape = _pine(d, min(stems, 2))
+                shape = _pine(d, min(stems, 2), "needle")
+            case "blossom tree":
+                shape = _tree(d, OAK, stems, "blossom")
+            case "autumn oak":
+                shape = _tree(d, OAK, stems, "autumn")
+            case "snowy oak":
+                shape = _tree(d, OAK, stems, "snowy leaf")
+            case "snowy pine":
+                shape = _pine(d, min(stems, 2), "snowy needle")
+            case "mushroom tree":
+                shape = _mushroom_tree(d, stems)
+            case "great mushroom":
+                shape = _great_mushroom(d)
             case "cactus":
                 shape = _cactus(d)
             case "bush":
