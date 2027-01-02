@@ -207,7 +207,7 @@ class Site:
         Of Type Sister only what needs no threads goes along."""
         whole = io.BytesIO()
         with zipfile.ZipFile(whole, "w", zipfile.ZIP_DEFLATED) as packed:
-            for folder, kinds in (("world_base", (".py",)), ("world_assets/world_textures", (".png",)), ("world_assets/world_maps", (".png", ".json"))):
+            for folder, kinds in (("world_base", (".py",)), ("world_assets/world_textures", (".png", ".jpg")), ("world_assets/world_maps", (".png", ".json"))):
                 for each in sorted((root / folder).rglob("*")):
                     name = each.relative_to(root).as_posix()
                     if each.suffix in kinds and not each.is_symlink() and "/tests/" not in name:

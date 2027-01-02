@@ -74,7 +74,7 @@ The first page asks where to go:
 **Tab** opens the menus: yourself, your bag, crafting, building, quests, looks, settings and help. Every key can be changed there.
 How everything works is in the [system guide](documents/system-guide.md).
 
-The sounds in this repository are our own simple ones, made in code. The ground textures are our own too, painted with an image AI and mended in code. The ones in the installer are bought, so they stay out. Its players can switch between both sets of sounds, under Settings. Everything runs
+The sounds in this repository are our own simple ones, made in code. The textures are our own too, painted with an image AI and mended in code. The sounds, icons and effects in the installer are bought, so they stay out. Its players can switch between both sets of sounds, under Settings. Everything runs
 without them. The pictures here were taken without them too.
 
 There is a release every week or two. Worlds carry over unless [CHANGES.md](CHANGES.md) says otherwise, but **a server and everyone on it need the same release:** the game says so if they do not. What is new stands there too.
@@ -150,8 +150,8 @@ The Python 3.14 without the GIL (`python3.14t`) lets land grow on all cores whil
 
 ## Licence
 
-The code, the textures and the pictures are under the [MIT licence](LICENSE). The sounds, icons and ground textures we play with are from the HoaKit packs, by Hoa Pham. The two typefaces of the first page, Grenze Gotisch and Alegreya Sans, are under the Open Font License, which lies beside them.
-They are not in here, only in the installer. Without them, and in a browser, the game uses sounds and ground textures of our own.
+The code, the textures and the pictures are under the [MIT licence](LICENSE). The sounds, icons and effects we play with are from the HoaKit packs, by Hoa Pham. The two typefaces of the first page, Grenze Gotisch and Alegreya Sans, are under the Open Font License, which lies beside them.
+They are not in here, only in the installer. Without them, and in a browser, the game uses sounds of our own and plainer effects.
 
 lore is made by Tavari.
 

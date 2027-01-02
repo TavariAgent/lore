@@ -28,7 +28,6 @@ from . import gl
 from .fire import Light, shine
 from .scene import Sight, aim, in_sight
 from .shaders import WOOD_FRAGMENT, WOOD_VERTEX
-from .kit import Kit
 from .skins import FINE, LAYER, SKINS, pages
 
 type Rows = npt.NDArray[np.float32]
@@ -188,11 +187,11 @@ def _land_under(plants: I64, live: Container[Key]) -> I64:
 
 
 class Woods:
-    def __init__(self, ctx: gl.Context, ground: Ground, kit: Kit | None = None) -> None:
+    def __init__(self, ctx: gl.Context, ground: Ground) -> None:
         self._ctx, self._ground = ctx, ground
         self._nature = ground.twin()  # the same land with nothing taken and nothing dug, for the jobs
         self.program = ctx.program(vertex_shader=WOOD_VERTEX, fragment_shader=WOOD_FRAGMENT)
-        colours, reliefs, suits = pages(kit)
+        colours, reliefs, suits = pages()
         self.texture, self.forms = (ctx.texture_array((FINE, FINE, len(SKINS)), 4, each, smaller=True) for each in (colours, reliefs))
         for texture, near in ((self.texture, gl.NEAREST), (self.forms, gl.LINEAR)):
             texture.build_mipmaps()

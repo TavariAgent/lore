@@ -152,7 +152,7 @@ def test_skins_have_relief_and_the_shader_has_room_for_them():
     from world_base.view.skins import FINE, FORMS, SKINS, pages
     from world_base.world.plants import KINDS
     from world_base.world.shapes import shapes
-    colours, reliefs, suits = pages(None)
+    colours, reliefs, suits = pages()
     assert len(colours) == len(reliefs) == len(SKINS) * FINE * FINE * 4 and len(suits) == 64 * 12 and "suits[64]" in WOOD_FRAGMENT and len(SKINS) <= 64
     assert set(FORMS) <= set(SKINS) and {piece.skin for piece in PIECES} <= set(SKINS)
     assert all(shape.skin in SKINS for kind in KINDS for shape in shapes(kind.name))

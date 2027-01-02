@@ -1,14 +1,16 @@
-"""Sheets of pictures: one file with many tiles in a grid, each of which repeats.
+"""Sheets of pictures: one file with many tiles in a grid, each of which repeats, and a second file with how high every dot of them stands.
 
-    python -m world_base.view.sheets ground picture.png          all of its tiles
-    python -m world_base.view.sheets ground picture.png grass    only this one, and the others stay as they are
+    python -m world_base.view.sheets outdoors layer.zip          all of its tiles
+    python -m world_base.view.sheets outdoors layer.zip grass    only this one, and the others stay as they are
 
-An image AI paints them, and what comes from there is never quite right: lines are off by some dots, a neighbour reaches into a tile, tiles do
-not go on at their far side, and one corner is lighter than another. So each tile is found, trimmed, evened out and sewn to itself, once, and
-what comes out is kept in `world_assets/world_textures/sheets`. The game only cuts that up.
+An image AI paints them, and another one reads from that how high each dot stands. What comes from there is never quite right: lines are off by
+some dots, a neighbour reaches into a tile, tiles do not go on at their far side, and one corner is lighter than another. So each tile is found,
+trimmed, evened out and sewn to itself, once, and what comes out is kept in `world_assets/world_textures/sheets`. The game only cuts that up.
 """
 
+import io
 import sys
+import zipfile
 from functools import lru_cache
 from pathlib import Path
 from typing import Final
@@ -17,26 +19,24 @@ import numpy as np
 import numpy.typing as npt
 from PIL import Image
 
-from .kit import Kit
-
 WHERE: Final = Path(__file__).parents[2] / "world_assets" / "world_textures" / "sheets"
-# What is on each, row by row. `ground` has the names of kit.TILES, and gravel besides.
+# What is on each, row by row. If two have the same, the upper one is used. Those with four tiles have them twice as fine.
 SHEETS: Final[dict[str, tuple[str, ...]]] = {
+    "outdoors": ("cliff", "floor", "gravel", "grass"),
+    "plain": ("sand", "snow", "dry_grass", "dirt"),
+    "deep": ("charred", "slate", "glowmoss", "obsidian"),
+    "cursed": ("cursed", "gnarled", "tar", "temple"),
     "ground": ("grass", "dry_grass", "dirt", "rock", "sand", "snow", "strata", "gravel",
                "bark", "planks", "blocks", "thatch", "hammered", "pebbles", "cooled", "granite"),
     "land": ("tilled", "mud", "leaves", "moss", "tundra", "ice", "seabed", "sandstone",
              "cobbles", "bricks", "shingles", "plaster", "marble", "linen", "leather", "mossy"),
 }
-ACROSS: Final = 4  # tiles in a row
-SIDE: Final = 256  # dots along each
-FIRST: Final = "bark", "strata"  # these are taken from here even if there are bought ones
+SIDE: Final = 1024  # dots along a whole sheet
 
 OFF: Final = 0.03  # how far a line may lie from where it should, of a tile
 TRIM: Final = 0.02  # what is cut off beside each line
-OUTER: Final = 0.12  # and at the left and right end of the sheet: what is beyond the other end likes to reach in there
 SEAM: Final = 0.12  # how wide the strip is in which a tile is sewn to itself
 SHORT: Final = 0.25  # and by how much it may be cut shorter, if it goes on better from there
-GRAIN: Final = 0.25  # how much of the finest grain counts as height
 type Floats = npt.NDArray[np.float32]
 type Dots = npt.NDArray[np.uint8]
 
@@ -52,17 +52,15 @@ def lines(grey: Floats, many: int) -> list[int]:
     return [*found, wide]
 
 
-def cut(sheet: Image.Image, across: int = ACROSS) -> list[Floats]:
+def cut(whole: Floats, across: int) -> list[Floats]:
     """Its tiles, row by row, without what lies beside the lines."""
-    whole = np.asarray(sheet.convert("RGB"), dtype=np.float32)
-    grey: Floats = whole.mean(axis=2)
+    grey: Floats = whole[..., :3].mean(axis=2)
     columns, rows = lines(grey, across), lines(grey.T, across)
     out: list[Floats] = []
     for top, bottom in zip(rows, rows[1:], strict=False):
         for left, right in zip(columns, columns[1:], strict=False):
-            wide, high = right - left, bottom - top
-            west, east = (max(round(wide * (OUTER if outer else TRIM)), 1) for outer in (left == 0, right == columns[-1]))
-            out.append(whole[top + max(round(high * TRIM), 1):bottom - max(round(high * TRIM), 1), left + west:right - east])
+            x, y = max(round((right - left) * TRIM), 1), max(round((bottom - top) * TRIM), 1)
+            out.append(whole[top + y:bottom - y, left + x:right - x])
     return out
 
 
@@ -100,54 +98,66 @@ def sewn(tile: Floats) -> Floats:
     return out
 
 
-def mended(sheet: Image.Image, side: int = SIDE) -> list[Dots]:
-    """Every tile of a sheet, `side` dots wide and high, and each goes on at all four sides."""
-    out: list[Dots] = []
-    for tile in cut(sheet):
-        whole = sewn(sewn(evened(tile)).transpose(1, 0, 2)).transpose(1, 0, 2)
-        image = Image.fromarray(np.clip(whole, 0, 255).astype(np.uint8))
-        out.append(np.asarray(image.resize((side, side), Image.Resampling.LANCZOS)))
+def mended(colour: Image.Image, high: Image.Image, across: int) -> list[tuple[Dots, Dots]]:
+    """Every tile of a sheet, what it looks like and how high it stands, and each goes on at all four sides. Both are cut and sewn in the same places."""
+    whole = np.dstack([np.asarray(colour.convert("RGB"), dtype=np.float32), np.asarray(high.convert("L").resize(colour.size), dtype=np.float32)])
+    side = SIDE // across
+    out: list[tuple[Dots, Dots]] = []
+    for tile in cut(whole, across):
+        tile = np.dstack([evened(tile[..., :3]), tile[..., 3:]])
+        tile = sewn(sewn(tile).transpose(1, 0, 2)).transpose(1, 0, 2)
+        red, green, blue, stands = (np.asarray(Image.fromarray(tile[..., n]).resize((side, side), Image.Resampling.LANCZOS)) for n in range(4))
+        out.append((np.clip(np.dstack([red, green, blue]), 0, 255).astype(np.uint8), stretched(stands)))
     return out
 
 
-def heights(tile: Dots) -> Dots:
-    """How high each dot stands, read off how bright it is. Large shapes count in full and grain hardly, or every grain of sand would be a pit."""
-    grey = tile.mean(axis=2, dtype=np.float64)
-    side = len(grey)
-    waves = np.fft.fftfreq(side)[:, None] ** 2 + np.fft.fftfreq(side)[None, :] ** 2  # round and round, so it goes on at its edges
-    large = np.fft.ifft2(np.fft.fft2(grey) * np.exp(-waves * 2 * (np.pi * side / 64) ** 2)).real
-    high = large + GRAIN * (grey - large)
+def stretched(high: Floats) -> Dots:
+    """From the lowest to the highest there is. What was nearly flat came in few steps, and those are smoothed, or they would be stairs."""
     low, top = np.percentile(high, (0.5, 99.5))
-    out: Dots = np.clip((high - low) / max(float(top - low), 1e-6) * 255, 0, 255).astype(np.uint8)
+    spread = max(float(top - low), 1e-6)
+    waves = np.fft.fftfreq(len(high))[:, None] ** 2 + np.fft.fftfreq(len(high))[None, :] ** 2  # round and round, so it goes on at its edges
+    soft = np.fft.ifft2(np.fft.fft2(high) * np.exp(-waves * 2 * (np.pi * min(60 / spread, 3)) ** 2)).real
+    out: Dots = np.clip((soft - low) / spread * 255, 0, 255).astype(np.uint8)
     return out
 
 
 @lru_cache(maxsize=None)
-def _tiles(sheet: str) -> dict[str, Dots]:
+def _tiles(sheet: str) -> dict[str, tuple[Dots, Dots]]:
     """What is kept of a sheet, or nothing if it isn't there."""
-    path = WHERE / f"{sheet}.png"
-    if not path.is_file():
+    paths = WHERE / f"{sheet}.jpg", WHERE / f"{sheet}_height.png"
+    if not all(path.is_file() for path in paths):
         return {}
-    whole = np.asarray(Image.open(path).convert("RGB"))
-    side = len(whole) // ACROSS
-    return {name: whole[n // ACROSS * side:(n // ACROSS + 1) * side, n % ACROSS * side:(n % ACROSS + 1) * side] for n, name in enumerate(SHEETS[sheet])}
+    colour, high = np.asarray(Image.open(paths[0]).convert("RGB")), np.asarray(Image.open(paths[1]).convert("L"))
+    names = SHEETS[sheet]
+    across = round(len(names) ** 0.5)
+    side = len(colour) // across
+    spots = ((n // across * side, n % across * side) for n in range(len(names)))
+    return {name: (colour[top:top + side, left:left + side], high[top:top + side, left:left + side]) for name, (top, left) in zip(names, spots, strict=True)}
 
 
-def tile(name: str) -> tuple[Image.Image, Image.Image] | None:
+def tile(name: str) -> tuple[Image.Image, Image.Image]:
     """What it looks like, and how high each dot of it stands."""
     for sheet, names in SHEETS.items():
-        if name in names and (found := _tiles(sheet).get(name)) is not None:
-            return Image.fromarray(found), Image.fromarray(heights(found))
-    return None
+        if name in names and name in (found := _tiles(sheet)):
+            return Image.fromarray(found[name][0]), Image.fromarray(found[name][1])
+    raise KeyError(f"no sheet in {WHERE} has {name}")
 
 
-def look(name: str, kit: Kit | None) -> tuple[Image.Image, Image.Image] | None:
-    """The best there is of a kind of ground or stuff: from a sheet if that is better, or else bought, or else from a sheet after all."""
-    ours = tile(name) if name in FIRST else None
-    return ours or (kit.soil(name) if kit else None) or tile(name)
+def opened(where: Path) -> tuple[Image.Image, Image.Image]:
+    """Colours and heights, out of the zip that they came in or the folder that it was unpacked to."""
+    wanted = "basecolor.png", "height.png"
+    if where.is_dir():
+        colour, high = (Image.open(where / name) for name in wanted)
+        return colour, high
+    with zipfile.ZipFile(where) as packed:
+        names = {name.rsplit("/", 1)[-1]: name for name in packed.namelist()}
+        if missing := [name for name in wanted if name not in names]:
+            raise ValueError(f"{where.name} has no {' and no '.join(missing)}")
+        colour, high = (Image.open(io.BytesIO(packed.read(names[name]))) for name in wanted)
+    return colour, high
 
 
-def keep(sheet: str, picture: Path, only: tuple[str, ...] = ()) -> Path:
+def keep(sheet: str, where: Path, only: tuple[str, ...] = ()) -> Path:
     """Mend what was painted and put it where the game looks. Says what is wrong instead of keeping half of it."""
     names = SHEETS[sheet]
     if unknown := set(only) - set(names):
@@ -155,14 +165,17 @@ def keep(sheet: str, picture: Path, only: tuple[str, ...] = ()) -> Path:
     was = _tiles(sheet)
     if only and not was:
         raise ValueError(f"there is no {sheet} yet to change a tile of")
-    new = dict(zip(names, mended(Image.open(picture)), strict=True))
-    out = Image.new("RGB", (ACROSS * SIDE, ACROSS * SIDE))
+    across = round(len(names) ** 0.5)
+    new = dict(zip(names, mended(*opened(where), across), strict=True))
+    colours, heights = Image.new("RGB", (SIDE, SIDE)), Image.new("L", (SIDE, SIDE))
     for n, name in enumerate(names):
-        out.paste(Image.fromarray(new[name] if not only or name in only else was[name]), (n % ACROSS * SIDE, n // ACROSS * SIDE))
+        for whole, part in zip((colours, heights), new[name] if not only or name in only else was[name], strict=True):
+            whole.paste(Image.fromarray(part), (n % across * SIDE // across, n // across * SIDE // across))
     WHERE.mkdir(parents=True, exist_ok=True)
-    out.save(WHERE / f"{sheet}.png", optimize=True)
+    colours.save(WHERE / f"{sheet}.jpg", quality=93, subsampling=0, optimize=True)  # a browser fetches them, and as PNG they are four times as much
+    heights.save(WHERE / f"{sheet}_height.png", optimize=True)
     _tiles.cache_clear()
-    return WHERE / f"{sheet}.png"
+    return WHERE / f"{sheet}.jpg"
 
 
 if __name__ == "__main__":

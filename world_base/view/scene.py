@@ -19,7 +19,6 @@ from . import gl
 from .bedrock import Bedrock
 from .bluffs import Bluffs
 from .fire import Light, shine
-from .kit import Kit
 from .shaders import BLUFF_VERTEX, CUT_VERTEX, DAYLIGHT, GROUND_FRAGMENT, GROUND_VERTEX, SEA_FRAGMENT, SKY_FRAGMENT, SKY_VERTEX, SPOT_FRAGMENT
 from .slices import MERGES_M, NEVER, Slices
 from .soil import soils
@@ -107,7 +106,7 @@ def bent(flat: npt.NDArray[np.float64], height: npt.NDArray[np.float64]) -> npt.
 
 
 class Scene:
-    def __init__(self, ctx: gl.Context, slots: int = 4096, kit: Kit | None = None, seed: int = 2026) -> None:
+    def __init__(self, ctx: gl.Context, slots: int = 4096, seed: int = 2026) -> None:
         self._ctx, self._volcano = ctx, volcano(seed)
         self._ground = ctx.program(vertex_shader=GROUND_VERTEX, fragment_shader=GROUND_FRAGMENT)
         self._sky = ctx.program(vertex_shader=SKY_VERTEX, fragment_shader=SKY_FRAGMENT)
@@ -120,7 +119,7 @@ class Scene:
         self.bluffs = Bluffs(ctx, seed, self._bluff, self._bluff_spot)
         self._look_up, self._rocks = Sight(), np.zeros(0, dtype=np.bool_)  # which of its squares are in sight
         self.sliced = True  # whether far land is painted by spots: see slices.py
-        self._colours, self._reliefs = self._load_textures(kit)
+        self._colours, self._reliefs = self._load_textures()
         self.deep = True  # whether the ground near by has relief
         self.one_sided = True  # whether land and the walls of caves are drawn only as seen from the air: this too only a test turns off
         self.spares = True  # whether land out of sight is left out: nobody sees a difference, so only a test turns it off
@@ -162,16 +161,14 @@ class Scene:
         self._sea_vao: gl.VertexArray
         self._reserve(slots)
 
-    def _load_textures(self, kit: Kit | None) -> tuple[gl.Texture, gl.Texture]:
+    def _load_textures(self) -> tuple[gl.Texture, gl.Texture]:
         """Colours, and beside them how each dot leans, stands and shines."""
-        colours, reliefs, large = soils(kit)
         made: list[gl.Texture] = []
-        for pixels in (colours, reliefs):
+        for pixels in soils():
             many, high, wide, parts = pixels.shape
             texture = self._ctx.texture_array((wide, high, many), parts, pixels.tobytes(), smaller=True)
             texture.build_mipmaps()
-            # The small ones have chunky dots up close, and are smooth in the distance.
-            texture.looked_at(min_filter=gl.LINEAR_MIPMAP_LINEAR, mag_filter=gl.LINEAR if large or parts == 4 else gl.NEAREST, anisotropy=16.0)
+            texture.looked_at(min_filter=gl.LINEAR_MIPMAP_LINEAR, mag_filter=gl.LINEAR, anisotropy=16.0)
             made.append(texture)
         return made[0], made[1]
 

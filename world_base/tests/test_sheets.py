@@ -1,85 +1,99 @@
 """Sheets of pictures: cut up, mended, and used."""
+import zipfile
+
 import numpy as np
 import pytest
 from PIL import Image
 
 from world_base.view import sheets
-from world_base.view.kit import TILES, Kit
+from world_base.view.skins import LARGE
+from world_base.view.soil import SOILS, soils
 
 
 def jump(tile):
-    """How much changes over its edges, and how much from one dot to the next inside."""
+    """How much changes over its edges, against how much from one dot to the next inside."""
     tile = tile.astype(float)
-    return [np.abs(each[:, 0] - each[:, -1]).mean() / np.abs(np.diff(each, axis=1)).mean() for each in (tile, tile.transpose(1, 0, 2))]
+    return max(np.abs(each[:, 0] - each[:, -1]).mean() / max(np.abs(np.diff(each, axis=1)).mean(), 0.5) for each in (tile, tile.swapaxes(0, 1)))
 
 
-def painted(bleeds=0):
-    """A sheet like one from an image AI: crooked lines, tiles that do not repeat, each with one side darker, and a neighbour that reaches in."""
-    dice, side = np.random.default_rng(4), 1024
+def painted(seed=4):
+    """A sheet like one from an image AI: crooked lines, tiles that do not repeat, each with one side darker. And how high it stands: where it is dark."""
+    dice, side = np.random.default_rng(seed), 1024
     at = [0, 259, 508, 770, side]
-    whole = np.zeros((side, side, 3))
+    whole, high = np.zeros((side, side, 3)), np.zeros((side, side))
     for n in range(16):
         i, j = divmod(n, 4)
-        high, wide = at[i + 1] - at[i], at[j + 1] - at[j]
-        rough = np.asarray(Image.fromarray(dice.integers(0, 255, (40, 40), dtype=np.uint8)).resize((wide, high), Image.Resampling.BICUBIC), dtype=float)
+        tall, wide = at[i + 1] - at[i], at[j + 1] - at[j]
+        rough = np.asarray(Image.fromarray(dice.integers(0, 255, (40, 40), dtype=np.uint8)).resize((wide, tall), Image.Resampling.BICUBIC), dtype=float)
         colour = np.array((40 + 11 * n, 200 - 9 * n, 30 + n % 5 * 40))
         whole[at[i]:at[i + 1], at[j]:at[j + 1]] = (colour + (rough[..., None] - 127) * 0.2) * np.linspace(0.8, 1.2, wide)[:, None]
-    if bleeds:
-        whole[:, :bleeds], whole[:, -bleeds:] = (255, 0, 255), (255, 0, 255)
-    return Image.fromarray(np.clip(whole, 0, 255).astype(np.uint8)), at
+        high[at[i]:at[i + 1], at[j]:at[j + 1]] = 130 - (rough - 127) * 0.2
+    return Image.fromarray(np.clip(whole, 0, 255).astype(np.uint8)), Image.fromarray(high.astype(np.uint8)), at
 
 
 def test_crooked_lines_are_found():
-    sheet, at = painted()
+    sheet, _, at = painted()
     grey = np.asarray(sheet, dtype=np.float32).mean(axis=2)
     assert sheets.lines(grey, 4) == at and sheets.lines(grey.T, 4) == at
 
 
-def test_tiles_repeat_afterwards_and_nothing_of_a_neighbour_is_left():
-    sheet, _ = painted(bleeds=28)
-    tiles = sheets.mended(sheet)
+def test_tiles_repeat_afterwards_and_heights_stay_with_their_colours():
+    sheet, high, _ = painted()
+    tiles = sheets.mended(sheet, high, 4)
     assert len(tiles) == 16
-    for tile in tiles:
-        assert tile.shape == (sheets.SIDE, sheets.SIDE, 3) and max(jump(tile)) < 3
-        assert not ((tile[..., 0] > 235) & (tile[..., 1] < 20) & (tile[..., 2] > 235)).any()
-        halves = tile[:, :128].mean(), tile[:, 128:].mean()
-        assert abs(halves[0] - halves[1]) < 0.06 * tile.mean()  # it was a fifth and more
+    for colour, stands in tiles:
+        assert colour.shape == (256, 256, 3) and stands.shape == (256, 256) and jump(colour) < 4 and jump(stands) < 4
+        assert abs(float(colour[:, :128].mean()) - float(colour[:, 128:].mean())) < 0.06 * colour.mean()  # it was a fifth and more
+        assert np.corrcoef(colour.mean(axis=2).ravel(), stands.ravel())[0, 1] < -0.8 and np.ptp(stands) > 230
 
 
-def test_the_one_that_is_kept_is_whole_and_repeats():
-    names = sheets.SHEETS["ground"]
-    assert len(names) == 16 == len(set(names)) and set(TILES) <= set(names) and set(sheets.FIRST) <= set(names)
-    for name in names:
+def test_what_is_nearly_flat_gets_no_stairs():
+    wave = np.sin(np.arange(256) / 256 * 2 * np.pi)[None, :].repeat(256, axis=0)
+    steps = np.round(wave * 6 + 100).astype(np.float32)  # 13 of them, and it is to fill 256
+    assert np.abs(np.diff(sheets.stretched(steps).astype(int), axis=1)).max() < 12 < 255 / 13
+
+
+def test_what_the_game_uses_is_all_there_and_repeats():
+    wanted = {row[4] for row in SOILS.values()} | {which for which, _ in LARGE.values()}
+    for name in wanted:
         colour, high = sheets.tile(name)
-        assert colour.size == high.size == (sheets.SIDE, sheets.SIDE) and max(jump(np.asarray(colour))) < 4.5, name
-        assert np.ptp(np.asarray(high)) > 200
+        assert colour.size == high.size and colour.width >= 256 and jump(np.asarray(colour)) < 4.5 and np.ptp(np.asarray(high)) > 200, name
+    with pytest.raises(KeyError, match="no such stuff"):
+        sheets.tile("no such stuff")
 
 
-def test_bought_ones_are_used_but_for_those_where_ours_are_better(tmp_path):
-    class Bought:
-        def soil(self, name):
-            return name, name
-    assert sheets.look("grass", Bought()) == ("grass", "grass")
-    for kit, name in ((Bought(), "bark"), (Bought(), "strata"), (None, "grass"), (Kit(tmp_path / "none"), "grass")):
-        assert np.array_equal(np.asarray(sheets.look(name, kit)[0]), np.asarray(sheets.tile(name)[0]))
-    assert sheets.tile("no such stuff") is None
+def test_the_ground_has_the_colours_the_rest_is_painted_for():
+    colours, reliefs = soils()
+    assert colours.shape[1:3] == reliefs.shape[1:3] == (512, 512)
+    for layer, (name, row) in zip(colours, SOILS.items(), strict=True):
+        assert np.abs(layer.mean(axis=(0, 1)) - row[5]).max() < 16, name
 
 
 def test_one_tile_can_be_changed_and_the_rest_stay(tmp_path, monkeypatch):
-    monkeypatch.setattr(sheets, "WHERE", tmp_path)
+    monkeypatch.setattr(sheets, "WHERE", tmp_path / "kept")
     sheets._tiles.cache_clear()
     try:
-        one, other = tmp_path / "one.png", tmp_path / "other.png"
-        painted()[0].save(one)
-        Image.fromarray(255 - np.asarray(painted()[0])).save(other)
+        for name, seed in (("one", 4), ("other", 9)):
+            (tmp_path / name).mkdir()
+            colour, high, _ = painted(seed)
+            (Image.eval(colour, lambda v: 255 - v) if name == "other" else colour).save(tmp_path / name / "basecolor.png")
+            high.save(tmp_path / name / "height.png")
+        with zipfile.ZipFile(tmp_path / "other.zip", "w") as packed:  # as it is downloaded
+            for each in (tmp_path / "other").iterdir():
+                packed.write(each, f"layer/{each.name}")
         with pytest.raises(ValueError, match="no ground yet"):
-            sheets.keep("ground", one, ("grass",))
-        sheets.keep("ground", one)
-        before = {name: np.asarray(sheets.tile(name)[0]) for name in sheets.SHEETS["ground"]}
+            sheets.keep("ground", tmp_path / "one", ("grass",))
+        sheets.keep("ground", tmp_path / "one")
+        before = {name: sheets._tiles("ground")[name] for name in sheets.SHEETS["ground"]}
         with pytest.raises(ValueError, match="has no gras"):
-            sheets.keep("ground", other, ("gras",))
-        sheets.keep("ground", other, ("grass",))
+            sheets.keep("ground", tmp_path / "other.zip", ("gras",))
+        sheets.keep("ground", tmp_path / "other.zip", ("grass",))
         for name, was in before.items():
-            assert np.array_equal(np.asarray(sheets.tile(name)[0]), was) == (name != "grass")
+            now = sheets._tiles("ground")[name]
+            assert (np.abs(now[0].astype(int) - was[0]).mean() < 2) == (name != "grass") and np.array_equal(now[1], was[1]) == (name != "grass")
+        with zipfile.ZipFile(tmp_path / "flat.zip", "w") as packed:
+            packed.write(tmp_path / "one" / "basecolor.png", "basecolor.png")
+        with pytest.raises(ValueError, match="no height.png"):
+            sheets.keep("ground", tmp_path / "flat.zip")
     finally:
         sheets._tiles.cache_clear()

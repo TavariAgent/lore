@@ -163,7 +163,7 @@ class Game:
         self.again = False  # begin a new world when this one closes
         self.ctx = gl.context()
         self.kit = Kit()
-        self.scene = Scene(self.ctx, kit=self.kit, seed=SEED)
+        self.scene = Scene(self.ctx, seed=SEED)
 
         bluffs.ready()
         self.ground = arrived[0] if arrived else Ground(SEED, SisterRunner[Job]("cut"), Caves(SEED, SisterRunner[Find]("caves")), SisterRunner[Hewn]("rock"))
@@ -204,7 +204,7 @@ class Game:
         self.people = People(self.cast, self.me, self.link)
         self.company = Company(self.cast.bodies, self.me)
         if not self.kit:
-            print("[lore] No world_assets/hoakit.bin, so it plays with our own sounds and ground.")
+            print("[lore] No world_assets/hoakit.bin, so it plays with our own sounds and plainer effects.")
         self.hud, self.moves = Hud(self.ctx, self.kit), Moves()
         self.sound, self.sprites, self.water = Sound(self.kit), Sprites(self.ctx, self.kit), Water(self.ctx)
         self.flood = Flood(self.ctx, self.ground)
@@ -219,7 +219,7 @@ class Game:
         self.snows, self.sickly, self.struck, self.thunder = False, False, -1, list[float]()  # the last lightning, and thunder on its way
         self.blur = Blur(self.ctx)
         self.ward = Ward(self.ctx)
-        self.woods = Woods(self.ctx, self.ground, self.kit)
+        self.woods = Woods(self.ctx, self.ground)
         self.homes = Homes(self.ctx, self.ground, self.woods)
         self.rides = Rides(self.ctx, self.ground, self.cast)
         self.carts = Carts(self.me, self.cast)

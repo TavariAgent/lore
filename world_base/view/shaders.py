@@ -1059,7 +1059,7 @@ float patches(int size) {
 }
 
 // Metres from its lowest to its highest dot, and how often it repeats in a quad. From view/soil.py.
-const float TALL[7] = float[7](0.10, 0.09, 0.02, 0.20, 0.12, 0.14, 0.22);
+const float TALL[7] = float[7](0.10, 0.09, 0.02, 0.20, 0.12, 0.11, 0.22);
 const float OFTEN[7] = float[7](1.0, 1.0, 1.0, 0.5, 0.5, 0.5, 0.5);
 const int GRASS = 0, DRY = 1, DIRT = 2, ROCK = 3, SAND = 4, SNOW = 5, BEDS = 6;
 

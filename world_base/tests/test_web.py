@@ -316,7 +316,7 @@ def test_what_browsers_are_given_is_ours():
     with zipfile.ZipFile(io.BytesIO(site.pages["/lore.zip"].body)) as packed:
         names = packed.namelist()
         assert packed.read("world_base/world/net.py") == (root / "world_base/world/net.py").read_bytes()
-    assert "world_base/view/shaders.py" in names and "world_assets/world_textures/tile_textures/grass.png" in names
+    assert "world_base/view/shaders.py" in names and {"world_assets/world_textures/sheets/outdoors.jpg", "world_assets/world_textures/sheets/outdoors_height.png"} <= set(names)
     assert [each for each in names if each.startswith("engine_tools")] == [web.TIDY]
     assert not any("hoakit" in each or "saves" in each or each.endswith((".key", ".db", ".bin")) or "/tests/" in each for each in names)
     assert {"/", "/index.html", "/boot.js", "/worker.js", "/vendor/moderngl.whl"} <= site.pages.keys()

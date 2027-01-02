@@ -2,6 +2,13 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.33
+
+- **The whole world has new textures, and they are our own:** grass with separate blades, rippled sand, crusted snow, slabs of slate on cliffs, bark, planks, stone blocks and thatch. Each has true heights, so light falls into its cracks and joints.
+- **The desktop and the browser have the same textures now.** The bought ones are gone, and the installer is 7 MB smaller. The sounds, effects and icons of the desktop are still bought ones.
+- What lies low is darker. So grass and rock keep their look far off, where the relief ends.
+- `python -m world_base.view.sheets` reads the zip of a material as it was downloaded, colours and heights together.
+
 ## 0.4.32
 
 - **Trees have new bark, with deep ridges,** and the beds of rock in ravines and cliffs are new, too. They are from a sheet of our own. Grass, sand and all the rest stay as they are.

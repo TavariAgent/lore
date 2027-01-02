@@ -2,7 +2,8 @@
 
 They are CC0. Even so the packs themselves do not belong in a public repository, so what the
 game uses is packed into one file, `world_assets/hoakit.bin`, which git leaves alone. Without
-that file everything still runs, with sounds (`made.py`) and ground of our own, only plainer.
+that file everything still runs, with sounds of our own (`made.py`), only plainer. What the ground
+and all else is covered with is ours either way: see sheets.py.
 
 To use something new, name it below and pack again:
 
@@ -69,14 +70,6 @@ SHEETS: Final[dict[str, str]] = {name.split("/")[1]: "Pixel_VFX:sheets/" + name 
     "water/geyser", "buffs/level_up", "portals/teleport_in", "status/status_alert",
     "smoke/smoke_poof", "fire/flame_spirit", "pickups/sparkle_twinkle", "magic/holy_beam")}
 
-_SOIL: Final = "Seamless_Textures:"  # colour, and how high every dot stands
-TILES: Final[dict[str, tuple[str, str]]] = {name: (f"{_SOIL}{family}/512/{which}_01_512", f"{_SOIL}{family}/1024/{which}_01_height_1024") for name, family, which in (
-    ("grass", "grass", "grass_lush"), ("dry_grass", "grass", "grass_dry"), ("dirt", "dirt", "dirt_brown"), ("rock", "rock", "rock_slate_layers"),
-    ("sand", "sand", "sand_dunes_gold"), ("snow", "snow", "snow_drifts"), ("strata", "rock", "rock_cliff_strata"),
-    # and these are for what grows and what is built: see skins.py
-    ("bark", "wood", "wood_bark_pine"), ("planks", "wood_planks", "planks_oak"), ("blocks", "bricks", "bricks_castle_blocks"), ("granite", "rock", "rock_granite_pink"),
-    ("thatch", "roof", "roof_thatch"), ("hammered", "metal", "metal_hammered_copper"), ("pebbles", "dirt", "dirt_pebbles"), ("cooled", "lava", "lava_cooled"))}
-
 _KEYS: Final = "Pixel_Input_Prompts:light/24px/"
 ICONS: Final[dict[str, str]] = {
     **{f"key {key}": f"{_KEYS}keyboard/key_{key}" for key in "123456789abcdefghijklmnopqrstuvwxyz"},
@@ -116,14 +109,6 @@ class Kit:
         boxes = [each["frame"] for each in frames]
         return ([whole.crop((b["x"], b["y"], b["x"] + b["w"], b["y"] + b["h"])) for b in boxes],
                 float(about["meta"].get("fps", 12)))
-
-    def soil(self, name: str) -> tuple[Image.Image, Image.Image] | None:
-        """What a kind of ground looks like, and how high each dot of it stands, both of one size."""
-        paths = [f"{packed_as(source)}.png" for source in TILES[name]]
-        if not all(path in self._files for path in paths):
-            return None
-        colour, high = (Image.open(io.BytesIO(self._files[path])) for path in paths)
-        return colour.convert("RGB"), high.convert("L").resize(colour.size, Image.Resampling.BOX)
 
     def icon(self, name: str, tall: int) -> Image.Image | None:
         """An icon at a height in pixels, still as crisp as it was drawn."""
