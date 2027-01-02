@@ -83,6 +83,29 @@ def test_giants_from_foot_to_top(ctx, level):
     assert not list(differences(ctx, SEED, keys))
 
 
+def joined(seed, face=0):
+    """Some walls of a face, from the squares round its middle outwards."""
+    own_, found, middle = terrain.seed_of(seed, face), {}, FACE_QUADS // terrain.GIANTS // 2
+    for i in range(middle - 12, middle + 12, 2):
+        for j in range(middle - 12, middle + 12, 2):
+            for wall in terrain.walls_of(own_, i, j):
+                found[wall.one.x, wall.one.y, wall.other.x, wall.other.y] = wall
+    return list(found.values())
+
+
+@pytest.mark.parametrize("level", LEVELS)
+def test_walls_from_one_giant_to_the_other(ctx, level):
+    walls = joined(SEED)
+    assert len(walls) > 20
+    keys = []
+    for wall in walls[::max(len(walls) // 12, 1)]:
+        for part, aside in ((1, 0), (2, 0), (3, 0), (2, 3), (1, -4)):
+            x = wall.one.x + (wall.other.x - wall.one.x) * part // 4 + aside * wall.one.wide // 4
+            y = wall.one.y + (wall.other.y - wall.one.y) * part // 4 + aside * wall.one.wide // 4
+            keys += around(level, x, y, 0)
+    assert not list(differences(ctx, SEED, list(dict.fromkeys(keys))))
+
+
 def test_other_seeds(ctx):
     rng = np.random.default_rng(1)
     for seed in (0, 1, 77, (1 << 63) + 12345):

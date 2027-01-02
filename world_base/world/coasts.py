@@ -4,6 +4,7 @@ First the whole neighbourhood is looked at from afar, one spot every 4 km: where
 Then each of the two shores is gone over more closely, for a spot with room for homes round it. All distances here are in quads, but for what ends in `_KM`.
 """
 
+from concurrent.futures import ThreadPoolExecutor
 from typing import Final
 
 import numpy as np
@@ -27,6 +28,8 @@ WALK_KM: Final = 7  # and no farther from a start to the water, the way the othe
 OCEAN: Final = 12, 50  # out to so many spots from the middle of it, this much of a hundred is sea: no bay, and no lake
 ROUND_IT: Final = 50  # and nobody gets from one to the other over land in so many spots, 200 km
 BEACH: Final = 2  # spots from a start to the open sea, at most
+AREAS: Final = 4  # of 3,200 km, each way from the middle
+HANDS: Final = 8  # so many areas at once
 TRIES: Final = 300  # pairs that are looked at closely
 NEAR: Final = KM // 2  # from one spot to the next, close by
 REACH: Final = 4 * KM // NEAR  # a door is looked for so far each way
@@ -148,12 +151,15 @@ def _by_land(land: Bools, one: tuple[int, int], other: tuple[int, int]) -> bool:
 
 
 def facing(seed: int, x: int, y: int) -> tuple[Spot, Spot] | None:
-    """Two starts on the two sides of one sea, in quads, as near to here as there are any. Nothing if there are none within some 8,000 km."""
-    wide = 2 * FAR * LOOKS
-    for across, along in sorted(((i, j) for i in range(-2, 3) for j in range(-2, 3)), key=lambda each: (each[0] ** 2 + each[1] ** 2, each)):
-        found = _round_here(seed, x + across * wide, y + along * wide)
-        if found:
-            return found
+    """Two starts on the two sides of one sea, in quads, as near to here as there are any. Nothing if there are none within some 14,000 km."""
+    wide, out = 2 * FAR * LOOKS, range(-AREAS, AREAS + 1)
+    near = sorted(((i, j) for i in out for j in out), key=lambda each: (each[0] ** 2 + each[1] ** 2, each))
+    with ThreadPoolExecutor(HANDS, "coasts") as hands:
+        for n in range(0, len(near), HANDS):
+            looks = [hands.submit(_round_here, seed, x + across * wide, y + along * wide) for across, along in near[n : n + HANDS]]
+            for found in [each.result() for each in looks]:
+                if found:  # the nearest of them, whoever was done first
+                    return found
     return None
 
 

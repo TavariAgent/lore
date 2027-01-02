@@ -5,7 +5,6 @@ import math
 import numpy as np
 import pytest
 
-from world_base.tests.test_confirm import HEATH
 from world_base.world import segments, terrain
 from world_base.world.biomes import find_home
 from world_base.world.caves import BREAKS, HOLLOW, LATTICE, PATCH, Caves
@@ -13,7 +12,7 @@ from world_base.world.ground import Ground
 from world_base.world.ring import FACE_QUADS, QUAD_BITS, QUAD_M, STEPS_PER_M as M
 from world_base.world.runner import InlineRunner
 from world_base.world.stream import Streamer
-from world_base.world.terrain import GIANT_M, HIGHEST_M, ORDINARY_M, SEAM, giants, grow, lid
+from world_base.world.terrain import CLOSE, DRY, GIANT_M, GIANTS, HIGHEST_M, MILD, ORDINARY_M, SEAM, WET, giants, grow, lid, walls_of
 
 SEED = 2026
 HOME = find_home(SEED)
@@ -38,12 +37,42 @@ def test_they_are_as_tall_as_they_say_and_whole(near):
         turn = np.linspace(0, math.tau, 64, endpoint=False)
         foot = grow(SEED, each.x + (np.sin(turn) * each.wide * 1.02).astype(np.int64),
                     each.y + (np.cos(turn) * each.wide * 1.02).astype(np.int64), wet=False).height
-        assert foot.max() < ORDINARY_M * M
+        if not walls_of(SEED, each.x // GIANTS, each.y // GIANTS):
+            assert foot.max() < ORDINARY_M * M
         across = np.arange(-20, 21) * 60
         top = grow(SEED, *(axis.ravel() + at for axis, at in zip(np.meshgrid(across, across), (each.x, each.y))), wet=False).height.max()
         assert each.tall * M * 9 // 10 < top < HIGHEST_M * M
         inside = min(each.x % (2 * FACE_QUADS), FACE_QUADS - each.x % (2 * FACE_QUADS), each.y, FACE_QUADS - each.y)
         assert inside > each.wide + SEAM  # never cut by an edge of the planet
+
+
+def test_walls_join_those_that_stand_close(near):
+    """Half way between two that are joined it is high, and there are about as many walls as giants."""
+    squares = [(each.x // GIANTS, each.y // GIANTS) for each in near]
+    walls = {(wall.one, wall.other): wall for at in squares for wall in walls_of(SEED, *at)}
+    assert len(walls) > len(near) // 3
+    high = 0
+    for (one, other), wall in walls.items():
+        assert wall.long <= CLOSE and max(one.wide, other.wide) < wall.reach < GIANTS
+        part = np.linspace(-1, 1, 121) * wall.reach  # across it, half way
+        x = (one.x + other.x) // 2 + (part * (other.y - one.y) / wall.long).astype(np.int64)
+        y = (one.y + other.y) // 2 - (part * (other.x - one.x) / wall.long).astype(np.int64)
+        top = grow(SEED, x, y, wet=False).height.max() // M
+        high += top > (one.tall + other.tall) // 4
+        assert top < HIGHEST_M
+    assert high == len(walls)
+
+
+def test_the_ground_on_a_wall_has_no_stairs():
+    """Counted in whole quads, a steep side went up in steps of 20 m."""
+    middle, seen, worst = FACE_QUADS // 2, 0, 0
+    for each in giants(SEED, middle, middle, 4_000_000)[:20]:
+        for wall in walls_of(SEED, each.x // GIANTS, each.y // GIANTS)[:2]:
+            dice = np.random.default_rng(seen)
+            x, y = ((one + other) // 2 + dice.integers(-wall.one.wide, wall.one.wide, 1500) for one, other in ((wall.one.x, wall.other.x), (wall.one.y, wall.other.y)))
+            west, here, east = (grow(SEED, x + i, y, wet=False).height for i in (-1, 0, 1))
+            worst, seen = max(worst, int(np.abs(west - 2 * here + east).max())), seen + 1
+    assert seen > 5 and worst < 16 * M
 
 
 def test_nothing_stands_over_the_lid(near):
@@ -62,19 +91,22 @@ def test_the_same_from_afar_as_from_near(near):
     assert np.abs(grow(SEED, x, y, 1, False).height - grow(SEED, x, y, 240, False).height).max() < 2500 * M
 
 
-def test_wet_ground_is_the_bumpiest_and_still_walked_over():
-    from world_base.world.biomes import nearest
-    rough = {}
-    for name in ("Desert", "Jungle"):
-        x, y = nearest(SEED, *HEATH, name)
-        along = np.arange(192)
-        ax, ay = np.meshgrid((x >> QUAD_BITS) + along, (y >> QUAD_BITS) + along)
-        height = grow(SEED, ax, ay).height / M
-        smooth = sum(np.roll(height, (i, j), (0, 1)) for i in (-6, 0, 6) for j in (-6, 0, 6)) / 9
-        rough[name] = np.abs(height - smooth)[8:-8, 8:-8].mean()
-        steep = np.hypot(*np.gradient(height, QUAD_M))
-        assert (steep > 1).mean() < 0.05
-    assert rough["Jungle"] > 1.5 * rough["Desert"]
+def test_wet_ground_is_bumpier_than_dry_and_still_walked_over():
+    """In the middle of many places, for hills differ more than that from one to the next. Not against desert: that has dunes."""
+    across, along = np.random.default_rng(2).integers(0, FACE_QUADS, (2, 60_000))
+    land = grow(SEED, across, along, wet=False)
+    plain = (land.mountain == 0) & (land.ravine == 0) & (land.height > 30 * M)
+    steps, rough = np.arange(64), {}
+    for name, fits in (("dry", (land.humidity > DRY) & (land.humidity < (DRY + MILD) // 2)), ("wet", land.humidity > WET)):
+        found = []
+        for x, y in zip(across[plain & fits][:60], along[plain & fits][:60], strict=True):
+            height = grow(SEED, *np.meshgrid(x + steps, y + steps), wet=False).height / M
+            smooth = sum(np.roll(height, (i, j), (0, 1)) for i in (-3, 0, 3) for j in (-3, 0, 3)) / 9
+            found.append((np.abs(height - smooth)[4:-4, 4:-4].mean(), (np.hypot(*np.gradient(height, QUAD_M)) > 1).mean()))
+        assert len(found) == 60
+        rough[name], steep = np.median(found, axis=0)
+        assert steep < 0.05
+    assert rough["wet"] > 2 * rough["dry"]
 
 
 def test_a_giant_is_streamed_from_beyond_the_horizon(near):
@@ -100,7 +132,7 @@ def hollows(caves, x, y, reach=2):
 def test_a_cavern_is_one_space():
     """Every hollow has its middle inside one that is larger, back to the first."""
     caves = Caves(SEED)
-    x, y, _ = caves.nearest_mouth(*HOME)
+    x, y, _ = caves.nearest_cavern(*HOME)
     found = 0
     for patch in hollows(caves, x, y):
         ball = np.stack([patch.x, patch.y, patch.z], axis=-1).astype(np.float64)

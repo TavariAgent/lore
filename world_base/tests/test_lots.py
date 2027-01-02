@@ -146,7 +146,7 @@ def test_there_is_room_for_homes_all_round_a_start(start):
     ground = LAND.twin()
     ground.lots.starts = START
     room = 0
-    for square in lots.SQUARES[::20]:
+    for square in lots.SQUARES[::5]:
         at = lots.spot(ground, start, *square)
         assert (at is None) == ((start, *square) in ground.lots.barren)
         if at is None:
@@ -156,7 +156,7 @@ def test_there_is_room_for_homes_all_round_a_start(start):
         assert found[:3] == (start, *square) and found[3] >= lots.ROAD + lots.YARD - 8 * M
         heights = [ground.height(at[0] + dx * M, at[1] + dy * M) for dx in range(-32, 33, 8) for dy in range(-32, 33, 8)]
         assert max(heights) - min(heights) <= lots.LEVEL + M and min(heights) > 0
-    assert room > 0.6 * len(lots.SQUARES[::20])
+    assert room > 0.6 * len(lots.SQUARES[::5])
 
 
 def test_squares_in_the_sea_use_up_nobodys_turn(monkeypatch):

@@ -2,6 +2,16 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.30
+
+- **Three times as many great mountains, and walls between them.** Where two stand close, a wall of mountain goes from one to the other, a little lower than they are. Many of them close a ring round a valley.
+- **Biomes lie closer together.** From wet land to dry it is less than half as far as it was.
+- The sides of great mountains are smoother: they used to go up in small stairs.
+- **High up, less is drawn that nobody sees.** All the land of a great mountain was sent to the graphics card, whichever way one looked. Now it is left out behind one's back like all other land.
+- Nothing of a cliff's rock is compiled in the middle of play any more, whatever the land looks like.
+- There are new places to begin, and a new map. The first two still face each other over a sea.
+- **The land is another one** (land 9), so worlds from before do not go on in this version.
+
 ## 0.4.29
 
 - **The rock of cliffs is compiled, with Numba.** It comes in about twice as fast again, and processor cores no longer hold each other up over it. The first start takes some seconds longer to do so, aside from everything else. Later ones find it on disk.

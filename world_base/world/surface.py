@@ -18,7 +18,7 @@ from .segments import QUADS, STRIDES
 type U64 = npt.NDArray[np.uint64]
 type I32 = npt.NDArray[np.int32]
 
-GENERATOR_VERSION: Final = 8
+GENERATOR_VERSION: Final = 9
 
 _GOLDEN: Final = np.uint64(0x9E3779B97F4A7C15)
 _MUL_A: Final = np.uint64(0xBF58476D1CE4E5B9)

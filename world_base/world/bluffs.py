@@ -83,7 +83,8 @@ def _tile(seed: int, across: int, along: int) -> tuple[I64, F64, I64]:
     x, y = (at * _TILE - _BEFORE - 1 + np.arange(many) for at in (across, along))
     land = terrain.grow(seed, *np.meshgrid(x, y, indexing="ij"), wet=False)
     high, climate = land.height.reshape(many, many), pack(land).reshape(many, many)
-    lean: F64 = np.stack(np.gradient(high / (1 << QUAD_BITS)), axis=-1)
+    east, north = np.gradient(high / (1 << QUAD_BITS))
+    lean: F64 = np.stack([east, north], axis=-1)
     for each in (high, lean, climate):
         each.flags.writeable = False  # many threads read it
     return high, lean, climate
@@ -96,7 +97,8 @@ class _Land:
         x, y, many = x >> QUAD_BITS, y >> QUAD_BITS, (wide >> QUAD_BITS) + _BEFORE + _AFTER
         self.x, self.y = x - _BEFORE, y - _BEFORE  # of its first corner, in quads
         piece = tuple(slice(at % _TILE + 1, at % _TILE + 1 + many) for at in (x, y))
-        self.heights, self.leans, self._climate = (each[piece] for each in _tile(seed, x // _TILE, y // _TILE))
+        heights, leans, climate = _tile(seed, x // _TILE, y // _TILE)
+        self.heights, self.leans, self._climate = heights[piece], leans[piece], climate[piece]
 
     def high(self, x: I64, y: I64) -> I64:
         """As ground.py has it."""
@@ -117,6 +119,19 @@ class _Land:
     def climate(self, x: I64, y: I64) -> I64:
         out: I64 = self._climate[(x + (1 << QUAD_BITS - 1) >> QUAD_BITS) - self.x, (y + (1 << QUAD_BITS - 1) >> QUAD_BITS) - self.y] & 0xFFFFFF
         return out
+
+
+class _Slope(_Land):
+    """Made up, and steep everywhere: to try things out on, wherever the real land has its mountains."""
+
+    def __init__(self) -> None:
+        many = (1 << WIDE_BITS[-1] - QUAD_BITS) + _BEFORE + _AFTER + 2
+        heights = np.arange(many, dtype=np.int64)[:, None] * (3 << QUAD_BITS - 1) + np.zeros((many, many), dtype=np.int64)
+        leans, climate = np.zeros((many, many, 2)) + np.array([1.5, 0.0]), np.zeros_like(heights)
+        for each in (heights, leans, climate):
+            each.flags.writeable = False
+        self.x = self.y = -_BEFORE
+        self.heights, self.leans, self._climate = heights[1:-1, 1:-1], leans[1:-1, 1:-1], climate[1:-1, 1:-1]  # pieces of something larger, as those of tiles are
 
 
 def _smooth(low: float, high: float, at: F64) -> F64:
@@ -362,7 +377,8 @@ def _cells(seed: int, square: Square, land: _Land, told: Told) -> _Cells:
     cuts.append(_rocks(large, rocks, size, low))
     every = np.concatenate(cuts)
     if kernels.on[0]:
-        kernels.bare(small, every, cell, *(max(each // cell, 1) for each in _BARE), land.lean(*middles))
+        beside, far = (max(each // cell, 1) for each in _BARE)
+        kernels.bare(small, every, cell, beside, far, land.lean(*middles))
     else:
         small &= ~_bare(every, cell, shape, land.lean(*middles))
     return _Cells(low, solid | small | large, every)
@@ -445,15 +461,15 @@ def closed(patches: I64, corner: tuple[int, int], is_open: Callable[[int, int], 
     return out
 
 
-def build(seed: int, square: Square, told: Told) -> Crust:
-    """How a square looks."""
+def build(seed: int, square: Square, told: Told, land: _Land | None = None) -> Crust:
+    """How a square looks. `land` if it is to be another than what is there."""
     size, across, along = square
     bits, cell = WIDE_BITS[size], 1 << FINEST + size
     x0, y0 = across << bits, along << bits
     empty = Crust(square, 0, np.zeros((0, 6), dtype=np.float32), np.zeros((0, 3), dtype=np.int32), None)
     if not is_any(told):
         return empty
-    land = _Land(seed, x0, y0, 1 << bits)
+    land = land or _Land(seed, x0, y0, 1 << bits)
     cells = _cells(seed, square, land, told)
     low, solid, cuts = cells
     floor, many = low[2], solid.shape[2]
@@ -517,8 +533,10 @@ def crust(seed: int, square: Square, told: Told, number: int) -> tuple[int, Crus
 
 
 def ready() -> Thread | None:
-    """Have the kernels compiled, before anybody stands before a cliff."""
+    """Have the kernels compiled, before anybody stands before a cliff. Each with the very kinds of arrays it gets later: another kind is compiled when
+    it turns up, and the game would stand still for that."""
     def once() -> None:
         whole = np.full((1 + 2 * AROUND, 1 + 2 * AROUND), STANDS, dtype=np.int64)
-        build(0, (0, 1 << 16, 1 << 16), (whole, np.zeros((0, 2), dtype=np.int64), np.zeros((0, 6), dtype=np.int64)))
+        build(0, (0, 0, 0), (whole, np.zeros((0, 2), dtype=np.int64), np.zeros((0, 6), dtype=np.int64)), _Slope())
+        _cut(np.zeros((8, 8, 8), dtype=np.bool_), np.array([[4, 4, 4, 1, 1, 1, 1 << 11]], dtype=np.int64), 1 << FINEST)  # of a boulder, and here is none
     return kernels.warm(once)

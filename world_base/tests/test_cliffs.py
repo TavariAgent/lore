@@ -2,6 +2,8 @@
 
 import math
 import re
+import subprocess
+import sys
 from collections import Counter
 from itertools import product
 
@@ -25,8 +27,8 @@ from world_base.world.things import PICK, gear
 from world_base.world.works import Taken
 
 SEED = 1
-RAVINE, MOUNTAIN = (9212807 >> PLOT_BITS - QUAD_BITS, 8383585 >> PLOT_BITS - QUAD_BITS), (9211530 >> PLOT_BITS - QUAD_BITS, 8381661 >> PLOT_BITS - QUAD_BITS)
-STEEP = 9211530, 8381661  # the quad in the middle of it
+RAVINE, MOUNTAIN = (9174867 >> PLOT_BITS - QUAD_BITS, 8156841 >> PLOT_BITS - QUAD_BITS), (9148090 >> PLOT_BITS - QUAD_BITS, 8489639 >> PLOT_BITS - QUAD_BITS)
+STEEP = 9174867, 8156841  # the quad in the middle of it
 ORES = {"coal", "copper", "tin", "iron", "mithril"}
 
 
@@ -84,7 +86,8 @@ def test_a_patch_of_it_can_be_aimed_at_and_mined_and_both_sides_agree():
     there = table.guest(link).person
     at = LAND.field.caves.nearest_mine(*HOME)
     found = next(each for far in range(4) for i in range(-far, far + 1) for j in range(-far, far + 1)
-                 for each in LAND.grown((at[0] >> PLOT_BITS) + i, (at[1] >> PLOT_BITS) + j).values() if each.kind == BY_NAME["crust"] and LAND.stands(each))
+                 for each in LAND.grown((at[0] >> PLOT_BITS) + i, (at[1] >> PLOT_BITS) + j).values() if each.kind == BY_NAME["crust"] and LAND.stands(each)
+                 and (made := LAND.shell(*each.name[:2])) and (made.floor(each.x, each.y, LAND.height(each.x, each.y) + 9 * STEPS_PER_M, True) or 0) > LAND.height(each.x, each.y))  # in some the middle is bare
     for each in (who, there):
         each.body.x, each.body.y, each.body.z = found.x, found.y, LAND.height(found.x, found.y) + STEPS_PER_M
         each.life.bag = (gear(PICK, 3), 1)
@@ -192,7 +195,8 @@ def test_what_was_mined_is_open_and_ore_is_not_hidden():
 
     def over(one):
         return one.corners[np.hypot(one.corners[:, 0] - 8, one.corners[:, 1] - 8) < 1, 3].max()
-    assert over(bluffs.build(SEED, square, (told(square)[0], ore, told(square)[2]))) < 1.2
+    east, north = bluffs._Land(SEED, *(at << bluffs.WIDE_BITS[size] for at in (i, j)), 1 << bluffs.WIDE_BITS[size]).lean(*ore.T)[0]
+    assert over(bluffs.build(SEED, square, (told(square)[0], ore, told(square)[2]))) < 1.2 * math.hypot(1, east, north)  # out of the slope, and not straight up
 
 
 def test_what_runs_over_the_edge_covers_no_hole_and_no_yard():
@@ -457,3 +461,25 @@ def test_a_square_takes_its_land_from_the_tile_it_lies_on():
     at = np.array([x + 700]), np.array([y + 2900])
     assert small.high(*at) == large.high(*at) == Ground(SEED).height(int(at[0][0]), int(at[1][0]))
     assert (small.lean(*at) == large.lean(*at)).all() and small.climate(*at) == large.climate(*at)
+
+
+@pytest.mark.skipif(not kernels.there, reason="Numba is not installed")
+def test_nothing_is_compiled_while_somebody_plays():
+    """Numba compiles again for every new kind of array. All that cliffs need has to be there once `ready` is done."""
+    code = """
+from world_base.tests.test_cliffs import MOUNTAIN, SEED, CELL_BITS
+from world_base.world import bluffs, kernels
+from world_base.world.ground import Ground
+rules = [rule for name, rule in vars(kernels).items() if hasattr(rule, "signatures") and not name.startswith("_")]
+bluffs.ready().join()
+print([len(rule.signatures) for rule in rules] == [1] * len(rules) and len(rules) > 3)
+ground = Ground(SEED)
+for size in range(bluffs.SIZES):
+    shift = bluffs.WIDE_BITS[size] - CELL_BITS
+    i, j = (at * 16 >> shift for at in MOUNTAIN)
+    made = bluffs.build(SEED, (size, i, j), ground.told((i << shift) - bluffs.AROUND, (j << shift) - bluffs.AROUND, (1 << shift) + 2 * bluffs.AROUND))
+    print(len(made.faces) > 0)
+print([len(rule.signatures) for rule in rules] == [1] * len(rules))
+"""
+    told = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
+    assert told.split() == ["True"] * (bluffs.SIZES + 2)

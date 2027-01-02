@@ -123,8 +123,8 @@ def test_an_admin_can_find_one():
 
 
 def test_ravines_have_many_pools():
-    """Ravine country, some 80 km from home, where there were half as many until 0.3.5."""
-    found = [each for each in terrain.lakes_near(SEED, 7574218, 7450659, 700) if SORTS[each.sort].ravine]
+    """Ravine country, where there were half as many until 0.3.5."""
+    found = [each for each in terrain.lakes_near(SEED, 7481325, 7183140, 700) if SORTS[each.sort].ravine]
     assert len(found) >= 20
     x, y = np.array([each.x for each in found]), np.array([each.y for each in found])
     land = terrain.grow(SEED, x, y)

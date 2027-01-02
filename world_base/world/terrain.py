@@ -24,7 +24,8 @@ answer there to the step. At the eight corners, where three faces meet, the land
 into an ocean with a level floor: the fold in the world is under it.
 """
 
-from dataclasses import dataclass, replace
+import math
+from dataclasses import dataclass, fields, replace
 from functools import lru_cache, partial
 from math import isqrt
 from typing import Final
@@ -49,6 +50,7 @@ PLATE: Final = 223696  # 895 km
 FAULT: Final = 136400  # 546 km
 CONTINENT: Final = 49200  # 197 km
 HIGHLAND: Final = 12400  # 50 km
+WEATHER: Final = (81_344, 17_891)  # 325 and 72 km: how far it is from wet land to dry
 CALM: Final = 6200  # 25 km
 HILLS: Final = 2640  # 10.5 km
 SHORT: Final = 1200  # 4.8 km
@@ -83,10 +85,19 @@ BEND: Final = 480  # metres the later layers are dragged sideways
 PEAKS: Final = ((3720, 2300), (1240, 950), (440, 300), (120, 75), (40, 18))
 EDGE: Final = ONE // 20
 
-GIANTS: Final = 200_000  # 800 km: room for one giant, if there is one
+GIANTS: Final = 116_000  # 464 km: room for one giant, if there is one
 GIANT_M: Final = (14_000, 78_000)  # how tall they may be, over the land they stand on
+RIBBED: Final = 13_000  # the ribs at its foot are as if it were so tall
 # Its ridges, from the ribs one can see from another country down to what one climbs over.
 RIBS: Final = ((14_000, 9000), (4600, 3600), (1500, 1300), (500, 430), (160, 130), (52, 40), (18, 12))
+
+# Where two giants of squares beside each other stand close, a wall of mountain goes from one to the other, lower than they are.
+CLOSE: Final = 125_000  # 500 km
+LOWER, SAGS = 78 * ONE // 100, 16 * ONE // 100  # how high its crest is, as a part of the line from peak to peak, and how much of that is missing in the middle
+WALLS: Final = 32  # no square has more of them. Most have none, and 14 is the most anybody has seen
+BROAD: Final = 110  # percent of how wide the giants are
+BOWS: Final = 14_000  # 56 km: no wall is farther than this from the straight line, but for how ragged it is
+SWINGS: Final = 7, 19, 13  # how soon it swings back: two waves of 600 and 220 km to and fro, and one of 320 km for how wide it is
 
 # Bulges and pits: how far apart in quads, and how tall in metres where it is arid and where it is wet.
 BUMPS: Final = ((26, 2, 15), (9, 0, 6))
@@ -116,6 +127,9 @@ class Fields:
     bite: I64  # the hungry half of the scattered points
     belt: I64  # 0 to ONE, how hard the plates press here: where mountains will stand
     height: I64  # steps
+
+
+_FIELDS: Final = tuple(each.name for each in fields(Fields))
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,7 +193,7 @@ def _surface(seed: int, x: I64, y: I64) -> Fields:
 
 def _humidity(seed: int, f: Fields) -> I64:
     """Weather first, then the ground's say: coasts and basins hold water, heights shed it."""
-    weather = perlin(seed, 21, f.x, f.y, PLATE) + perlin(seed, 22, f.x, f.y, CONTINENT) * 3 // 4
+    weather = perlin(seed, 21, f.x, f.y, WEATHER[0]) + perlin(seed, 22, f.x, f.y, WEATHER[1]) * 3 // 4
     coast = ramp(f.land, ONE // 3, 0)
     aloft = ramp(f.height, 300 * M, 1800 * M)
     return clamp01(ONE * 46 // 100 + weather * 3 // 4 + coast // 9 - aloft // 6
@@ -270,29 +284,96 @@ def seed_of(seed: int, face: int) -> int:
 
 
 def giant_of(seed: int, face: int, across: int, along: int) -> Giant | None:
-    """The giant of one of the 800 km squares of a face, in quads from the corner of that face."""
+    """The giant of one of the 464 km squares of a face, in quads from the corner of that face."""
     return _giant(seed_of(seed, face), across, along)
 
 
+_BLOCK: Final = 4  # bits: so many squares a side are asked for giants together. One by one, a look over the planet took six times as long
+
+
 @lru_cache(maxsize=4096)
+def _block(seed: int, across: int, along: int) -> dict[tuple[int, int], Giant]:
+    """The giants of 16 x 16 squares of a face, by square. `seed` is the face's own."""
+    side = np.arange(1 << _BLOCK, dtype=np.int64)
+    squares = [axis.ravel() for axis in np.meshgrid((across << _BLOCK) + side, (along << _BLOCK) + side, indexing="ij")]
+    found: list[tuple[tuple[int, int], Giant]] = []
+    for i, j, luck in zip(*(each.tolist() for each in (*squares, lattice(seed, 60, *squares))), strict=True):
+        if luck & 3 == 0:
+            continue
+        least, most = GIANT_M
+        rare = luck >> 2 & 0xFFFF
+        tall = least + (most - least) * (rare * rare >> 16) // 0x10000  # small ones are common, great ones are not
+        wide = (20_000 + tall * 8 // 5) // QUAD_M
+        room = GIANTS - 2 * wide
+        x = i * GIANTS + wide + (luck >> 18 & 0xFFFFF) * room // 0x100000
+        y = j * GIANTS + wide + (luck >> 38 & 0xFFFFF) * room // 0x100000
+        if _clear(x, y, wide):
+            found.append(((i, j), Giant(x, y, wide, tall)))
+    if not found:
+        return {}
+    at = (np.array([getattr(each, axis) for _, each in found], dtype=np.int64) << QUAD_BITS for axis in ("x", "y"))
+    return {square: each for (square, each), land in zip(found, _lifted(seed, *at).tolist(), strict=True) if land > ONE // 8}
+
+
 def _giant(seed: int, across: int, along: int) -> Giant | None:
-    """The one giant of this 800 km square of a face, if it has one. `seed` is the face's own."""
-    luck = int(lattice(seed, 60, np.array([across]), np.array([along]))[0])
-    if luck & 3 == 0:
-        return None
-    least, most = GIANT_M
-    rare = luck >> 2 & 0xFFFF
-    tall = least + (most - least) * (rare * rare >> 16) // 0x10000  # small ones are common, great ones are not
-    wide = (20_000 + tall * 8 // 5) // QUAD_M
-    room = GIANTS - 2 * wide
-    x = across * GIANTS + wide + (luck >> 18 & 0xFFFFF) * room // 0x100000
-    y = along * GIANTS + wide + (luck >> 38 & 0xFFFFF) * room // 0x100000
-    # All of it on one face, clear of the seams and of the level sea at the corners.
+    """The one giant of this 464 km square of a face, if it has one. `seed` is the face's own."""
+    return _block(seed, across >> _BLOCK, along >> _BLOCK).get((across, along))
+
+
+@dataclass(frozen=True, slots=True)
+class Wall:
+    """What joins two giants."""
+
+    one: Giant
+    other: Giant
+    long: int  # quads from peak to peak
+    east: int  # the way from one to the other, 2 ** 14 long
+    north: int
+
+    @property
+    def reach(self) -> int:
+        """Nothing of it is farther from the straight line than this, in quads."""
+        most = max(self.one.wide, self.other.wide) * BROAD // 100
+        return most * 3 // 2 + BOWS + most
+
+    def away(self, x: int, y: int) -> float:
+        """How far a place is from the straight line between the two."""
+        dx, dy = x - self.one.x, y - self.one.y
+        along = min(max((dx * self.east + dy * self.north) / (self.long << 14), 0.0), 1.0)
+        return math.hypot(dx - along * (self.other.x - self.one.x), dy - along * (self.other.y - self.one.y))
+
+
+@lru_cache(maxsize=32768)
+def _from(seed: int, across: int, along: int) -> tuple[Wall, ...]:
+    """The walls that begin at the giant of this square."""
+    one = _giant(seed, across, along)
+    found: list[Wall] = []
+    for i, j in ((1, 0), (0, 1), (1, 1), (1, -1)) if one else ():
+        other = _giant(seed, across + i, along + j)
+        if one is None or other is None:
+            continue
+        dx, dy = other.x - one.x, other.y - one.y
+        long = 2 * isqrt((dx >> 1) ** 2 + (dy >> 1) ** 2)  # halved, for a graphics card has 32 bits
+        if long <= CLOSE:
+            wall = Wall(one, other, long, (dx << 14) // long, (dy << 14) // long)
+            if all(_clear(each.x, each.y, wall.reach) for each in (one, other)):
+                found.append(wall)
+    return tuple(found)
+
+
+@lru_cache(maxsize=32768)
+def walls_of(seed: int, across: int, along: int) -> tuple[Wall, ...]:
+    """Every wall that may reach into this square of a face, and some that only come near it. `seed` is the face's own."""
+    x, y, corner = across * GIANTS + GIANTS // 2, along * GIANTS + GIANTS // 2, GIANTS * 71 // 100
+    near = (wall for i in range(across - 2, across + 3) for j in range(along - 2, along + 3) for wall in _from(seed, i, j)
+            if wall.away(x, y) < wall.reach + corner)
+    return tuple(near)[:WALLS]
+
+
+def _clear(x: int, y: int, wide: int) -> bool:
+    """Is all of it on one face, clear of the seams and of the level sea at the corners?"""
     aside, below = (min(at, FACE_QUADS - at) - wide - SEAM for at in (x, y))
-    if min(aside, below) < 0 or aside * aside + below * below < BASIN[1] ** 2:
-        return None
-    here = np.array([x]) << QUAD_BITS, np.array([y]) << QUAD_BITS
-    return Giant(x, y, wide, tall) if int(_lifted(seed, *here)[0]) > ONE // 8 else None
+    return min(aside, below) >= 0 and aside * aside + below * below >= BASIN[1] ** 2
 
 
 def giants(seed: int, x: int, y: int, reach_m: int) -> list[Giant]:
@@ -321,26 +402,71 @@ def lid(seed: int, x: int, y: int) -> int:
     left = x - 2 * FACE_QUADS * face
     each = _giant(seed ^ face * _FACE_SALT, left // GIANTS, y // GIANTS)
     under = each is not None and (each.x - left) ** 2 + (each.y - y) ** 2 < each.wide ** 2
+    under = under or any(wall.away(left, y) < wall.reach for wall in walls_of(seed ^ face * _FACE_SALT, left // GIANTS, y // GIANTS))
     return HIGHEST_M if under else ORDINARY_M
 
 
+def _wave(phase: I64) -> I64:
+    """To and fro, 2 ** 24 each way, once in every 2 ** 24. Made of parabolas: `sine` and `perlin` are too coarse for what is hundreds of kilometres long."""
+    half = phase & (1 << 23) - 1
+    there: I64 = half * ((1 << 23) - half) >> 20
+    return np.where(phase >> 23 & 1, -there, there)
+
+
+def _walled(wall: Wall, f: Fields, x: I64, y: I64) -> tuple[I64, I64, I64]:
+    """Which of these places a wall stands on, how far up its side each is, and how high it is there, in steps."""
+    dx, dy = x - wall.one.x, y - wall.one.y
+    # In sixteenths of a quad. In whole ones, a steep side would be stairs.
+    along, across, long = (dx * wall.east + dy * wall.north) >> 10, (dx * wall.north - dy * wall.east) >> 10, wall.long << 4
+    past = np.maximum(np.maximum(-along, along - long), 0)
+    at = np.flatnonzero((np.abs(across) < wall.reach << 4) & (past < wall.reach << 4))
+    if not len(at):
+        return at, at, at
+    along, across, past = along[at], across[at], past[at]
+    t = (np.clip(along, 0, long) << 24) // long
+    arch = 4 * (t * ((1 << 24) - t) >> 24)  # 0 at both giants, and 2 ** 24 in the middle
+    along = np.clip(along, 0, long)
+    one, two, swell = (_wave(along * swing + ((where & 0xFFFF) << 8)) * arch >> 24 for swing, where in zip(SWINGS, (wall.one.x, wall.one.y, wall.other.x), strict=True))
+    wide = ((wall.one.wide << 4) + (t * (wall.other.wide - wall.one.wide << 4) >> 24)) * BROAD // 100
+    ragged = np.clip((f.calm[at] * 3 + f.hills[at]) >> 2, -ONE, ONE)
+    across += ((one * 3 + two >> 2) * (BOWS << 4) >> 24) + times(ragged, wide)
+    wide += swell * wide >> 25
+    inside = np.flatnonzero((np.abs(across) < wide) & (past < wide))
+    at, across, past, wide, t, arch = (each[inside] for each in (at, across, past, wide, t, arch))
+    far = np.sqrt((across * across + past * past).astype(np.float64)).astype(np.int64)  # the same on every machine, and so is its floor
+    up = clamp01(ONE - (np.minimum(far, wide) << 16) // wide)
+    side = times(times(up, up), 3 * ONE - 2 * up)
+    crest = times((wall.one.tall << 6) + (t * (wall.other.tall - wall.one.tall << 6) >> 24), LOWER - times(arch >> 8, SAGS))  # in 64ths of a metre
+    return at, up, side * crest >> 12
+
+
 def _giants(seed: int, f: Fields, mountain: I64, x: I64, y: I64, stride: int) -> None:
-    """Raise the giants: a cone that steepens toward the top, ribbed by the same sharp folds as any mountain."""
+    """Raise the giants, and the walls between them. A giant is a cone that steepens toward the top. All of it is ribbed by the same sharp folds as any mountain."""
     across, along = x // GIANTS, y // GIANTS
     for i, j in lakes.squares_of(x, y, GIANTS):
-        each = _giant(seed, i, j)
-        if each is None:
+        each, walls = _giant(seed, i, j), walls_of(seed, i, j)
+        if each is None and not walls:
             continue
-        dx, dy = x - each.x, y - each.y
-        square = dx * dx + dy * dy
-        at = np.flatnonzero((across == i) & (along == j) & (square < each.wide * each.wide))
+        here = np.flatnonzero((across == i) & (along == j))
+        px, py = x[here], y[here]
+        up, tall = np.zeros_like(px), np.zeros_like(px)  # how far up its side a place is, and how high that is, in steps
+        if each is not None:
+            dx, dy = px - each.x, py - each.y
+            square = dx * dx + dy * dy
+            at = np.flatnonzero(square < each.wide * each.wide)
+            # The root of a whole number is the same on every machine, and so is its floor.
+            far = np.sqrt((square[at] << 8).astype(np.float64)).astype(np.int64)  # in sixteenths of a quad
+            up[at] = clamp01(ONE - (far << 16) // (each.wide << 4))
+            steep = times(times(up[at], up[at]), up[at])
+            tall[at] = ((up[at] * 9 + steep * 23) >> 5) * each.tall >> 6
+        g = Fields(*(getattr(f, name)[here] for name in _FIELDS)) if walls else f
+        for wall in walls:
+            at, side, high = _walled(wall, g, px, py)
+            up[at], tall[at] = np.maximum(up[at], side), np.maximum(tall[at], high)
+        on = np.flatnonzero(up)
+        at, up, tall = here[on], up[on], tall[on]
         if not len(at):
             continue
-        # The root of a whole number is the same on every machine, and so is its floor.
-        far = np.sqrt(square[at].astype(np.float64)).astype(np.int64)
-        up = clamp01(ONE - (far << 16) // each.wide)
-        steep = times(times(up, up), up)
-        body = (up * 9 + steep * 23) >> 5
         fx, fy = f.x[at], f.y[at]
         ribs, gate = np.zeros_like(up), ramp(up, 0, ONE // 3)
         for octave, (size, height) in enumerate(RIBS):
@@ -352,11 +478,12 @@ def _giants(seed: int, f: Fields, mountain: I64, x: I64, y: I64, stride: int) ->
             ridge = times(ridge, ridge)
             ribs += times(gate, ridge - ONE // 4) * height
             gate = times(gate, ONE // 3 + 2 * ridge // 3)
-        # The ribs of a small giant are small, so that all of them have the same steepness.
-        tall = body * each.tall + ribs * each.tall // GIANT_M[1]
+        # The lower it is, the smaller are its ribs, so that all of it has about the same steepness.
+        share = np.minimum((tall >> 10) * 3 // 2 + RIBBED, GIANT_M[1])
+        tall += ribs * share // GIANT_M[1] >> 6
         # What the land was already doing goes on at its feet, and is lost higher up.
-        f.height[at] += tall * M >> 16
-        mountain[at] = np.maximum(mountain[at], ramp(tall >> 16, 60, 500))
+        f.height[at] += tall
+        mountain[at] = np.maximum(mountain[at], ramp(tall >> 10, 60, 500))
 
 
 def _oceans(seed: int, f: Fields) -> None:

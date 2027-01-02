@@ -325,7 +325,7 @@ class Scene:
         return out
 
     def _shows(self, slots: npt.NDArray[np.int64], places: npt.NDArray[np.float32], z: int, yaw: float, pitch: float, size: tuple[int, int]) -> npt.NDArray[np.bool_]:
-        """Which segments may be in the picture. Those near by and those of a giant always are.
+        """Which segments may be in the picture. Those near by always are.
 
         One lies in a ball round its middle. Laid on the planet, no two spots get farther apart than they are on flat land, but for how high up they are.
         """
@@ -337,7 +337,7 @@ class Scene:
         middle = bent(np.column_stack([corner + wide[:, None] / 2, height - z / STEPS_PER_M]), height)
         reach = (wide * math.sqrt(0.5) * (1.0 + np.maximum(high, 0.0) / RADIUS_M) + (high - low) / 2) * 1.001 + 1.0
         aside = np.maximum(np.maximum(corner, -corner - wide[:, None]), 0.0)
-        always: npt.NDArray[np.bool_] = (np.hypot(aside[:, 0], aside[:, 1]) < NEAR_M) | (high > ORDINARY_M)
+        always: npt.NDArray[np.bool_] = np.hypot(aside[:, 0], aside[:, 1]) < NEAR_M
         return always | in_sight(middle, reach, yaw, pitch, size)
 
     def ease(self, on: bool) -> None:

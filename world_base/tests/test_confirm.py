@@ -14,8 +14,8 @@ from world_base.world.ground import Ground
 from world_base.world.ring import STEPS_PER_M as M
 
 SEED = 2026
-HOME = find_home(SEED)
-HEATH = 31020924928, 30463832064  # open grass with nothing on it, for whoever needs room
+HOME = 30621687808, 29370327040  # level, dry and open. Not `find_home`, for it rains there, on a slope
+HEATH = 30646820864, 29323489280  # open grass with nothing on it, for whoever needs room
 LAND = Ground(SEED)
 DOWN = (0, 0, -LOOK)
 

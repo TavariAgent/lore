@@ -57,13 +57,15 @@ def _half(value: int) -> str:
 
 
 _SMOOTH: Final = ((19, T.REALM), (20, T.PLATE), (1, T.CONTINENT), (2, T.HIGHLAND), (3, T.HILLS), (12, T.CALM), (13, T.SHORT),
-                  (25, T.FAULT), (21, T.PLATE), (22, T.CONTINENT), (26, T.HIGHLAND))
+                  (25, T.FAULT), (21, T.WEATHER[0]), (22, T.WEATHER[1]), (26, T.HIGHLAND))
 
 
 BEDROCK_FRAGMENT: Final = (
     f"""
 #version 330 core
 const int ONE = {ONE}, M = {T.M}, QUAD_BITS = {QUAD_BITS}, EDGE = {T.EDGE}, GIANTS = {T.GIANTS}, TALLEST = {T.GIANT_M[1]};
+const ivec3 SWINGS = ivec3{T.SWINGS};
+const int LOWER = {T.LOWER}, SAGS = {T.SAGS}, BROAD = {T.BROAD}, BOWS = {T.BOWS}, RIBBED = {T.RIBBED}, WALLS = {T.WALLS};
 const int HILLS = {T.HILLS}, SHORT = {T.SHORT}, TORS = {T.TORS}, BEND = {T.BEND}, LAND_BIAS = {T.LAND_BIAS};
 const int PEAK_MANY = {len(T.PEAKS)}, RIB_MANY = {len(T.RIBS)}, STORED = {STORED};
 const ivec2 FOLDS[PEAK_MANY + RIB_MANY] = {_numbers(T.PEAKS + T.RIBS)};    // cells in quads, and how tall in metres
@@ -74,6 +76,7 @@ const uvec2 KX = {_half(0x9E3779B97F4A7C15)}, KY = {_half(0xC2B2AE3D27D4EB4F)}, 
     + """
 uniform uvec2 seeds[6];     // of each face, times what noise.py multiplies a seed with
 uniform isampler2D tops;    // the giants, a dot for each square of a face: where, how wide, how tall
+uniform isampler2D walls;   // which giants are joined near a square: two dots, one above the other, with four names in every number. See `_name`
 flat in ivec4 v_tile;
 flat in int v_first;
 
@@ -241,6 +244,24 @@ int sharp(uvec2 seed, uint salt, Spot at, int size) {       // the ridge of a fo
 
 // ---- terrain.py
 
+bool less(uvec2 a, uvec2 b) {
+    return a.y < b.y || (a.y == b.y && a.x < b.x);
+}
+
+int far_(int x, int y) {        // from nothing to there, rounded down
+    uvec2 square = add(product(x, x), product(y, y));
+    int r = int(sqrt(float(square.y) * 4294967296.0 + float(square.x)));
+    for (int n = 0; n < 8 && less(square, product(r, r)); n++) r--;
+    for (int n = 0; n < 8 && !less(square, product(r + 1, r + 1)); n++) r++;
+    return r;
+}
+
+int finer(int a, int of_) {     // (a << 24) / of_, for 0 <= a <= of_ < 2^23
+    int first = part(a, of_);
+    uint rest = (uint(a) << 16) - uint(first) * uint(of_);      // wraps, and comes out right
+    return first * 256 + int((rest << 8) / uint(of_));
+}
+
 int root(uint square) {
     uint r = uint(sqrt(float(square)));
     for (int n = 0; n < 8 && r * r > square; n++) r--;
@@ -300,8 +321,42 @@ void main() {
     ivec2 square = ivec2(down(quad.x, GIANTS), down(quad.y, GIANTS)) + 1;
     ivec4 top = texelFetch(tops, square + ivec2(0, v_tile.w * SQUARES), 0);
     ivec2 off = abs(quad - top.xy);
-    bool giant = top.z > 0 && max(off.x, off.y) < top.z && uint(off.x * off.x) + uint(off.y * off.y) < uint(top.z) * uint(top.z);
-    int up = giant ? clamp01(ONE - part(root(uint(off.x * off.x) + uint(off.y * off.y)), top.z)) : 0;
+    int up = 0, tall = 0;       // how far up its side this is, and how high that is, in steps
+    if (top.z > 0 && max(off.x, off.y) < top.z && uint(off.x * off.x) + uint(off.y * off.y) < uint(top.z) * uint(top.z)) {
+        up = clamp01(ONE - part(far_(off.x << 4, off.y << 4), top.z << 4));
+        tall = back(product((up * 9 + times(times(up, up), up) * 23) >> 5, top.w), 6);
+    }
+
+    // The walls between them
+    int ragged = clamp((calm * 3 + hills) >> 2, -ONE, ONE);
+    for (int i = 0; i < WALLS; i++) {
+        int name = texelFetch(walls, ivec2(square.x, 2 * (square.y + v_tile.w * SQUARES) + (i >> 4)), 0)[(i >> 2) & 3] >> (8 * (i & 3)) & 127;
+        if (name == 0) break;
+        name--;
+        ivec2 first = square + ivec2(name % 5, name / 5 % 5) - 2;
+        int way = name / 25;
+        ivec4 one = texelFetch(tops, first + ivec2(0, v_tile.w * SQUARES), 0);
+        ivec4 other = texelFetch(tops, first + ivec2(way == 1 ? 0 : 1, way == 0 ? 0 : way == 3 ? -1 : 1) + ivec2(0, v_tile.w * SQUARES), 0);
+        ivec2 to = other.xy - one.xy, from = quad - one.xy;
+        ivec2 half_ = to >> 1;
+        int long_ = 2 * root(uint(half_.x * half_.x) + uint(half_.y * half_.y));
+        ivec2 dir = ivec2(down(to.x << 14, long_), down(to.y << 14, long_));
+        // In sixteenths of a quad from here on
+        long_ <<= 4;
+        int along = back(add(product(from.x, dir.x), product(from.y, dir.y)), 10), across = back(add(product(from.x, dir.y), product(-from.y, dir.x)), 10);
+        int past = max(max(-along, along - long_), 0), t = finer(clamp(along, 0, long_), long_), arch = 4 * back(product(t, (1 << 24) - t), 24);
+        int broad = ((one.z << 4) + back(product(t, (other.z - one.z) << 4), 24)) * BROAD / 100;
+        ivec3 wave = clamp(along, 0, long_) * SWINGS + ((ivec3(one.xy, other.x) & 0xFFFF) << 8), part_ = wave & 0x7FFFFF;
+        for (int k = 0; k < 3; k++) wave[k] = back(product(((wave[k] >> 23) & 1) == 1 ? -back(product(part_[k], 0x800000 - part_[k]), 20) : back(product(part_[k], 0x800000 - part_[k]), 20), arch), 24);
+        across = abs(across + back(product((wave.x * 3 + wave.y) >> 2, BOWS << 4), 24) + times(ragged, broad));
+        broad += back(product(wave.z, broad), 25);
+        if (across >= broad || past >= broad) continue;
+        int side = clamp01(ONE - part(min(far_(across, past), broad), broad));
+        int crest_ = times((one.w << 6) + back(product(t, (other.w - one.w) << 6), 24), LOWER - times(arch >> 8, SAGS));
+        up = max(up, side);
+        tall = max(tall, back(product(times(times(side, side), 3 * ONE - 2 * side), crest_), 12));
+    }
+    bool giant = up > 0;
 
     // The ridges of mountains, where plates press, and then the ribs of a giant: out of one loop too
     int ranges = 0, ribs = 0, gate = belt;
@@ -317,10 +372,9 @@ void main() {
     }
     int mountain = belt > 0 ? ramp(ranges, 60 * M, 500 * M) : 0, height = surface + ranges;
     if (giant) {
-        int steep = times(times(up, up), up), body = (up * 9 + steep * 23) >> 5;
-        uvec2 tall = add(product(body, top.w), whole(scaled(ribs, top.w)));
-        height += back(tall, 6);    // times M, and back by 16
-        mountain = max(mountain, ramp(back(tall, 16), 60, 500));
+        tall += scaled(ribs, min((tall >> 10) * 3 / 2 + RIBBED, TALLEST)) >> 6;
+        height += tall;
+        mountain = max(mountain, ramp(tall >> 10, 60, 500));
     }
 
     // Seas: the surface again under a new hash, upside down
@@ -343,13 +397,22 @@ void main() {
 )
 
 
+_WAYS: Final = ((1, 0), (0, 1), (1, 1), (1, -1))  # from one giant's square to the other's
+
+
+def _name(wall: T.Wall, i: int, j: int) -> int:
+    """A wall, as said from a square: which square its first giant is in, and which way from there the other is. Never 0, and less than 128."""
+    ones, others = ((each.x // T.GIANTS, each.y // T.GIANTS) for each in (wall.one, wall.other))
+    return 1 + (ones[0] - i + 2) + 5 * (ones[1] - j + 2) + 25 * _WAYS.index((others[0] - ones[0], others[1] - ones[1]))
+
+
 def _fragment(more: bool) -> str:
     """With all four sheets, or the first alone. A browser on Windows compiles a program with several twice, which is another second."""
     return BEDROCK_FRAGMENT.replace("MORE", "layout(location =") if more else re.sub(r"MORE \d\) out ", "", BEDROCK_FRAGMENT)
 
 
 _SPOTS: Final = ((0, 7944392, 9279159), (1, 7918151, 9303137), (2, 7937309, 9302973), (3, 8022141, 9307904), (4, 8028625, 9293666), (5, 8049821, 9268970),
-                 (6, 8100971, 9333610), (4, 8077871, 9199671), (5, 7962066, 9202469))  # size, and where, in quads
+                 (6, 8100971, 9333610), (4, 8077871, 9199671), (5, 7962066, 9202469), (0, 7169393, 9340375), (4, 7296103, 9085127))  # size, and where, in quads
 
 
 def ahead() -> tuple[str, str]:
@@ -390,8 +453,10 @@ class Bedrock:
         faces = [T.seed_of(seed, face) * 0x94D049BB133111EB & _MASK for face in range(FACES)]
         self._program["seeds"] = tuple((each & 0xFFFFFFFF, each >> 32) for each in faces)
         self._tops = ctx.texture((SQUARES, SQUARES * FACES), 4, bytes(16 * SQUARES * SQUARES * FACES), dtype="i4")
-        self._known: set[tuple[int, int, int]] = set()  # squares whose giant, if there is one, stands in `_tops`
-        self._tall: dict[tuple[int, int, int], int] = {}  # of those that have one
+        self._walls = ctx.texture((SQUARES, 2 * SQUARES * FACES), 4, bytes(32 * SQUARES * SQUARES * FACES), dtype="i4")
+        self._known: set[tuple[int, int, int]] = set()  # squares whose giant and walls, if there are any, stand in those two
+        self._put: set[tuple[int, int, int]] = set()  # giants that stand in `_tops`
+        self._tall: dict[tuple[int, int, int], int] = {}  # of squares that have anything, the highest
         self._room = 0
         self._places: gl.Buffer
         self._vao: gl.VertexArray
@@ -404,10 +469,22 @@ class Bedrock:
                 for j in range(y // T.GIANTS, (y + wide) // T.GIANTS + 1):
                     if (face, i, j) not in self._known:
                         self._known.add((face, i, j))
-                        if each := T.giant_of(self._seed, face, i, j):
-                            self._tall[face, i, j] = each.tall
-                            row = np.array([each.x, each.y, each.wide, each.tall], dtype=np.int32)
-                            self._tops.write(row.tobytes(), (i + 1, j + 1 + face * SQUARES, 1, 1))
+                        each, walls = T.giant_of(self._seed, face, i, j), T.walls_of(T.seed_of(self._seed, face), i, j)
+                        stand = ([each] if each else []) + [end for wall in walls for end in (wall.one, wall.other)]
+                        for giant in stand:
+                            self._stand(giant, face)
+                        if stand:
+                            self._tall[face, i, j] = max(giant.tall for giant in stand)
+                        if walls:
+                            names = np.zeros(T.WALLS, dtype=np.uint8)
+                            names[:len(walls)] = [_name(wall, i, j) for wall in walls]
+                            self._walls.write(names.tobytes(), (i + 1, 2 * (j + 1 + face * SQUARES), 1, 2))
+
+    def _stand(self, giant: T.Giant, face: int) -> None:
+        i, j = giant.x // T.GIANTS, giant.y // T.GIANTS
+        if (face, i, j) not in self._put:
+            self._put.add((face, i, j))
+            self._tops.write(np.array([giant.x, giant.y, giant.wide, giant.tall], dtype=np.int32).tobytes(), (i + 1, j + 1 + face * SQUARES, 1, 1))
 
     def tallest(self, key: Key) -> int:
         """How high the highest giant is that a segment may show, in metres, or 0. Only of one that has been laid."""
@@ -435,6 +512,7 @@ class Bedrock:
         self._ctx.disable(gl.DEPTH_TEST | gl.CULL_FACE | gl.BLEND)
         self._program["sheet"] = target.size
         self._tops.use(gl.UNITS["tops"])
+        self._walls.use(gl.UNITS["walls"])
         self._vao.render(gl.TRIANGLE_STRIP, vertices=4, instances=len(tiles))
         if was:
             was.use()
@@ -455,7 +533,7 @@ class Bedrock:
         return all(np.array_equal(sheet[slot], right) for slot, key in enumerate(keys) for sheet, right in zip(got, expected(self._seed, key), strict=False))
 
     def trusted(self) -> bool:
-        """`agrees`, about a few segments of every size. In our own world they have all there is between them: seas, plains, mountains and a giant."""
+        """`agrees`, about a few segments of every size. In our own world they have all there is between them: seas, plains, mountains, a giant and a wall."""
         return self.agrees([(level, x // (QUADS * STRIDES[level]), y // (QUADS * STRIDES[level])) for level, x, y in _SPOTS])
 
     def release(self) -> None:
@@ -463,6 +541,7 @@ class Bedrock:
             self._vao.release()
             self._places.release()
         self._tops.release()
+        self._walls.release()
         self._program.release()
 
 

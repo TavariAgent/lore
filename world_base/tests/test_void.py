@@ -105,7 +105,7 @@ def test_a_creature_lets_whoever_is_faded_come_nearer(kind):
         wild = table.server.wild = Wild(table.server._ground, Random(1))
         wild.creatures.clear()
         wild.faint = {who.number: faint}
-        c = wild.add(KINDS.index(kind), who.body.x + kind.wary * 4 // 5, who.body.y)
+        c = wild.add(KINDS.index(kind), who.body.x + kind.wary * 9 // 10, who.body.y)
         people = {who.number: who}
         for _ in range(3):
             fiends.live(wild, c, people) if kind.manner else wild._live(c, people) if kind is RABBIT else wild._hunt(c, people)

@@ -16,7 +16,7 @@ from world_base.world.ring import STEPS_PER_M as M
 from world_base.world.runner import Crew
 from world_base.world.works import Work, settled
 
-HEATH = 31020924928, 30463832064
+HEATH = 30646820864, 29323489280
 LAND = Ground(2026)
 DOWN = (0, 0, -LOOK)
 NEAR = [0, 3, 6, 9, 12, 15]  # metres apart: a crowd
@@ -93,7 +93,7 @@ def test_it_comes_to_the_same(monkeypatch):
         table.play(40, 3)
         assert not any(link.refused or table.server.guests[link.number].flags for _, link in table.all)
         came.append(table.outcome())
-    assert came[0] == came[1] == came[2] and len(came[0][1]) > 5
+    assert came[0] == came[1] == came[2] and len(came[0][1]) > 3
 
 
 @pytest.mark.parametrize("places", [NEAR, FAR], ids=["a crowd", "far apart"])

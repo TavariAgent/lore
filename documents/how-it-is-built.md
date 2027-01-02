@@ -144,18 +144,22 @@ Nobody but an admin puts anything down there: `crafts.may_build` says so, to the
 seed, and the picture of the planet, come with the game in `world_assets/world_maps`. **After changing the land**, raise `GENERATOR_VERSION` and run
 `python -m world_base.view.chart` to make them again. A test fails until you do.
 
-`coasts.py` finds the two. From afar, one spot every 4 km, it lays the shore over itself, moved 28 to 88 km in 24 directions, and keeps what has only sea between. Each end is then gone over closely: a door on grass, at most 7 km from the water, with land for homes on at least 55% round it. A line from door to door has to cross 15 km of open water in one piece. It has to be an ocean: half of all within 48 km of its middle is sea, and nobody gets round it over land in 200 km. If there is no such pair nearby it looks farther out, up to some 8,000 km, and without any there is one start on each face, as before. `RULE` goes up when starts are chosen in another way, since they are kept in a file.
+`coasts.py` finds the two. From afar, one spot every 4 km, it lays the shore over itself, moved 28 to 88 km in 24 directions, and keeps what has only sea between. Each end is then gone over closely: a door on grass, at most 7 km from the water, with land for homes on at least 55% round it. A line from door to door has to cross 15 km of open water in one piece. It has to be an ocean: half of all within 48 km of its middle is sea, and nobody gets round it over land in 200 km. If there is no such pair nearby it looks farther out, up to some 14,000 km, eight areas at a time, and without any there is one start on each face, as before. `RULE` goes up when starts are chosen in another way, since they are kept in a file.
 
 `LEVELS` says which levels to come with, for each kind of land. Only the map reads it.
 
 ### Giants
 
-Each 800 km square of a face has room for one, and its hash and the land there say whether it stands.
-About one square in three or four has one, and small ones are far more common than great ones. It
+Each 464 km square of a face has room for one, and its hash and the land there say whether it stands.
+Small ones are far more common than great ones. It
 keeps clear of the planet's edges, so it is never cut by one.
 
 - **Shape.** A cone that steepens toward the top, 45 to 145 km from middle to foot, ribbed by seven sizes
   of the same folds as any mountain.
+- **Walls.** Two giants in squares beside each other, at most 500 km apart, are joined by a wall of mountain. Its crest is at 78% of the line from peak
+  to peak, and lower in the middle. It swings to and fro in waves made of parabolas: our noise is too coarse for something that long, and put steps of 20 m
+  in its sides. For the same reason the distance from its middle is counted in sixteenths of a quad. `bedrock.py` does the same sums on the graphics card, to the bit.
+- **Valleys.** Where walls close a ring there is a valley with no way out. One face has some 500 of them.
 - **Air.** It thins by e every 16 km and is clear for 110 km, both about twice Earth's, so a giant shows from a thousand
   kilometres off. Snow ends where the weather does, about 30 km up. The air itself ends at 400 km.
 - **From afar.** `giants()` says which tops stand over the horizon, and `plan` covers those as `landmarks`, however far

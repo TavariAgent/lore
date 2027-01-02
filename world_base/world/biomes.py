@@ -10,6 +10,7 @@ from enum import StrEnum
 from typing import Final
 
 import numpy as np
+import numpy.typing as npt
 
 from .lakes import SORTS
 from .noise import ONE
@@ -112,16 +113,23 @@ def gentle(seed: int, from_x: int, from_y: int, wide: int, grass: bool = False) 
     good &= (land.humidity < (MILD if grass else WET)) & (land.mountain == 0) & (land.ravine == 0)
     good &= away > (wide + 25_000) ** 2
     near = np.argsort(np.where(good, dx * dx + dy * dy, np.iinfo(np.int64).max), kind="stable")
-    for n in near[:min(int(good.sum()), 60)].tolist():
-        around = np.arange(-600, 601, 40, dtype=np.int64)  # nothing wild within 2.4 km of the door
-        ax, ay = np.meshgrid(x[n] + around, y[n] + around)
-        yard = grow(seed, ax, ay, wet=False)
-        if yard.ravine.any() or yard.mountain.any() or yard.height.min() <= 8 * M:
+    near = near[:min(int(good.sum()), 60)]
+    if not len(near):
+        return None
+    around = np.arange(-600, 601, 40, dtype=np.int64)  # nothing wild within 2.4 km of the door
+    ax, ay = (axis.ravel() for axis in np.meshgrid(around[::6], around[::6]))
+    for n in near[_calm(grow(seed, x[near, None] + ax, y[near, None] + ay, wet=False)).all(axis=1)].tolist():  # a few places of every yard first, all at once
+        east, north = np.meshgrid(x[n] + around, y[n] + around)
+        if not _calm(grow(seed, east, north, wet=False)).all():
             continue
         door = doorstep(seed, int(x[n]), int(y[n]))
         if door:
             return door
     return None
+
+
+def _calm(land: Land) -> npt.NDArray[np.bool_]:
+    return np.asarray((land.ravine == 0) & (land.mountain == 0) & (land.height > 8 * M))
 
 
 def doorstep(seed: int, x: int, y: int) -> tuple[int, int] | None:
