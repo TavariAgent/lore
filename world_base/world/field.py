@@ -19,7 +19,7 @@ from typing import Final
 import numpy as np
 import numpy.typing as npt
 
-from . import kernels, terrain
+from . import hewing, kernels, shade, terrain
 from .biomes import COLD_BITS, pack
 from .cells import (CELL, CELL_BITS, CHUNK, CHUNK_BITS, FACE_CHUNKS, SIDE, Bools, Chunk, Removal,
                     carve)
@@ -63,13 +63,13 @@ class Sheet:
         x, y = np.meshgrid(column[0] * QUADS_WIDE + along, column[1] * QUADS_WIDE + along, indexing="ij")
         land = terrain.grow(seed, x, y)
         climate = pack(land)
-        self._height = land.height[1:-1, 1:-1]
+        self.corners = land.height[1:-1, 1:-1]
         east = land.height[2:, 1:-1] - land.height[:-2, 1:-1]
         north = land.height[1:-1, 2:] - land.height[1:-1, :-2]
         layers = [east / (2 << QUAD_BITS), north / (2 << QUAD_BITS)]
         layers += [(climate[1:-1, 1:-1] >> shift & 0xFF) / 255 for shift in (0, 8, 16)]
         layers[2] = layers[2] + 2.0 * (climate[1:-1, 1:-1] >> COLD_BITS >= terrain.FROZEN)  # two more than it could be: a pole
-        self._layers = np.stack(layers, axis=-1)
+        self.layers = np.stack(layers, axis=-1)
 
     @staticmethod
     def _place(x: I64, y: I64) -> tuple[I64, I64, I64, I64]:
@@ -79,7 +79,7 @@ class Sheet:
     def height(self, x: I64, y: I64) -> I64:
         """Exactly what ground.py says, for many points in steps from the column's corner."""
         qx, qy, u, v = self._place(x, y)
-        h = self._height
+        h = self.corners
         h00, h10, h01, h11 = h[qx, qy], h[qx + 1, qy], h[qx, qy + 1], h[qx + 1, qy + 1]
         rise: I64 = np.where(u >= v, (h10 - h00) * u + (h11 - h10) * v, (h01 - h00) * v + (h11 - h01) * u)
         return h00 + (rise >> QUAD_BITS)
@@ -88,7 +88,7 @@ class Sheet:
         """Slope east, slope north, humidity, mountain, ravine: for drawing only."""
         qx, qy, u, v = self._place(x, y)
         s, t = (u / (1 << QUAD_BITS))[..., None], (v / (1 << QUAD_BITS))[..., None]
-        a = self._layers
+        a = self.layers
         low = a[qx, qy] * (1 - s) + a[qx + 1, qy] * s
         out: F64 = low * (1 - t) + (a[qx, qy + 1] * (1 - s) + a[qx + 1, qy + 1] * s) * t
         return out
@@ -248,6 +248,8 @@ def cut(seed: int, column: Column, floors: range, stack: Stack, before: Stack) -
     sheet = Sheet(seed, column)
     base = floors.start << CHUNK_BITS
     gone_wide = _gone(seed, column, floors, stack)
+    if kernels.on[0]:
+        return _hewn(seed, column, floors, stack, before, sheet, gone_wide)
     inner = slice(WIDE - 1, WIDE + SIDE + 1)  # the column and one cell round it
     dug = gone_wide[inner, inner]
     tall = dug.shape[2]
@@ -265,7 +267,6 @@ def cut(seed: int, column: Column, floors: range, stack: Stack, before: Stack) -
     gone = gone_wide[inner, inner]
     holed = (gone_wide & (floor_of < highest_wide) & (floor_of + CELL >= lowest_wide)).any(axis=2)
     top = top_wide[WIDE - 1 : WIDE + SIDE + 2, WIDE - 1 : WIDE + SIDE + 2]
-    corners = corners_wide[:, inner, inner]
     ground = floor_of < highest_wide[inner, inner]
     solid = ground & ~gone
 
@@ -362,17 +363,54 @@ def cut(seed: int, column: Column, floors: range, stack: Stack, before: Stack) -
     shade[on_top] = 1.0
     vertices = np.concatenate([position / M, normal, look[..., 2:], depth[..., None], shade], axis=-1)
 
-    # What came out: cells gone now that were not before, as far as they held ground.
-    fresh = (dug & ~_gone(seed, column, floors, before)[inner, inner])[1:-1, 1:-1, 1:-1]
-    level = corners.sum(axis=0)[1:-1, 1:-1, None] // 4 - floor_of[1:-1]
+    soil, rock = (0.0, 0.0) if before == stack else _came_out(seed, column, floors, before, dug[1:-1, 1:-1], top_wide)
+    return Cutout(column, base, vertices.reshape(-1, 13).astype(np.float32), _quads_of(column, quads), soil, rock)
+
+
+def _quads_of(column: Column, quads: Bools) -> frozenset[tuple[int, int]]:
+    return frozenset((column[0] * QUADS_WIDE + i, column[1] * QUADS_WIDE + j) for i, j in np.argwhere(quads).tolist())
+
+
+def _came_out(seed: int, column: Column, floors: range, before: Stack, dug: Bools, top_wide: I64) -> tuple[float, float]:
+    """Soil and rock, in cubic metres: of the cells of the column that are gone now and were not before, as far as they held ground."""
+    own = slice(WIDE, WIDE + SIDE)
+    fresh = (dug & ~_gone(seed, column, floors, before)[own, own])[..., 1:-1]
+    top = top_wide[WIDE : WIDE + SIDE + 1, WIDE : WIDE + SIDE + 1]
+    floor_of = (floors.start << CHUNK_BITS) + (np.arange(fresh.shape[2], dtype=np.int64) << CELL_BITS)
+    level = ((top[:-1, :-1] + top[1:, :-1] + top[:-1, 1:] + top[1:, 1:]) // 4)[..., None] - floor_of
     held = np.clip(level, 0, CELL) * fresh
     loose = np.clip(level, 0, CELL) - np.clip(level - SOIL, 0, CELL)
     per_step = (CELL / M) ** 2 / M
     soil = float((loose * fresh).sum()) * per_step
-    opened = frozenset((column[0] * QUADS_WIDE + int(i), column[1] * QUADS_WIDE + int(j))
-                       for i, j in np.argwhere(quads))
-    return Cutout(column, base, vertices.reshape(-1, 13).astype(np.float32), opened,
-                  soil, float(held.sum()) * per_step - soil)
+    return soil, float(held.sum()) * per_step - soil
+
+
+_NO_SLIDE: Final = np.zeros((1, 1, 2), dtype=np.float64)
+_BY_WAY: Final = np.array([(*way, every, share, longest) for way, every, share, longest in shade.WAYS], dtype=np.float64)
+
+
+def _hewn(seed: int, column: Column, floors: range, stack: Stack, before: Stack, sheet: Sheet, gone: Bools) -> Cutout:
+    """The rest of `cut`, compiled. What is worked out at each step stands there."""
+    base, size = floors.start << CHUNK_BITS, FACE_CHUNKS * SIDE
+    fine = np.arange(-WIDE, SIDE + WIDE + 1, dtype=np.int64) << CELL_BITS
+    top = sheet.height(*np.meshgrid(fine, fine, indexing="ij"))
+    solid, holed, high, _, quads = hewing.hollowed(gone, top, base, CELL, _CRUST, WIDE, SIDE, _RIM, QUADS_WIDE)
+
+    def bevel(corners: I64) -> I64:
+        out: I64 = hewing.cut_back(corners, key_of(seed, 50), column[0] * SIDE, column[1] * SIDE, floors.start * SIDE, size, gone, high, top, CELL, WIDE)
+        return out
+
+    height, layers = (np.ascontiguousarray(each) for each in (sheet.corners, sheet.layers))
+    broken = bool(holed.any())
+    at, on_top, under = hewing.pressed(wall(solid, bevel, CELL, *_ours(column)), key_of(seed, 51), base, height, _EDGE, quads,
+                                       (column[0] << CHUNK_BITS, column[1] << CHUNK_BITS), _LUMP, _ROUGH, CELL, FACE_STEPS, broken,
+                                       np.ascontiguousarray(_rim(holed)) if broken else _NO_SLIDE, WIDE)
+    low, _, sky, lit = hewing.light(gone, high, base, CELL, _BY_WAY, sun_at(*((c << CHUNK_BITS) + CHUNK // 2 for c in column)))
+    crowd = hewing.crowded(gone, high, base, CELL, WIDE - 4, SIDE + 8)
+    vertices: F32 = hewing.dressed(at, on_top, under, layers, _EDGE, gone, high, base, CELL, M, WIDE, low, sky, lit, crowd, WIDE - 4)
+    own = slice(WIDE, WIDE + SIDE)
+    soil, rock = (0.0, 0.0) if before == stack else _came_out(seed, column, floors, before, gone[own, own], top)
+    return Cutout(column, base, vertices, _quads_of(column, quads), soil, rock)
 
 
 type Job = tuple[int, Cutout]
@@ -394,6 +432,7 @@ class Field:
         self._removals: Stack = {}
         self._woken: dict[Column, tuple[int, int]] = {}  # lowest and highest chunk dug into
         self._jobs = 0
+        self._come: list[Job] = []  # done, but not handed out yet
         self._waiting: dict[int, tuple[int, list[Cutout]]] = {}
         self._strikes: deque[int] = deque()  # jobs whose results must appear in order
         self._shown: dict[Column, int] = {}  # the newest job to have drawn each column
@@ -568,14 +607,20 @@ class Field:
         self._jobs += 1
         return gone
 
-    def pump(self) -> list[Strike]:
-        """What to draw anew: finished caves, and strikes whole and in the order they were made."""
+    def pump(self, most: int | None = None) -> list[Strike]:
+        """What to draw anew: finished caves, and strikes whole and in the order they were made. `most`: no more columns of caves than that at once, for each is
+        a megabyte or two for the card."""
         self.caves.hear()
         if self._walls is None:
             return []
         ready: list[Strike] = []
-        for number, cutout in self._walls.drain():
+        self._come += self._walls.drain()
+        left: list[Job] = []
+        for number, cutout in self._come:
             if number in self._exploring:
+                if most is not None and len(ready) >= most and len(cutout.vertices):
+                    left.append((number, cutout))
+                    continue
                 self._exploring.remove(number)
                 held = bool(len(cutout.vertices) or cutout.opened)
                 if cutout.column in self._explored:
@@ -584,6 +629,7 @@ class Field:
                     ready.append(Strike(self._newest(number, [cutout]), dug=False))
             else:
                 self._waiting[number][1].append(cutout)
+        self._come = left
         while self._strikes:
             expected, cutouts = self._waiting[self._strikes[0]]
             if len(cutouts) < expected:

@@ -84,6 +84,7 @@ from .company import ARRIVES, Company
 from .chat import Chat
 from .console import Console
 from .flood import Flood
+from .gather import ready as sorting
 from .glass import Glass as Panes
 from .grass import Grass
 from .hearing import Place, place
@@ -118,6 +119,7 @@ from .woods import Woods
 
 SEED: Final = 2026
 UPLOADS_PER_FRAME: Final = 512
+CAVES_PER_FRAME: Final = 1
 PEAK_M: Final = 300.0  # hills this tall show up from beyond the horizon
 CAVES_SEEN: Final = 300 * STEPS_PER_M  # higher than this, no cave is worth building
 CAVES_AHEAD: Final = 3000 * STEPS_PER_M  # and higher than this, none is worth finding. One can come down from here in a second
@@ -167,7 +169,7 @@ class Game:
         self.kit = Kit()
         self.scene = Scene(self.ctx, seed=SEED)
 
-        bluffs.ready()
+        bluffs.ready(sorting)
         self.ground = arrived[0] if arrived else Ground(SEED, SisterRunner[Job]("cut"), Caves(SEED, SisterRunner[Find]("caves")), SisterRunner[Hewn]("rock"))
         self.streamer = Streamer(SEED, SisterRunner[tuple[Patch, U64]]("generate"), None)
         self.bedrock: bool | None = None  # whether the card lays the base of the land. Not known yet
@@ -243,7 +245,7 @@ class Game:
         self.turned, self.lift = 0, 0
         self.plans = Plans()
         self.plan_at: tuple[Spot, bool] | None = None
-        self.changes = 0  # of the world, as far as it is drawn
+        self.changes: int = 0  # of the world, as far as it is drawn
         self.land: tuple[int, int, int] | None = None  # whose lot we are on: see world/lots.py
         self.free = False  # the cursor, to reach for spirits with
         self.rim = 0.0  # how dark its edges are
@@ -2103,7 +2105,7 @@ class Game:
                 self.ground.known(x, y, round(min(max(speed, 320.0), 480.0)) * STEPS_PER_M)
             if clearance < CAVES_SEEN:
                 self.ground.field.explore(x, y)
-            for hit in self.ground.field.pump():
+            for hit in self.ground.field.pump(CAVES_PER_FRAME):
                 self.scene.carve(hit.cutouts)
                 self.woods.changed(cut.column for cut in hit.cutouts)
                 if hit.dug:

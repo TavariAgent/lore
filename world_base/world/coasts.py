@@ -44,7 +44,7 @@ ROOM: Final = 55  # percent of the land round a start that homes can stand on, a
 
 
 def _gentle(land: Land) -> Bools:
-    return np.asarray((land.height > 6 * M) & (land.height < 250 * M) & (land.mountain == 0) & (land.ravine == 0))
+    return np.asarray((land.height > 6 * M) & (land.height < 250 * M) & (land.mountain == 0) & (land.ravine == 0), dtype=np.bool_)
 
 
 def _grass(land: Land) -> Bools:

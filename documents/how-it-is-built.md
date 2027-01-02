@@ -118,6 +118,17 @@ Spring, Autumn or Winter Forest. It is worked out from the place alone, so nobod
 Trees come from `_TREES_IN` in `plants.py`, and where two meet they stand mixed. Winter counts as a third of a pole for the warmth of the air (`CHILL`), and freezes lakes. Nobody begins in a winter.
 **Giant mushrooms** stand in groves (`_groves`), and a great one has a ring of stems for a wall with a gap for its door, and nothing else within 8 m.
 
+### Compiled
+
+The dearest of it runs as loops compiled by Numba: noise and cliffs in `kernels.py`, the shaping of the land and lakes in `shaping.py`, caves and digging in `hewing.py`, and which plants
+are drawn in `view/gather.py`. Beside each stands the same with NumPy, for browsers and for whoever has no Numba. Both have to say the very same, to the bit, or people fall through the
+ground, and `test_kernels.py` holds them to it. So whoever changes a rule of the land changes it in both. Only light and shade in caves may differ in the last place of a float.
+
+- What is compiled is kept on disk. Its name says which numbers and which other kernels went into it, so a new number in `terrain.py` is never met by old code.
+- `bluffs.ready` has all of them compiled aside when a game or a server starts. Until that is done everybody has the NumPy. A new kernel has to be called there too, with the kinds of arrays
+  it gets later, or the game stands still when it is first needed. A test in `test_cliffs.py` looks for that.
+- Not compiled: the poles, the volcano and what two faces share, which few places have, which plant stands where (`plants.plot`), and the looking about of `coasts.py` itself.
+
 ### Lakes
 
 `lakes.py`. `Land.water` says how high water stands at every corner, 0 being the sea's own level, and it shows wherever the ground is lower. Whoever

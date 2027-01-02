@@ -47,13 +47,13 @@ class Removal:
     radius: int
 
 
-def _fill(chunk: Chunk, removals: tuple[Removal, ...], before: Shorts | None = None) -> Shorts:
+def _fill(chunk: Chunk, removals: tuple[Removal, ...], before: npt.NDArray[np.integer] | None = None) -> Shorts:
     """How full each smallest cell is, 0 to FULL, after every removal. Overlaps take the least, so it can go on from what others left `before`, which stays as it is.
 
     A ball changes nothing half a cell beyond its edge, so only the box round it is looked at, and of that no more at once than `_PORTION`.
     """
     middle = (np.arange(SIDE, dtype=np.int64) << CELL_BITS) + CELL // 2
-    left = np.full((SIDE, SIDE, SIDE), FULL, dtype=np.int16) if before is None else before.copy()
+    left = np.full((SIDE, SIDE, SIDE), FULL, dtype=np.int16) if before is None else before.astype(np.int16)
     for r in removals:
         reach = r.radius + CELL
         off = [middle + (c << CHUNK_BITS) - at for c, at in zip(chunk, (r.x, r.y, r.z), strict=True)]
@@ -138,7 +138,7 @@ def _shape(seed: int, chunk: Chunk, removals: tuple[Removal, ...]) -> _Shape:
         i, j, k = (each.stop - each.start for each in here)
         new = sums[-1][a, b, c].reshape(i, 2, j, 2, k, 2).sum(axis=(1, 3, 5), dtype=np.int32)
         if had is not None:
-            all_ = had.sums[level].copy()
+            all_ = had.sums[level].astype(np.int32)  # a copy
             all_[here] = new
             new = all_
         assert len(new) == half
@@ -150,7 +150,9 @@ def _shape(seed: int, chunk: Chunk, removals: tuple[Removal, ...]) -> _Shape:
         if turn:
             span = _span(look, level)
             above = _eighth(span)
-            gone, size = (each[above].repeat(2, 0).repeat(2, 1).repeat(2, 2) for each in turns[-1])
+            was = turns[-1]
+            gone: Bools = was[0][above].repeat(2, 0).repeat(2, 1).repeat(2, 2)
+            size: Bytes = was[1][above].repeat(2, 0).repeat(2, 1).repeat(2, 2)
         else:
             span = slice(0, 1), slice(0, 1), slice(0, 1)
             gone, size = np.zeros((1, 1, 1), dtype=np.bool_), np.zeros((1, 1, 1), dtype=np.uint8)

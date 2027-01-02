@@ -468,18 +468,28 @@ def test_nothing_is_compiled_while_somebody_plays():
     """Numba compiles again for every new kind of array. All that cliffs need has to be there once `ready` is done."""
     code = """
 from world_base.tests.test_cliffs import MOUNTAIN, SEED, CELL_BITS
-from world_base.world import bluffs, kernels
+from world_base.view import gather
+from world_base.world import bluffs, hewing, kernels, shaping
+from world_base.world.cells import Removal
 from world_base.world.ground import Ground
-rules = [rule for name, rule in vars(kernels).items() if hasattr(rule, "signatures") and not name.startswith("_")]
-bluffs.ready().join()
-print([len(rule.signatures) for rule in rules] == [1] * len(rules) and len(rules) > 8)
+from world_base.world.plots import find
+import numpy as np
+rules = {name: rule for file in (kernels, hewing, shaping, gather) for name, rule in vars(file).items() if hasattr(rule, "signatures") and not rule.targetoptions.get("inline")}
+bluffs.ready(gather.ready).join()
+had = {name: list(rule.signatures) for name, rule in rules.items()}
+print(len(rules) > 20 and all(kinds or name[0] == '_' for name, kinds in had.items()))  # what only others call comes along with those
 ground = Ground(SEED)
+at = [each * 16 << CELL_BITS for each in MOUNTAIN]
+ground.field.remove(Removal(*at, ground.height(*at), 4096))
+ground.field.pump()
+found = find(ground, (False, at[0] >> 17, at[1] >> 17))
+gather.Gatherer(np.ones(gather.PARTS)).gather({found[0]: found[1].rows}, *at, {(0, at[0] >> 18, at[1] >> 18)}, 100)
 for size in range(bluffs.SIZES):
     shift = bluffs.WIDE_BITS[size] - CELL_BITS
     i, j = (at * 16 >> shift for at in MOUNTAIN)
     made = bluffs.build(SEED, (size, i, j), ground.told((i << shift) - bluffs.AROUND, (j << shift) - bluffs.AROUND, (1 << shift) + 2 * bluffs.AROUND))
     print(len(made.faces) > 0)
-print([len(rule.signatures) for rule in rules] == [1] * len(rules))
+print(had == {name: list(rule.signatures) for name, rule in rules.items()})
 """
     told = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
     assert told.split() == ["True"] * (bluffs.SIZES + 2)

@@ -16,6 +16,7 @@ from typing import Final, Protocol
 
 import numpy as np
 
+from . import kernels
 from .noise import ONE, clamp01, lattice, perlin, ramp, times
 from .ring import FACE_QUADS, I64, QUAD_BITS, STEPS_PER_M
 
@@ -26,6 +27,7 @@ _COVE: Final = 4 * ONE // 10  # and its smaller turns
 _LEAN: Final = ONE * 3 // 10  # how far in it may run, in its own widths. How far out is up to its sort
 _SHORE: Final = ONE * 3 // 2  # where the slope down to the water starts
 _SILL: Final = ONE * 5 // 4
+SHORES: Final = _LEAN, _BAY, _COVE, _SILL, _SHORE  # for the compiled way, in shaping.py
 
 
 class Dry(Protocol):
@@ -230,6 +232,10 @@ def fill(seed: int, x: I64, y: I64, height: I64, stride: int, natural: Natural, 
             continue  # too small to show on land this coarse
         for lake in _in(seed, number, set(squares_of(x, y, sort.square)), natural, clear, corner):
             if lake.wide < 2 * stride:
+                continue
+            if kernels.on[0]:
+                from .shaping import lay  # which reads this file
+                lay(seed, lake, sort, x, y, height, water)
                 continue
             at = np.flatnonzero((np.abs(x - lake.x) < lake.reach) & (np.abs(y - lake.y) < lake.reach))
             if len(at):

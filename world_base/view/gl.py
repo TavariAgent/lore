@@ -263,6 +263,7 @@ class VertexArray:
         self._ctx, self._program, self._content, self._index = ctx, program, content, index_buffer
         self.of = self._bound(0)
         self._each: list[tuple[moderngl.VertexArray, tuple[int, int, int]]] = []
+        self._firsts: list[int] = []  # of each of those, which instance it begins at
         self._own: list[Any] = [] if self.of is ctx.of.empty_vertex_array else [self.of]
         self._card = self._own.copy()
         _net(self, ctx, self._card)
@@ -287,8 +288,13 @@ class VertexArray:
 
     def orders(self, rows: npt.NDArray[np.int64]) -> None:
         """What `draw_each` will draw: how many corners and instances, and the first of each."""
-        self._drop()
-        self._each = [(self._bound(first), (corners, many, start)) for corners, many, start, first in rows.tolist()]
+        if len(set(self._firsts)) < len(self._firsts):
+            self._drop()
+        had = {first: of for first, (of, _) in zip(self._firsts, self._each, strict=True)}  # the dear part is to make them, and most begin where they did
+        self._firsts = rows[:, 3].tolist()
+        self._each = [(had.pop(first) if first in had else self._bound(first), (corners, many, start)) for corners, many, start, first in rows.tolist()]
+        for of in had.values():
+            self._ctx.of.release(of)
         self._card[:] = self._own + [of for of, _ in self._each if of is not self._ctx.of.empty_vertex_array]
 
     def draw_each(self, only: Sequence[int] | None = None) -> None:
@@ -308,7 +314,7 @@ class VertexArray:
     def _drop(self) -> None:
         for of, _ in self._each:
             self._ctx.of.release(of)
-        self._each = []
+        self._each, self._firsts = [], []
         self._card[:] = self._own
 
     def release(self) -> None:

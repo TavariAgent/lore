@@ -257,6 +257,10 @@ def _placed(mixed: I64, bevel: Bevel, cell: int, shift: npt.NDArray[np.integer] 
 def wall(solid: Bools, bevel: Bevel, cell: int, low: Pair = (True, True), high: Pair = (False, False), shift: npt.NDArray[np.integer] | None = None) -> I64:
     """The same as (n, 3, 3) points, without the triangles that are none."""
     points, faces = stitched(solid, bevel, cell, low, high, shift)
+    if shift is None and kernels.on[0]:
+        from .hewing import real
+        found: I64 = real(points, faces)
+        return found
     every = points[faces]
     if shift is not None:  # three corners in a line stay, for whoever bends that line later would tear it open
         whole: I64 = every[(every != every[:, [1, 2, 0]]).any(axis=2).all(axis=1)]

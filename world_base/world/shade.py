@@ -27,7 +27,7 @@ type Vec = tuple[float, float, float]
 # Ways to look for sky: the step across, how many cells to climb for each step, how much of
 # the sky it stands for, and how many cells it may climb. None can cross more ground than a
 # column can see.
-_WAYS: Final = (
+WAYS: Final = (
     ((0, 0), 1, 1.00, 200),
     *(((dx, dy), 3, 0.90, 3 * WIDE) for dx, dy in ((1, 1), (1, -1), (-1, 1), (-1, -1))),
     *(((dx, dy), 2, 0.85, 2 * WIDE) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))),
@@ -64,8 +64,8 @@ def reach(solid: Bools, outside: Bools, toward_sun: Vec) -> tuple[F32, F32]:
         above = np.where(air[high + 1], 0.0, _FAR).astype(np.float32)
         beyond = np.where(air, 0.0, _FAR).astype(np.float32)  # what lies past the edge of the view
         inside = np.zeros((high - low + 1, *above.shape), dtype=np.float32)
-        total = sum(weight for _, _, weight, _ in _WAYS)
-        for (dx, dy), every, weight, longest in _WAYS:
+        total = sum(weight for _, _, weight, _ in WAYS)
+        for (dx, dy), every, weight, longest in WAYS:
             steps = above
             slope = 1.0 / (0.6 * longest)
             for k in range(high, low - 1, -1):

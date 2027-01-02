@@ -102,7 +102,7 @@ def test_no_tree_hangs_in_the_air_from_afar(kind):
 
 
 def test_trees_stand_on_the_land_that_is_drawn():
-    from world_base.view.woods import _land_under
+    from world_base.view.gather import PARTS, Gatherer
     from world_base.world.plots import STANDS, find
     from world_base.world.segments import STRIDES, WIDTH_M
     from world_base.world.surface import generate
@@ -116,8 +116,11 @@ def test_trees_stand_on_the_land_that_is_drawn():
             a, b = (row[0] - sx * wide) // step + 1, (row[1] - sy * wide) // step + 1
             four = [int(corners[b + q, a + p]) for p, q in ((0, 0), (1, 0), (0, 1), (1, 1))]
             assert min(four) - 1 <= row[STANDS + level] <= max(four) + 1
-    here = {(2, int(rows[0, 0]) // (WIDTH_M[2] * M), int(rows[0, 1]) // (WIDTH_M[2] * M))}
-    assert _land_under(rows[:1], here).tolist() == [2] and _land_under(rows[:1], set()).tolist() == [3]
+    tree = next(row for row in rows if row[5] == 1)
+    gatherer, at = Gatherer(np.zeros(PARTS)), (int(tree[0]), int(tree[1]))
+    for level in (0, 1, 2, 3):  # it stands on whatever land is there, and where there is none it is not drawn
+        found = gatherer.gather({(False, *(each >> PLOT_BITS for each in at)): tree[None]}, *at, {(level, *(each // (WIDTH_M[level] * M) for each in at))}, 9)
+        assert len(found.spots) == (level < 3) and (level == 3 or found.base == (tree[STANDS + level] if level else tree[2]))
 
 
 def _woods(ground):

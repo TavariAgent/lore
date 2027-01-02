@@ -10,10 +10,12 @@ out memory for those, threads wait for each other.
 # mypy: disable-error-code="untyped-decorator,no-any-return"
 # pyright: basic
 
+import hashlib
 import sys
 from collections.abc import Callable
-from threading import Thread
-from typing import Any, Final
+from threading import Thread, current_thread
+from types import CodeType
+from typing import Any, Final, override
 
 import numpy as np
 import numpy.typing as npt
@@ -36,14 +38,50 @@ if sys.platform != "emscripten":
     except ImportError:
         pass
 there: Final = numba is not None
-on: Final = [there]  # tests turn it off, to look at the other way
+_BEGUN: Final = list[Thread]()
+
+
+class _On(list[bool]):
+    """Whether what is compiled is used. While `warm` is at it only that thread does, and everybody else has the NumPy, for both say the same: nobody has to wait."""
+
+    @override
+    def __getitem__(self, at: Any) -> Any:
+        return super().__getitem__(at) or bool(_BEGUN) and there and current_thread() is _BEGUN[0]
+
+
+on: Final[list[bool]] = _On([there])  # tests turn it off, to look at the other way
+
+
+def _mark(rule: Any) -> str:
+    """Changes with anything of other files that goes into a kernel: every number it reads, and every kernel it calls."""
+    found, codes = hashlib.sha256(), [rule.__code__]
+    for code in codes:
+        codes += [each for each in code.co_consts if isinstance(each, CodeType)]
+        found.update(code.co_code + repr([each for each in code.co_consts if not isinstance(each, CodeType)]).encode())
+        for name in code.co_names:
+            value = rule.__globals__.get(name)
+            if isinstance(value, np.ndarray):
+                found.update(name.encode() + str((value.dtype, value.shape)).encode() + value.tobytes())
+            elif isinstance(value, (int, float, tuple, np.generic)):
+                found.update(f"{name}={value!r}".encode())
+            elif hasattr(value, "py_func"):
+                found.update(value.__qualname__.encode())
+    return found.hexdigest()[:12]
 
 
 def _compiled[F: Callable[..., Any]](small: bool = False) -> Callable[[F], F]:
-    """`small`: it goes into whoever calls it. The rest is kept on disk, so only the first start has to wait for it."""
+    """`small`: it goes into whoever calls it. The rest is kept on disk, so only the first start has to wait for it.
+
+    Numba looks there by name, and only at the one file a kernel stands in. Somebody with a new version of the game would go on with the old numbers of terrain.py, and
+    stand on other land than everybody else. So the name says what went into it."""
     if not there:
         return lambda rule: rule
-    return numba.njit(inline="always") if small else numba.njit(nogil=True, cache=True)
+    made = numba.njit(inline="always") if small else numba.njit(nogil=True, cache=True)
+
+    def named(rule: F) -> F:
+        rule.__qualname__ = f"{rule.__qualname__}_{_mark(rule)}"
+        return made(rule)
+    return named
 
 
 @_compiled(small=True)
@@ -75,6 +113,18 @@ def _lean_to(h: int, dx: int, dy: int) -> Any:
 
 
 @_compiled()
+def _noise(key: np.uint64, x: int, y: int, quads: int, by: int) -> Any:
+    """`perlin` for one place. `by`: 20 for the second of `perlins`."""
+    size = quads << QUAD_BITS
+    i, j = x // size, y // size
+    u, v = ((x - i * size) << 16) // size, ((y - j * size) << 16) // size
+    fu = _ease(u)
+    west, north = _lean_to(_luck(key, i, j) >> by, u, v), _lean_to(_luck(key, i, j + 1) >> by, u, v - ONE)
+    low = west + _times(_lean_to(_luck(key, i + 1, j) >> by, u - ONE, v) - west, fu)
+    return low + _times(north + _times(_lean_to(_luck(key, i + 1, j + 1) >> by, u - ONE, v - ONE) - north, fu) - low, _ease(v))
+
+
+@_compiled()
 def gradients(key: np.uint64, x: I64, y: I64, quads: int, out: I64) -> None:
     """`perlin`, and `perlins` where `out` has two rows."""
     size = quads << QUAD_BITS
@@ -98,45 +148,57 @@ def _spread(h: int, dx: int, dy: int) -> Any:
 
 
 @_compiled()
+def _fold(key: np.uint64, x: int, y: int, quads: int) -> Any:
+    """`simplex` for one place."""
+    size = quads << QUAD_BITS
+    row = y // size
+    v, odd = ((y - row * size) << 16) // size, row & 1
+    slid = x - odd * (size // 2)
+    cell = slid // size
+    lean = ((slid - cell * size) << 16) // size - (v >> 1)
+    step = lean >> 16
+    cell += step
+    f = lean - (step << 16)
+    dx = f + (v >> 1)
+    total = _spread(_luck(key, cell + odd, row + 1), dx - ONE // 2, v - ONE)
+    if f + v >= ONE:
+        total += _spread(_luck(key, cell + 1, row), dx - ONE, v) + _spread(_luck(key, cell + 1 + odd, row + 1), dx - 3 * ONE // 2, v - ONE)
+    else:
+        total += _spread(_luck(key, cell, row), dx, v) + _spread(_luck(key, cell + 1, row), dx - ONE, v)
+    return total * 13
+
+
+@_compiled()
 def triangles(key: np.uint64, x: I64, y: I64, quads: int, out: I64) -> None:
     """`simplex`."""
-    size = quads << QUAD_BITS
     for n in range(len(x)):
-        row = y[n] // size
-        v, odd = ((y[n] - row * size) << 16) // size, row & 1
-        slid = x[n] - odd * (size // 2)
-        cell = slid // size
-        lean = ((slid - cell * size) << 16) // size - (v >> 1)
-        step = lean >> 16
-        cell += step
-        f = lean - (step << 16)
-        dx = f + (v >> 1)
-        total = _spread(_luck(key, cell + odd, row + 1), dx - ONE // 2, v - ONE)
-        if f + v >= ONE:
-            total += _spread(_luck(key, cell + 1, row), dx - ONE, v) + _spread(_luck(key, cell + 1 + odd, row + 1), dx - 3 * ONE // 2, v - ONE)
-        else:
-            total += _spread(_luck(key, cell, row), dx, v) + _spread(_luck(key, cell + 1, row), dx - ONE, v)
-        out[0, n] = total * 13
+        out[0, n] = _fold(key, x[n], y[n], quads)
+
+
+@_compiled()
+def _point(key: np.uint64, x: int, y: int, quads: int) -> Any:
+    """`scatter` for one place."""
+    size = quads << QUAD_BITS
+    sx, sy = x + size // 2, y + size // 2
+    i, j = sx // size, sy // size
+    u, v = ((sx - i * size) << 16) // size, ((sy - j * size) << 16) // size
+    lift, bite = 0, 0
+    for ox in range(-1, 1):
+        for oy in range(-1, 1):
+            h = _luck(key, i + ox, j + oy)
+            dx, dy = u - (ox + 1) * ONE - ((h & 0x7FFF) - 0x4000), v - (oy + 1) * ONE - ((h >> 15 & 0x7FFF) - 0x4000)
+            near = max(ONE - _times((dx * dx + dy * dy) >> 16, 16 * ONE // 9), 0)
+            near = _times(near, near)
+            lift += _times(near, h >> 30 & 0xFFFF)
+            bite += _times(near, h >> 46 & 0xFFFF)
+    return lift, bite
 
 
 @_compiled()
 def points(key: np.uint64, x: I64, y: I64, quads: int, out: I64) -> None:
     """`scatter`."""
-    size = quads << QUAD_BITS
     for n in range(len(x)):
-        sx, sy = x[n] + size // 2, y[n] + size // 2
-        i, j = sx // size, sy // size
-        u, v = ((sx - i * size) << 16) // size, ((sy - j * size) << 16) // size
-        lift, bite = 0, 0
-        for ox in range(-1, 1):
-            for oy in range(-1, 1):
-                h = _luck(key, i + ox, j + oy)
-                dx, dy = u - (ox + 1) * ONE - ((h & 0x7FFF) - 0x4000), v - (oy + 1) * ONE - ((h >> 15 & 0x7FFF) - 0x4000)
-                near = max(ONE - _times((dx * dx + dy * dy) >> 16, 16 * ONE // 9), 0)
-                near = _times(near, near)
-                lift += _times(near, h >> 30 & 0xFFFF)
-                bite += _times(near, h >> 46 & 0xFFFF)
-        out[0, n], out[1, n] = lift, bite
+        out[0, n], out[1, n] = _point(key, x[n], y[n], quads)
 
 
 @_compiled(small=True)
@@ -446,12 +508,14 @@ def place(at: Any, wide: Any, ways: Any, joined: Any, round_: Any, up: Any) -> A
     return points_, faces
 
 
-_BEGUN: Final = list[Thread]()
-
-
 def warm(rule: Callable[[], object]) -> Thread | None:
-    """Have them compiled aside, once, by doing something that needs all of them. The first start ever takes some seconds over it, and later ones find it on disk."""
+    """Have them compiled aside, once, by doing something that needs all of them. The first start ever takes some 20 seconds over it, and later ones find it on disk.
+    Should it fail, they stay off."""
+    def once() -> None:
+        rule()
+        on[0] = True
     if there and not _BEGUN:
-        _BEGUN.append(Thread(target=rule, daemon=True, name="compiles"))
+        on[0] = False
+        _BEGUN.append(Thread(target=once, daemon=True, name="compiles"))
         _BEGUN[0].start()
     return _BEGUN[0] if _BEGUN else None

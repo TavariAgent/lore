@@ -146,7 +146,8 @@ def test_drawing_never_works_out_caves(ctx, unseen):
 
 def test_what_lies_in_the_walls_is_looked_for_only_close_by(ctx):
     """Under a mountain it takes twenty times as long as the trees on top, and nobody sees it from afar."""
-    from world_base.view.woods import FAR_M, PLOT_M, SMALL_M
+    from world_base.view.gather import FAR_M, SMALL_M
+    from world_base.view.woods import PLOT_M
     woods = Woods(ctx, LAND.twin())
     asked = []
 

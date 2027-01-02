@@ -32,7 +32,7 @@ from typing import Final
 
 import numpy as np
 
-from . import lakes
+from . import kernels, lakes
 from .lakes import Lake
 from .noise import ONE, clamp01, exp2, lattice, perlin, perlins, ramp, scatter, simplex, sine, times
 from .planet import FACES, beyond
@@ -645,17 +645,22 @@ def _poles(seed: int, x: I64, y: I64, height: I64, humidity: I64, mountain: I64,
 
 def _dry(seed: int, face: int, x: I64, y: I64, stride: int) -> Land:
     """The land without its lakes. `seed` is the face's own."""
-    f = _surface(seed, x << QUAD_BITS, y << QUAD_BITS)
-    humidity = _humidity(seed, f)
-    _features(seed, f, humidity, stride)
-    mountain = _mountains(seed, f, stride)
-    _giants(seed, f, mountain, x, y, stride)
-    _oceans(seed, f)
-    ravine = _ravines(seed, f, humidity, mountain, stride)
-    cold = _poles(seed, x, y, f.height, humidity, mountain, ravine) if face in (NORTH, SOUTH) else np.zeros_like(f.height)
+    if kernels.on[0] and len(x):
+        from .shaping import shape  # which reads this file
+        height, humidity, mountain, ravine = shape(seed, x, y, stride)
+    else:
+        f = _surface(seed, x << QUAD_BITS, y << QUAD_BITS)
+        humidity = _humidity(seed, f)
+        _features(seed, f, humidity, stride)
+        mountain = _mountains(seed, f, stride)
+        _giants(seed, f, mountain, x, y, stride)
+        _oceans(seed, f)
+        ravine = _ravines(seed, f, humidity, mountain, stride)
+        height = f.height
+    cold = _poles(seed, x, y, height, humidity, mountain, ravine) if face in (NORTH, SOUTH) else np.zeros_like(height)
     if face == NORTH:
-        _volcano(seed, x, y, f.height, mountain, ravine, stride)
-    return Land(f.height, humidity, mountain, ravine, np.zeros_like(f.height), cold)
+        _volcano(seed, x, y, height, mountain, ravine, stride)
+    return Land(height, humidity, mountain, ravine, np.zeros_like(height), cold)
 
 
 @dataclass(frozen=True, slots=True)

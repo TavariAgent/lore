@@ -139,7 +139,7 @@ def gentle(seed: int, from_x: int, from_y: int, wide: int, grass: bool = False) 
 
 
 def _calm(land: Land) -> npt.NDArray[np.bool_]:
-    return np.asarray((land.ravine == 0) & (land.mountain == 0) & (land.height > 8 * M))
+    return np.asarray((land.ravine == 0) & (land.mountain == 0) & (land.height > 8 * M), dtype=np.bool_)
 
 
 def doorstep(seed: int, x: int, y: int) -> tuple[int, int] | None:

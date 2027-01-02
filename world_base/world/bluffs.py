@@ -17,10 +17,12 @@ from typing import Final, NamedTuple
 import numpy as np
 import numpy.typing as npt
 
-from . import kernels, terrain
+from . import kernels, lakes, terrain
 from .biomes import pack
+from .cells import CHUNK, CHUNK_BITS, Removal
 from .edges import stitched
-from .field import lumps
+from .field import cut as hollow
+from .field import Stack, lumps
 from .noise import key_of, lattice, perlin, scatter, simplex
 from .plants import CELL_BITS as PATCH_BITS
 from .plants import KINDS, turned
@@ -321,7 +323,8 @@ def _rocks(solid: Bools, rocks: I64, size: int, low: tuple[int, int, int]) -> I6
     """Put those in that jut out of the cliff. They have a shape of their own, a few boxes each, and the free corners of those are cut off too."""
     cell, half = 1 << FINEST + size, 1 << FINEST + size - 1
     each: list[list[int]] = rocks.tolist()
-    every, near = [np.zeros((0, 7), dtype=np.int64)], sum(_BARE) // cell + 2
+    every: list[I64] = [np.zeros((0, 7), dtype=np.int64)]
+    near = sum(_BARE) // cell + 2
     for x, y, z, kind, n, turn in each:
         parts, free = _boxes(kind, n, turn)
         boxes = [[((at + start + half) // cell - first, (at + end + half) // cell - first) for (start, end), at, first in zip(part, (x, y, z), low, strict=True)] for part in parts]
@@ -532,9 +535,9 @@ def crust(seed: int, square: Square, told: Told, number: int) -> tuple[int, Crus
     return number, build(seed, square, told)
 
 
-def ready() -> Thread | None:
+def ready(*more: Callable[[], object]) -> Thread | None:
     """Have the kernels compiled, before anybody stands before a cliff. Each with the very kinds of arrays it gets later: another kind is compiled when
-    it turns up, and the game would stand still for that."""
+    it turns up, and the game would stand still for that. `more`: what else is to be done on the way, by whoever has kernels that this cannot know."""
     def once() -> None:
         at = np.zeros(1, dtype=np.int64)
         for noise in (perlin, simplex, scatter):
@@ -542,4 +545,13 @@ def ready() -> Thread | None:
         whole = np.full((1 + 2 * AROUND, 1 + 2 * AROUND), STANDS, dtype=np.int64)
         build(0, (0, 0, 0), (whole, np.zeros((0, 2), dtype=np.int64), np.zeros((0, 6), dtype=np.int64)), _Slope())
         _cut(np.zeros((8, 8, 8), dtype=np.bool_), np.array([[4, 4, 4, 1, 1, 1, 1 << 11]], dtype=np.int64), 1 << FINEST)  # of a boulder, and here is none
+        from .shaping import lay  # which reads terrain.py
+        here = np.meshgrid(at, at, indexing="ij")
+        terrain.grow(0, *here)
+        lay(0, lakes.Lake(0, 0, 0, 9, 1, 0), lakes.SORTS[0], at, at, at.copy(), at.copy())
+        deep = int(terrain.grow(0, *here).height[0, 0]) - 3 * CHUNK
+        hole: Stack = {(0, 0, deep >> CHUNK_BITS): (Removal(CHUNK // 2, CHUNK // 2, deep, 2 * STEPS_PER_M),)}
+        hollow(0, (0, 0), range((deep >> CHUNK_BITS) - 1, (deep >> CHUNK_BITS) + 2), hole, {})
+        for each in more:
+            each()
     return kernels.warm(once)

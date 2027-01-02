@@ -2,6 +2,14 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.37
+
+- **Mountains with caves are smooth.** Over a mountain full of them 95 pictures of 100 take less than 14 ms now. It was 47 ms. One in eight took more than 20 ms, and now it is one in a hundred.
+- **Caves are there in time.** What is cut out of the ground is compiled: 20 ms for a column in place of 96, and a dozen at once no longer wait for each other.
+- **Plants no longer stop the picture.** Sorting what grows round somebody took 29 ms every few steps. It takes 1 ms, and most of what the graphics card has of them stays as it is.
+- **The land itself is compiled,** all but the poles: five times as fast. New worlds find their starts in half the time.
+- It is the very same land, to the last bit. With a new version the first start compiles for some 20 seconds on the side. One can play meanwhile.
+
 ## 0.4.36
 
 - **Autumn has red maples and yellow birches with white bark** between its orange oaks, and the ground is deep in fallen leaves.

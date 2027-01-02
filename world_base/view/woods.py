@@ -6,7 +6,7 @@ beyond that a pole with a few bushels. Every shape lies in one buffer, and one c
 
 import math
 import time
-from collections.abc import Container, Iterable
+from collections.abc import Collection, Iterable
 from functools import partial
 from typing import Final
 
@@ -18,14 +18,14 @@ from ..world.ground import Ground
 from ..world.planet import home
 from ..world.bluffs import STANDS as STANDS_, TAKEN, Shell, Told, tell
 from ..world.plants import ACROSS, BY_NAME, CLIFFS, KINDS, ORES, PLOT_BITS, WEEDS, Plant
-from ..world.plots import LEVELS, STANDS, Found, Name, What, find
+from ..world.plots import STANDS, Found, Name, What, find
 from ..world.ring import I64, STEPS_PER_M
 from ..world.runner import Runner, SisterRunner
-from ..world.segments import WIDTH_M
 from ..world.shapes import SHAPES, Leaves, shapes
 from ..world.stream import Key
 from . import gl
 from .fire import Light, shine
+from .gather import FAR_M, NOTHING, PARTS, Gatherer
 from .scene import Sight, aim, in_sight
 from .shaders import WOOD_FRAGMENT, WOOD_VERTEX
 from .skins import FINE, LAYER, SKINS, pages
@@ -33,16 +33,10 @@ from .skins import FINE, LAYER, SKINS, pages
 type Rows = npt.NDArray[np.float32]
 type Held = tuple[I64, list[Plant], I64]  # as in plots.Found, with whether each of the plants stood before anybody came
 
-NEAR_M: Final = 32.0  # broken edges
-MIDDLE_M: Final = 150.0
-FAR_M: Final = 620.0  # and none beyond this
-SMALL_M: Final = 90.0  # flowers and stones
-REACHES: Final = np.array((SMALL_M, FAR_M, FAR_M, 260.0))  # by what it says in the rows: see `seen` in plots.py
 BELOW_M: Final = 150.0  # what sits in the walls of caves is looked for this far out. It takes long to find, and shows no farther than small things do
 PLOT_M: Final = 1 << PLOT_BITS - 10
 TOO_FAST: Final = 900.0  # m/s: a wood is behind us before it has grown
 _AT_ONCE: Final = (6, 3)  # plots under way: with what grows on them, and with what lies below
-_LANTERN: Final = BY_NAME["lantern"]
 LOW: Final = ("driftwood", "wrack")
 _CLIFFS: Final = [BY_NAME[name] for name in CLIFFS]
 _CRUST, _ROCKS = _CLIFFS[0], _CLIFFS[1:]  # and the crust of cliffs is drawn by bluffs.py
@@ -50,6 +44,7 @@ _ORE: Final = [BY_NAME[name] for name, *_ in ORES]
 _FACES: Final = [(axis, sign) for axis in range(3) for sign in (-1, 1)]
 SHADE_SIDE: Final = 512  # the map of shade, in halves of a metre
 SHADE_M: Final = SHADE_SIDE / 2
+SHADE_MOVES: Final = 12 * STEPS_PER_M  # it goes along every so often: it ends where trees are small, and nobody sees by how much
 
 
 def plain_boxes(low: npt.NDArray[np.floating], high: npt.NDArray[np.floating], layer: int, light: float = 1.0) -> Rows:
@@ -181,17 +176,6 @@ def _drawn(kind: str, n: int) -> tuple[Rows, Rows, Rows]:
     return made[0], made[1], made[2]
 
 
-def _land_under(plants: I64, live: Container[Key]) -> I64:
-    """Which size of land is drawn under each plant: the finest that stands there, or none of these."""
-    level = np.full(len(plants), LEVELS, dtype=np.int64)
-    for each in range(LEVELS - 1, -1, -1):
-        wide = WIDTH_M[each] * STEPS_PER_M
-        there, which = np.unique(plants[:, 0] // wide << 32 | plants[:, 1] // wide, return_inverse=True)
-        stands = np.array([(each, at >> 32, at & 0xFFFFFFFF) in live for at in there.tolist()], dtype=np.bool_)
-        level[stands[which]] = each
-    return level
-
-
 class Woods:
     def __init__(self, ctx: gl.Context, ground: Ground) -> None:
         self._ctx, self._ground = ctx, ground
@@ -235,10 +219,11 @@ class Woods:
         self._cliffs: dict[Name, Told] = {}  # by plot: what each patch of 8 m is, as world/bluffs.py has it, where ore sits, and what juts out
         self._as_of: dict[Name, int] = {}  # and since when it is as it is
         self.as_of = 0  # counts up whenever any of those may have changed
-        self._rows: Rows = np.zeros((0, 4), dtype=np.float32)  # all that may be drawn, by shape
-        self._first: I64 = np.zeros(0, dtype=np.int64)  # where each shape begins in there
-        self._which: I64 = np.zeros(0, dtype=np.int64)  # by row: which of those shapes it is
-        self._plot: I64 = np.zeros(0, dtype=np.int64)  # by row: which plot it stands on
+        self._gatherer, self._found = Gatherer(self._reach), NOTHING
+        self._shaded = (1 << 60, 0)  # where the map of shade was last made
+        self._many_of: npt.NDArray[np.intp] = np.zeros(PARTS, dtype=np.intp)  # how many there are of each shape at each distance
+        self._room, self._end = np.zeros((PARTS, 2), dtype=np.int64), 0  # where the rows of each begin, and how many fit in there
+        self._rooms: npt.NDArray[np.intp] = np.zeros(0, dtype=np.intp)  # those that have any
         self._balls: tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]] = np.zeros((0, 3)), np.zeros(0)  # by plot: middle and reach of all that stands there
         self._sight = Sight()
         self._seen: npt.NDArray[np.bool_] = np.zeros(0, dtype=np.bool_)  # the plots that were in sight when the card was last told
@@ -328,7 +313,7 @@ class Woods:
         reach = BELOW_M if what[0] else FAR_M
         return max(abs(what[1] - self._middle[0]), abs(what[2] - self._middle[1])) <= math.ceil(reach / PLOT_M) + 1
 
-    def update(self, x: int, y: int, height_m: float, live: Container[Key], speed_m: float = 0.0) -> None:
+    def update(self, x: int, y: int, height_m: float, live: Collection[Key], speed_m: float = 0.0) -> None:
         """Have what grows round here worked out, a few plots at a time, and gather what is to be drawn.
 
         `live` is the land that stands. Everything is put on the ground as it is drawn there.
@@ -387,67 +372,62 @@ class Woods:
                 self._cliffs.pop(what[1:], None)
                 self._as_of.pop(what[1:], None)
 
-    def _in_reach(self, what: What, rows: I64, x: int, y: int) -> I64:
-        """What may be seen of a plot from here: nearly all there is on it is small, and most plots are too far off for that."""
-        half = 1 << PLOT_BITS - 1
-        off = (max(abs((at << PLOT_BITS) + half - here) - half, 0) / STEPS_PER_M for at, here in zip(what[1:], (x, y), strict=True))
-        far = math.hypot(*off)
-        return rows if far < SMALL_M else rows[REACHES[rows[:, 5]] > far]
-
-    def _gather(self, x: int, y: int, live: Container[Key]) -> None:
-        self._stale, self._resettled, self._anchor, self._count = False, False, (x, y), 0
+    def _gather(self, x: int, y: int, live: Collection[Key]) -> None:
+        anew, self._stale, self._resettled, self._anchor, self._count = self._stale, False, False, (x, y), 0
         if not self._plots:
             return
-        parts = [self._in_reach(what, rows, x, y) for what, (rows, _, _) in self._plots.items()]
-        all_of = np.concatenate(parts)
-        dx, dy = (all_of[:, 0] - x) / STEPS_PER_M, (all_of[:, 1] - y) / STEPS_PER_M
-        plot = np.repeat(np.arange(len(self._plots), dtype=np.int64), [len(rows) for rows in parts])
-        far = np.hypot(dx, dy)
-        seen = (all_of[:, 6] > 0) & (far < REACHES[all_of[:, 5]]) & ~np.isin(all_of[:, 3] // SHAPES, _CLIFFS)
-        all_of, dx, dy, far, plot = all_of[seen], dx[seen], dy[seen], far[seen], plot[seen]
-        level = _land_under(all_of, live)  # of these alone: looking up the land is the dearest part of it
-        seen = level < np.where(all_of[:, 5] > 0, LEVELS, 1)
-        all_of, dx, dy, far, level, plot = all_of[seen], dx[seen], dy[seen], far[seen], level[seen], plot[seen]
-        foot = np.choose(level, [all_of[:, 2], *(all_of[:, STANDS + each] for each in range(1, LEVELS))])
-        self._shade(all_of[far < SHADE_M / 2 + 12], x, y)
-        hangs = all_of[all_of[:, 3] // SHAPES == _LANTERN]
-        self.lanterns = [(int(row[0]), int(row[1]), int(row[2]) + 9 * STEPS_PER_M // 5) for row in hangs]
-        part = all_of[:, 3] * 3 + (far > NEAR_M) + ((far > MIDDLE_M) & (all_of[:, 5] != 2))  # large rocks are as plain in the middle as far off
-        order = np.argsort(part, kind="stable")
-        # The height is kept in whole steps from a round number, so that a float can hold it.
-        self._base = int(foot[0]) if len(all_of) else 0
-        place = np.column_stack([dx, dy, (foot - self._base) / STEPS_PER_M])
-        spots = np.column_stack([place, all_of[:, 4]])[order].astype(np.float32)
-        kinds, first, many = np.unique(part[order], return_index=True, return_counts=True)
-        orders = np.column_stack([self._part[kinds, 1], many, self._part[kinds, 0], first])
-        if self._spots.size < spots.nbytes:
-            self._spots.release()
-            self._spots = self._ctx.buffer(reserve=spots.nbytes * 2, dynamic=True)
-            self._vao.release()
-            self._vao = self._arrange()
-        if len(spots):
-            self._vao.orders(orders)
-            begins = np.flatnonzero(np.diff(plot, prepend=-1)).astype(np.intp)  # they still stand plot by plot
-            low, high = np.minimum.reduceat(place, begins), np.maximum.reduceat(place, begins)
-            self._balls = (low + high) / 2, np.linalg.norm(high - low, axis=1) / 2 + np.maximum.reduceat(self._reach[part], begins)
-            self._rows, self._first = spots, first
-            self._which, self._plot = np.repeat(np.arange(len(kinds), dtype=np.int64), many), np.cumsum(np.diff(plot, prepend=plot[0]) > 0, dtype=np.int64)[order]
-            self._seen = np.zeros(0, dtype=np.bool_)  # it has been told nothing of these yet
-            self._sight.forget()
-        self._count = len(orders)
+        found = self._gatherer.gather({what: held[0] for what, held in self._plots.items()}, x, y, live, SHADE_M / 2 + 12)
+        if anew or max(abs(x - self._shaded[0]), abs(y - self._shaded[1])) > SHADE_MOVES:
+            self._shaded = x, y
+            self._shade(found.shading, x, y)
+        self.lanterns = [(int(row[0]), int(row[1]), int(row[2]) + 9 * STEPS_PER_M // 5) for row in found.hangs]
+        self._base, self._found = found.base, found
+        if not len(found.spots):
+            return
+        self._many_of = np.bincount(found.part, minlength=PARTS)
+        self._arrange_rooms()
+        self._balls = (found.low + found.high) / 2, np.linalg.norm(found.high - found.low, axis=1) / 2 + found.reach
+        self._seen = np.zeros(0, dtype=np.bool_)  # it has been told nothing of these yet
+        self._sight.forget()
+        self._count = len(self._rooms)
+
+    def _arrange_rooms(self) -> None:
+        """Every shape has a place of its own among the rows, with room for more of it. So for most steps nothing has to be made on the card: it takes longer over that
+        than all the rest of this."""
+        first, room = self._room[:, 0], self._room[:, 1]
+        short = np.flatnonzero(self._many_of > room)
+        if not len(short):
+            return
+        wants = self._many_of[short] * 3 // 2 + 16
+        begins = self._end + np.cumsum(wants) - wants
+        if int(begins[-1] + wants[-1]) * 16 > self._spots.size or self._end > 4 * len(self._found.spots) + 20_000:  # all of them anew
+            self._room[:] = 0
+            short = np.flatnonzero(self._many_of)
+            wants = self._many_of[short] * 3 // 2 + 16
+            begins = np.cumsum(wants) - wants
+            size = int(wants.sum()) * 16
+            if self._spots.size < size:
+                self._spots.release()
+                self._spots = self._ctx.buffer(reserve=size * 2, dynamic=True)
+                self._vao.release()
+                self._vao = self._arrange()
+        first[short], room[short] = begins, wants
+        self._end = int(begins[-1] + wants[-1])
+        self._rooms = np.flatnonzero(room)
+        self._vao.orders(np.column_stack([self._part[self._rooms, 1], room[self._rooms], self._part[self._rooms, 0], first[self._rooms]]))
 
     def _turn(self, seen: npt.NDArray[np.bool_]) -> None:
         """Tell the card what stands on the plots in sight. Each shape keeps its place among the rows, and has those to be drawn first."""
         if np.array_equal(seen, self._seen):
             return
-        kept = seen[self._plot]
-        rows, which = self._rows[kept], self._which[kept]
-        many = np.bincount(which, minlength=len(self._first))
+        kept = seen[self._found.plot]
+        rows, part = self._found.spots[kept], self._found.part[kept]
+        many = np.bincount(part, minlength=PARTS)
         if len(rows):
-            page = self._rows.copy()
-            page[(self._first - np.cumsum(many) + many)[which] + np.arange(len(rows), dtype=np.int64)] = rows
+            page = np.zeros((self._end, 4), dtype=np.float32)
+            page[(self._room[:, 0] - np.cumsum(many) + many)[part] + np.arange(len(rows), dtype=np.int64)] = rows
             self._spots.write(page.tobytes())
-        self._seen, self._many = seen, many.tolist()
+        self._seen, self._many = seen, many[self._rooms].tolist()
 
     def _stamp(self, kind: int, n: int, turn: int) -> tuple[int, int, npt.NDArray[np.uint8]]:
         """The shade under a shape, seen from the sun, which stands high in the south-west: dark by the bushel."""
@@ -473,7 +453,7 @@ class Woods:
         page = np.zeros((SHADE_SIDE + 128, SHADE_SIDE + 128), dtype=np.uint8)
         for px, py, _, shape, turn, tree in plants[:, :6].tolist():
             kind, n = divmod(shape, SHAPES)
-            if tree != 1 or KINDS[kind].name == "cactus":
+            if tree != 1:
                 continue
             left, below, stamp = self._stamp(kind, n, turn)
             i, j = (py >> 9) - corner_y + below + 64, (px >> 9) - corner_x + left + 64
