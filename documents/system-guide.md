@@ -14,7 +14,7 @@ What follows the command skips that page:
 | Add | To |
 |---|---|
 | `--survival` | play survival |
-| `--start 3` | begin at another of the six starts, if you are new there |
+| `--start 3` | begin at another of the six starts, if you are new there. 7 is the valley, in a world of your own |
 | `--join 100.64.0.7 --name Joe` | go straight to someone's server. `--password` if it has one |
 | `--dev` | be the admin: see *The admin*. The rest of this table with a star needs it |
 | `--fresh` * | begin a new world, and yourself with it |
@@ -111,6 +111,8 @@ To test how something is *earned*, `anew` first and leave the rest alone.
 and how hard that country is: green for anyone, red for level 30 and up. **Nobody is kept out of anywhere.** The levels are only advice.
 
 Except for the first two, the starts are months of running apart, and there are no portals. To play with a friend, begin where they did, or across the water.
+
+**The seventh place is a valley.** It lies by a lake 64 km across, with snow mountains on every side, most of them over 10 km high, and no way out below 11 km. The shore is forest, with trees cleared away where you come in. Grass and its rabbits begin within two kilometres, and the wide meadows are up on the cliff behind you. You can begin there in a world of your own. A server may have it as its only start, and then everybody lives round the lake.
 
 ## The land
 

@@ -49,6 +49,7 @@ from .heavens import MORNING, until
 from .guardians import LEGEND, TOP, Oath, answer, legend, low, settle
 from .guardians import guardians as guardians_of
 from .life import KEPT, Life, POINT, born
+from .lots import RINGS
 from .magic import Burst, Cast
 from .nearby import Nearby
 from .planet import apart, home
@@ -408,6 +409,8 @@ class Welcome:
     homes: tuple[tuple[int, int], ...] = ()  # the starts round which everybody has land: see lots.py
     lots: tuple[Lot, ...] = ()
     razed: tuple[int, ...] = ()  # what those began with and is not there now. `works` has none of what still is as it was
+    rings: int = RINGS  # how far out from a start homes go
+    cleared: tuple[tuple[int, int], ...] = ()  # starts round which no tree grows
 
 
 class Post(Protocol):
@@ -636,7 +639,7 @@ class Server:
     def __init__(self, ground: Ground, clock: Callable[[], float] = time.perf_counter,
                  store: Store | None = None, wild: Wild | None = None, dev: bool = False,
                  admins: Sequence[str] = (), survival: bool = False, pvp: bool = True,
-                 stepper: Stepper = step, homes: tuple[tuple[int, int], ...] = ()) -> None:
+                 stepper: Stepper = step, homes: tuple[tuple[int, int], ...] = (), rings: int = RINGS) -> None:
         """With `dev`, everyone who joins is an admin: see admin.py. Otherwise only those named are. Round `homes` everybody gets land of their own: see lots.py."""
         self.wild, self._dev, self._admins = wild, dev, {name.lower() for name in admins}
         self._survival, self.pvp = survival, pvp
@@ -665,7 +668,7 @@ class Server:
         for work in store.works() if store else ():
             ground.works.put(work.number, work)
         if homes:
-            ground.lots.starts, ground.lots.gone = homes, store.razed() if store else set()
+            ground.lots.starts, ground.lots.rings, ground.lots.gone = homes, rings, store.razed() if store else set()
             for lot in store.lots() if store else ():
                 if lot.start < len(homes):
                     ground.lots.put(lot, None)
@@ -769,7 +772,7 @@ class Server:
         self._everyone(self._intro(number), but=number)
         begun = self._begun()
         return Welcome(number, first, Body(*astuple(body)), life, tuple(self.news), admin, self.pvp, mark(name), self.built(begun), tuple(self._ground.taken), Clock(self.since, self.omen), self._ground.commons, tuple(self._ground.resting.values()),
-                       self._ground.lots.starts, tuple(self._ground.lots.all.values()), tuple(number for number in begun if number not in self._ground.works.all))
+                       self._ground.lots.starts, tuple(self._ground.lots.all.values()), tuple(number for number in begun if number not in self._ground.works.all), self._ground.lots.rings, self._ground.lots.cleared)
 
     def _land_for(self, name: str, body: Body) -> Lot | None:
         """The home of somebody who comes in: the one they have, or else the nearest that is free. Nothing where there are none, or no more."""
@@ -2131,7 +2134,8 @@ def arrive(welcome: Welcome, ground: Ground) -> Person:
         ground.works.put(work.number, work)
     ground.taken |= set(welcome.taken)
     ground.commons = tuple(welcome.commons)
-    ground.lots.starts, ground.lots.gone = tuple(welcome.homes), set(welcome.razed)
+    ground.lots.starts, ground.lots.rings, ground.lots.gone = tuple(welcome.homes), welcome.rings, set(welcome.razed)
+    ground.lots.cleared = tuple(welcome.cleared)
     for lot in welcome.lots:
         ground.lots.put(lot, None)
     for rest in welcome.resting:

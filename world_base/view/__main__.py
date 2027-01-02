@@ -67,7 +67,8 @@ from ..world.rides import (ABOARD, IN_BLIMP, IN_BOAT, ON_ENGINE, OVER, alight, b
 from ..world.ring import FACE_STEPS, QUAD_BITS, STEPS_PER_M
 from ..world.quests import QUESTS, current, waiting
 from ..world.runner import BROWSER, SisterRunner, aside
-from ..world.starts import starts
+from ..world.starts import Start
+from ..world.valleys import places, told
 from ..world.store import SAVES, Store, TooNew, put_aside
 from ..world.stream import Streamer
 from ..world.surface import U64, Patch
@@ -177,6 +178,7 @@ class Game:
         self.streamer = Streamer(SEED, SisterRunner[tuple[Patch, U64]]("generate"), None)
         self.bedrock: bool | None = None  # whether the card lays the base of the land. Not known yet
         self.server: Server | None = None
+        self.starts = places(SEED, SAVES)
         if arrived:
             _, self.me, self.link = arrived
         elif join:
@@ -195,7 +197,7 @@ class Game:
     def _begin(self, at: str | None, throwaway: bool, species: str | None, dev: bool, lag: float, survival: bool) -> None:
         """A world of our own. The server is in here with us, but only packets pass between the two."""
         store = Store(SEED, None if throwaway else own_world(survival))
-        begin = starts(SEED, SAVES)[self.place]
+        begin = self._first()
         self._await((begin.x, begin.y))
         start = self._start(at or "home")
         known = store.find("player")
@@ -208,6 +210,7 @@ class Game:
             store.leave("player", start if at else body, life)
         self._await(*([(known[0].x, known[0].y)] if known and not at else []), (start.x, start.y))
         land = self.ground.twin(SisterRunner[Hewn]("rock"))
+        land.lots.cleared = ((self.starts[-1].x, self.starts[-1].y),)  # the valley, whether we began there or not
         self.server = Server(land, store=store, wild=Wild(land, scouts=SisterRunner[Cell]("scout"), paths=SisterRunner[None]("path")), dev=dev, survival=survival)
         self.me, self.link = enter(self.server, start, self.ground, lag)
 
@@ -285,7 +288,7 @@ class Game:
         self.fire = Fire(self.ctx)
         self.bomb = 0  # which kind of charge the hand goes for
         self.totem = totems.WARD  # and which totem
-        self.starts = starts(SEED, SAVES)
+        self.starts = told(SEED, SAVES, self.ground.commons)
         self.stuns = 0  # how often that was explained
         self.warned: set[str] = set()  # and what else was, once
         self.flames: list[Flame] = []  # our own, flown here so they leave the hand at once
@@ -307,6 +310,13 @@ class Game:
             self.yaw, self.pitch = max((math.tau * i / 32 for i in range(32)), key=rise), 0.0
         elif at == "edge":  # which lies east
             self.yaw = math.pi / 2
+        elif self.ground.lots.glade(start.x, start.y):  # face the lake
+            def wet(turn: float) -> int:
+                spots = [(start.x + round(math.sin(turn) * far * STEPS_PER_M), start.y + round(math.cos(turn) * far * STEPS_PER_M)) for far in range(50, 801, 50)]
+                return sum(self.ground.water(*spot) > self.ground.height(*spot) for spot in spots)
+            most = [wet(math.tau * i / 32) for i in range(32)]
+            best = [i for i, each in enumerate(most) if each == max(most)]
+            self.yaw, self.pitch = math.atan2(sum(math.sin(math.tau * i / 32) for i in best), sum(math.cos(math.tau * i / 32) for i in best)), 0.05
         aloft = self.me.admin and not self.me.life.riding and self.body.z - self.ground.top(self.body.x, self.body.y) > 3 * STEPS_PER_M
         self.fly, self.levels = aloft, False
         self.liked = 0  # the light they chose last, by its number in lights.py
@@ -317,10 +327,14 @@ class Game:
         self.dip = 0.0  # how far the eye still lags behind a stepped-up body
         self.mouse: tuple[float, float] = glfw.get_cursor_pos(self.window)
 
+    def _first(self) -> Start:
+        """Where we begin, or began. A server with one start puts everybody there, whatever they chose."""
+        return self.starts[self.place if self.place < len(self.starts) else 0]
+
     def _start(self, at: str, x: int = -1, y: int = -1) -> Body:
         """Somewhere to begin: on our feet at home or in a cave, in the air over anywhere else."""
         if at not in ("cave", "mine") or x < 0:  # a cave near home, or near wherever we are
-            begin = starts(SEED, SAVES)[self.place]
+            begin = self._first()
             x, y = begin.x, begin.y
         middle, last = FACE_STEPS // 2, FACE_STEPS - 1
         if at == "cave":
@@ -769,10 +783,13 @@ class Game:
             at = self._start(name, x, y)
             return at.x, at.y, at.z - self.ground.top(at.x, at.y)
         if name.startswith("start"):
-            places = starts(SEED, SAVES)
+            every = places(SEED, SAVES)
             number = name.removeprefix("start").strip() or "1"
-            begin = places[int(number) - 1] if number.isdigit() and 0 < int(number) <= len(places) else None
+            begin = every[int(number) - 1] if number.isdigit() and 0 < int(number) <= len(every) else None
             return (begin.x, begin.y, 0) if begin else None
+        if name == "valley":
+            begin = places(SEED, SAVES)[-1]
+            return begin.x, begin.y, 0
         if name == "cavern":
             spot = self.ground.field.caves.nearest_cavern(x, y)
             return (*spot[:2], spot[2] - self.ground.top(*spot[:2])) if spot else None
@@ -2207,7 +2224,7 @@ def main() -> None:
     asked.add_argument("--password", default="")
     asked.add_argument("--fresh", action="store_true")
     asked.add_argument("--survival", action="store_true")
-    asked.add_argument("--start", type=int, choices=range(1, 7), default=1, help="where someone new begins, as numbered on the map")
+    asked.add_argument("--start", type=int, choices=range(1, 8), default=1, help="where someone new begins, as numbered on the map. 7 is the valley, in a world of our own")
     options = asked.parse_args()
     if not options.dev and not options.join and (options.at or options.species or options.fresh):
         asked.error("--at, --species and --fresh are for an admin: add --dev")

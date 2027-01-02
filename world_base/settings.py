@@ -87,6 +87,7 @@ class Settings:
     survival: bool = _is(False, _switch, "nothing is given, and nobody says what there is. It is a world of its own, beside the other one", part="What kind of world")
     peaceful: bool = _is(False, _switch, "players cannot hurt each other. Without it they can, but not within 100 m of home")
     homes: bool = _is(True, _switch, "everybody gets a square kilometre near a start, with a house on it, that nobody else can change")
+    valley: bool = _is(False, _switch, "everybody begins at one place, by a lake in a valley closed in by mountains, and not at one of six. It is a world of its own, beside the others")
     public: str = _is("", _words, "be on the list of servers, by this name. Everyone who looks at it sees the address", called="NAME", part="How it is found")
     about: str = _is("", _words, "a line about it, for that list", called="WORDS", live=True)
     web: str = _is("", _web, "the name by which a tunnel brings people here, like play.example.com. Then this server listens to this machine alone, and looks at no address on its list", called="NAME")
@@ -106,6 +107,14 @@ class Settings:
 
 
 USUAL: Final = Settings()
+
+
+def folder_of(survival: bool, valley: bool) -> str:
+    """Where beside the worlds of our own this one is kept."""
+    return "hosted" + "-survival" * survival + "-valley" * valley
+
+
+FOLDERS: Final = tuple(folder_of(survival, valley) for survival in (True, False) for valley in (False, True))
 _ABOUT: Final[dict[str, Mapping[str, Any]]] = {each.name.replace("_", "-"): each.metadata for each in fields(Settings)}
 LIVE: Final = tuple(name for name, about in _ABOUT.items() if about["live"])
 

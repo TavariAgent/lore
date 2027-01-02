@@ -29,14 +29,14 @@ from pathlib import Path
 from typing import Any, Final
 
 from .release import called, page_of
-from .settings import FILE, LIVE, Settings, add_flags, all_of, change, clash, given, made_of, read, shown
+from .settings import FILE, LIVE, Settings, add_flags, all_of, change, clash, folder_of, given, made_of, read, shown
 from .world.bluffs import Hewn
 from .world.body import Body
 from .world.confirm import Server
 from .world.creatures import Wild
 from .world.fluids import quickest
 from .world.ground import Ground
-from .world import bluffs, pia, rivers, waters
+from .world import bluffs, lots, pia, rivers, valleys, waters
 from .world.lists import Directory, Teller
 from .world.net import PORT, VERSION, Host
 from .world.nests import Cell
@@ -54,12 +54,16 @@ OURS: Final = "# where this server is now"  # ends our line on a signpost
 
 
 def open_host(seed: int = SEED, bind: str = "", port: int = PORT, password: str = "", admins: tuple[str, ...] = (), most: int = 32,
-              keep: bool = True, dev: bool = False, survival: bool = False, pvp: bool = True, warp: bool = False, homes: bool = True) -> Host:
+              keep: bool = True, dev: bool = False, survival: bool = False, pvp: bool = True, warp: bool = False, homes: bool = True,
+              valley: bool = False) -> Host:
     rivers.FOLDER[0] = rivers.FOLDER[0] or SAVES / "rivers"
-    store = Store(seed, SAVES / ("hosted-survival" if survival else "hosted") if keep else None)
+    store = Store(seed, SAVES / folder_of(survival, valley) if keep else None)
     bluffs.ready()
     land = Ground(seed, hewers=SisterRunner[Hewn]("rock"))
-    places = starts(seed, SAVES)
+    places = (valleys.valley(seed, SAVES),) if valley else starts(seed, SAVES)
+
+    if valley:
+        land.lots.cleared = tuple((each.x, each.y) for each in places)
 
     def start(place: int) -> Body:
         """Round the place they chose, so that nobody stands inside anybody."""
@@ -69,7 +73,8 @@ def open_host(seed: int = SEED, bind: str = "", port: int = PORT, password: str 
         return Body(x + east, y + north, land.height(x + east, y + north))
 
     round_about = tuple((each.x, each.y) for each in places)
-    server = Server(land, store=store, wild=Wild(land, scouts=SisterRunner[Cell]("scout")), dev=dev, admins=admins, survival=survival, pvp=pvp, stepper=quickest(warp), homes=round_about if homes else ())
+    server = Server(land, store=store, wild=Wild(land, scouts=SisterRunner[Cell]("scout")), dev=dev, admins=admins, survival=survival, pvp=pvp, stepper=quickest(warp), homes=round_about if homes else (),
+                    rings=valleys.RINGS if valley else lots.RINGS)
     server.haven = land.commons = round_about
     host = Host(server, store, bind, port, password, most, start)
     host.about = replace(host.about, survival=survival, pvp=pvp)
@@ -216,7 +221,7 @@ def main() -> None:
     known_as = f"wss://{now.web}" if now.web else ""
     try:
         host = open_host(bind=now.bind or ("127.0.0.1" if known_as else ""), port=now.port, password=now.password, admins=now.admin, most=now.players,
-                         keep=not options.throwaway, survival=now.survival, pvp=not now.peaceful, warp=now.warp, homes=now.homes)
+                         keep=not options.throwaway, survival=now.survival, pvp=not now.peaceful, warp=now.warp, homes=now.homes, valley=now.valley)
     except (Unsafe, TooNew) as why:
         sys.exit(f"[lore] {why}")
     if where and not where.exists() and not flags:
@@ -253,7 +258,7 @@ def main() -> None:
         for line in sys.stdin or ():  # without a window there is nothing to hear
             typed.put(line.strip())
 
-    beside = SAVES / ("hosted-survival" if now.survival else "hosted")
+    beside = SAVES / folder_of(now.survival, now.valley)
 
     def look() -> None:
         while True:

@@ -7,7 +7,7 @@ from world_base.world.ground import Ground
 from world_base.world.planet import face_of
 from world_base.world.ring import FACE_QUADS, QUAD_BITS
 from world_base.world.ring import STEPS_PER_M as M
-from world_base.world.starts import LEVELS, RINGS_M, SHIPPED, _file, _rings, keep, kinds, round_about, starts
+from world_base.world.starts import LEVELS, RINGS_M, SHIPPED, _file, keep, kinds, rings, round_about, starts
 
 SEED = 2026
 SIX = starts(SEED)
@@ -18,7 +18,7 @@ def test_the_starts_that_come_with_the_game_are_of_this_land():
     assert _file(SEED, SHIPPED).exists()
     assert face_of(SIX[0].x) == face_of(SIX[1].x) == 0
     for each in SIX:
-        assert each.rings == _rings(SEED, each.x, each.y)
+        assert each.rings == rings(SEED, each.x, each.y)
 
 
 def _over_the_sea(seed, one, other):

@@ -428,11 +428,16 @@ class Ground:
         """Is it still there? It may be taken, or have had the ground dug from under it."""
         if plant.root is not None:
             return plant.name not in self.taken and not self.field.gone(*plant.root)
-        if self.lots.all and self.lots.yard(plant.x, plant.y):
+        if self._cleared(plant):
             return False
         if plant.name in self.taken or self.broken(plant.x, plant.y) and self.field.gone(plant.x, plant.y, plant.z - STEPS_PER_M // 4):
             return False
         return KINDS[plant.kind].name not in CLIFFS or not self._mouth(plant)
+
+    def _cleared(self, plant: Plant) -> bool:
+        """Does it give way to somebody's yard, or a tree to the clearing at a start?"""
+        lots = self.lots
+        return bool(lots.all) and lots.yard(plant.x, plant.y) or bool(lots.cleared) and plant.is_tree and lots.glade(plant.x, plant.y)
 
     def _mouth(self, plant: Plant) -> bool:
         """Would this rock hang over a hole, like the way into a cave or a mine? It is not to close one."""
@@ -474,7 +479,7 @@ class Ground:
 
     def meddled(self, plant: Plant) -> bool:
         """Was it taken, or was anything dug in its column? If not, it stands or hangs as it always did."""
-        return plant.name in self.taken or bool(self.lots.all) and self.lots.yard(plant.x, plant.y) or self.field.dug(*(plant.root or (plant.x, plant.y))[:2])
+        return plant.name in self.taken or self._cleared(plant) or self.field.dug(*(plant.root or (plant.x, plant.y))[:2])
 
     def veins_near(self, x: int, y: int, z: int, reach: int) -> list[Plant]:
         """Those within reach of somebody underground."""

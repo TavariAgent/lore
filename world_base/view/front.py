@@ -19,9 +19,10 @@ from ..world import lists, safe
 from ..world.lists import Row
 from ..world.net import PORT, VERSION
 from ..world.planet import face_of
-from ..world.starts import Start, starts
+from ..world.starts import SIX, Start
 from ..world.store import SAVES
 from ..world.text import NAMES, fair_name
+from ..world.valleys import places
 from . import gl
 from .board import FAINT, GOLD, INK, Board, Column, Entry
 from .chart import country, marked
@@ -115,6 +116,7 @@ class Front:
         self._maps: dict[int, tuple[Image.Image, ...]] = {}  # the planet with one start marked, and the country round that one
         self._drawing = -1
         self._finder: Finder | None = None  # while the page with the servers is open
+        self._valley = False  # does everybody begin at one place in what we host?
         self._open = 0  # is what we host for everyone to find? One of `OPEN`
 
     def ask(self) -> Choice | None:
@@ -167,11 +169,13 @@ class Front:
             Column("With others", 1.0, (
                 Entry("Find a server", size=22, ink=GOLD, do=self._find), Entry("Who is out there, and who is on.", ink=FAINT, size=14), Entry(""),
                 *field("address"), *field("password"),
-                Entry("If I am new there, I begin at", right=self._places[self._place].name if self._places else "the first start", size=14,
+                Entry("If I am new there, I begin at", right=self._places[self._place if self._place < SIX else 0].name if self._places else "the first start", size=14,
                       do=partial(self._where, Choice(join="?"))), Entry(""),
                 Entry("Join", size=22, ink=GOLD, do=partial(self._join, False)),
                 Entry("The address of whoever hosts it.", ink=FAINT, size=14), Entry(""),
                 Entry("Host the tutorial, and join it", size=17, do=partial(self._host, False)), Entry("Host survival, and join it", size=17, do=partial(self._host, True)),
+                Entry("All begin in one valley", right="yes" if self._valley else "no", size=14, do=self._one, on=self._valley),
+                Entry("By a lake with mountains all round it. That is a world of its own.", ink=FAINT, size=13),
                 Entry("On the list of servers", right=OPEN[self._open][0], size=14, do=self._opens, on=bool(self._open)), Entry(OPEN[self._open][1], ink=FAINT, size=13),
                 Entry("Opens a second window that runs the world, with you as its admin. Type stop in it, and the world stops. "
                       "The password above will be asked of everyone. Without one, whoever can reach this machine can come in.", ink=FAINT, size=14))))
@@ -181,6 +185,9 @@ class Front:
     def _find(self) -> None:
         self._finder, self._at, self._sorry = Finder(), "", ""
         self._board.fresh()
+
+    def _one(self) -> None:
+        self._valley = not self._valley
 
     def _opens(self) -> None:
         self._open = (self._open + 1) % len(OPEN)
@@ -234,7 +241,7 @@ class Front:
         """Another page first: where to begin."""
         self._asking, self._sure, self._at, self._sorry = choice, "", "", ""
         self._board.fresh()
-        self._mark(self._place)
+        self._mark(self._place if self._place < SIX or not choice.join else 0)
 
     def _mark(self, place: int) -> None:
         self._place = place
@@ -242,7 +249,7 @@ class Front:
     def _draw(self, place: int) -> None:
         """Find the starts and draw the maps, to one side: neither may take as long as it likes otherwise."""
         try:
-            self._places = self._places or starts(SEED, SAVES)
+            self._places = self._places or places(SEED, SAVES)
             start = self._places[place]
             self._maps[place] = marked(SEED, self._places, place), *country(SEED, start.x, start.y, tuple((each.x, each.y) for each in self._places))
         except Exception as why:  # it runs to one side, where nobody would hear of it
@@ -262,7 +269,9 @@ class Front:
         if not self._places:
             return (Column("Where to begin", 1.0, (Entry("Unfolding the planet...", ink=FAINT), back)),)
         rows: list[Entry] = []
-        for n, start in enumerate(self._places):
+        for n, start in enumerate(self._places[:SIX] if joining else self._places):
+            if n == SIX:
+                rows.append(Entry("In a valley, closed in on every side", ink=GOLD, size=14))
             rows += [Entry(f"{n + 1}   {start.name}", right=PLACES[face_of(start.x)], size=17, do=partial(self._mark, n), on=n == self._place),
                      Entry("Come at level " + ", ".join(f"{level} {words}" for level, words in zip(start.rings, _RINGS, strict=True)), ink=FAINT, size=12)]
         begin = Entry("Begin here" if not joining else "Begin there", size=22, ink=GOLD, do=self._back if joining else partial(self._go, replace(choice, place=self._place)))
@@ -270,7 +279,8 @@ class Front:
         waiting = Entry("Drawing...", ink=FAINT)
         planet = (Entry("", view=maps[0], seen=seen) if maps else waiting,
                   Entry("The planet has six faces, laid out here as if unfolded. 1 and 2 look at each other over an ocean, about two hours in a rowing boat. The others are months of "
-                        "running apart, and there are no portals: whoever wants to meet begins at the same one, or builds a way.", ink=FAINT, size=13))
+                        "running apart, and there are no portals: whoever wants to meet begins at the same one, or builds a way."
+                        + (" A server may have a single start, and then all begin there." if joining else " 7 lies by a lake with snow mountains all round it."), ink=FAINT, size=13))
         around = (Entry("", view=maps[1], seen=seen), Entry("", view=maps[2], seen=seen), Entry(
             "120 km across. Below, how hard the land is: green for anyone, red for level 30 and up. Nobody is kept out of anywhere.",
             ink=FAINT, size=12)) if maps else (waiting,)
@@ -315,7 +325,7 @@ class Front:
         except safe.Unsafe as why:  # the other window would be gone before anyone could read it
             self._sorry = str(why)
             return
-        order = [_aloud(), "-m", "world_base.host", "--admin", name, *(["--survival"] if survival else [])]
+        order = [_aloud(), "-m", "world_base.host", "--admin", name, *(["--survival"] if survival else []), *(["--valley"] if self._valley else [])]
         if self._open:
             order += ["--public", f"{name}'s world"] + ["--pia"] * (self._open == 2)
         if self._typed["password"]:

@@ -8,6 +8,7 @@ What stands on a lot at first follows from where it is, so it is never sent and 
 """
 
 from collections.abc import Iterator
+from functools import cache
 from typing import TYPE_CHECKING, Final
 
 import numpy as np
@@ -24,9 +25,10 @@ M: Final = STEPS_PER_M
 SIDE: Final = 1024 * M  # of a square
 ROAD: Final = 16 * M  # on each side of it, so between two there is twice that
 DEEP: Final = 512 * M  # how far up and down from the house a lot goes
-RINGS: Final = 8  # of squares that are kept for homes, round each start
+RINGS: Final = 8  # of squares that are kept for homes, round each start. A world with a single one has more of them: see valleys.py
 OPEN: Final = 1  # and how many of those are everyone's
 YARD: Final = 32 * M  # each way from its middle. Nothing grows there by itself
+CLEARING: Final = 200 * M  # each way from a start that is the only one. No tree stands there, so that whoever comes in sees the lake and the mountains
 LEVEL: Final = 4 * M  # no yard is less even than this
 AWAY: Final = 30 * 86400.0  # seconds until a home that nobody ever touched goes to somebody else
 VISIT: Final = 600  # whoever has played for fewer seconds than this only looked in
@@ -34,8 +36,16 @@ AFTER_VISIT: Final = 86400.0  # and their home waits no longer than this. Otherw
 SEEN: Final = 3000 * M  # homes nearer than this are put up on a player's own machine
 _AT_ONCE: Final = 1200 * M  # and nearer than this at once, however many there are
 _CELL: Final = 16  # yards are looked up by squares of 64 m
-SQUARES: Final = tuple(sorted(((i, j) for i in range(-RINGS, RINGS + 1) for j in range(-RINGS, RINGS + 1) if max(abs(i), abs(j)) > OPEN),
-                              key=lambda each: (max(map(abs, each)), each[0] ** 2 + each[1] ** 2, each)))  # the nearest first
+
+
+@cache
+def squares(rings: int) -> tuple[tuple[int, int], ...]:
+    """Those for homes round a start, the nearest first."""
+    return tuple(sorted(((i, j) for i in range(-rings, rings + 1) for j in range(-rings, rings + 1) if max(abs(i), abs(j)) > OPEN),
+                        key=lambda each: (max(map(abs, each)), each[0] ** 2 + each[1] ** 2, each)))
+
+
+SQUARES: Final = squares(RINGS)
 
 
 class Lots:
@@ -43,6 +53,8 @@ class Lots:
 
     def __init__(self) -> None:
         self.starts: tuple[tuple[int, int], ...] = ()  # none, and there are no lots in this world
+        self.rings = RINGS
+        self.cleared: tuple[tuple[int, int], ...] = ()  # starts with a clearing
         self.all: dict[tuple[int, int, int], Lot] = {}
         self.gone: set[int] = set()  # pieces that a home began with, and that somebody took away
         self.put_up: dict[tuple[int, int, int], dict[int, Work]] = {}  # what each home began with, where that is worked out
@@ -64,7 +76,7 @@ class Lots:
         for start, at in enumerate(self.starts):
             east, north = apart(*at, x, y)
             across, along = (east + SIDE // 2) // SIDE, (north + SIDE // 2) // SIDE
-            if max(abs(across), abs(along)) <= RINGS:
+            if max(abs(across), abs(along)) <= self.rings:
                 return start, across, along, SIDE // 2 - max(abs(east - across * SIDE), abs(north - along * SIDE))
         return None
 
@@ -86,6 +98,10 @@ class Lots:
     def of(self, mark: int) -> Lot | None:
         return next((lot for lot in self.all.values() if lot.owner == mark), None)
 
+    def glade(self, x: int, y: int) -> bool:
+        """Is this in the clearing at a start, where no tree grows?"""
+        return any(max(abs(x - at[0]), abs(y - at[1])) < CLEARING for at in self.cleared)
+
     def yard(self, x: int, y: int) -> bool:
         """Is this beside a house, where nothing grows by itself?"""
         return any(max(abs(x - lot.x), abs(y - lot.y)) < YARD for lot in self._yards.get((x >> _CELL, y >> _CELL), ()))
@@ -95,7 +111,7 @@ def free(ground: "Ground", x: int, y: int) -> Iterator[tuple[int, int, int]]:
     """Squares that nobody has, the nearest to this place first: all of those round one start, and then round the next."""
     lots = ground.lots
     for start in sorted(range(len(lots.starts)), key=lambda n: max(map(abs, apart(*lots.starts[n], x, y)))):
-        for across, along in SQUARES:
+        for across, along in squares(lots.rings):
             if (start, across, along) not in lots.all and (start, across, along) not in lots.barren:
                 yield start, across, along
 

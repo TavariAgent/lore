@@ -214,7 +214,7 @@ COMMANDS: Final[dict[str, Command]] = {
                     "A skeleton to fence with, from 1, who can hardly stand, to 10, who hardly misses. Fallen: whoever lies nearest gets up with what is on them.", _duel),
     "pool": Command("pool <5 m> <seconds>", "A pool in front of you, and how long it takes to overflow.", _pool),
     "clear": Command("clear", "No creatures and no pools near.", _plain(admin.CLEAR)),
-    "go": Command("go <place or land>, go <east north up>", "Home, start 3, cave, cavern, mine, giant, lake, great lake, jungle, desert, or so many metres.", _go),
+    "go": Command("go <place or land>, go <east north up>", "Home, start 3, valley, cave, cavern, mine, giant, lake, great lake, jungle, desert, or so many metres.", _go),
     "time": Command("time <midnight, dawn, morning, noon, evening, dusk or night>", "Go on to the next time it is that late here.", _time),
     "weather": Command("weather <clear, cloudy, rain, storm, toxic or own> <600 seconds>", "What the sky does for some kilometres round you. Own lets it go its own way.", _weather),
     "anew": Command("anew <species>", "Start this life over.", _anew),

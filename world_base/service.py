@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Final
 
 from .release import called
-from .settings import FILE, LIVE, change, clash, from_flags, made_of, read, shown, take
+from .settings import FILE, FOLDERS, LIVE, change, clash, folder_of, from_flags, made_of, read, shown, take
 from .world.store import SAVES
 
 ROOT: Final = Path(__file__).parents[1]
@@ -54,12 +54,13 @@ def folder(flags: list[str]) -> Path:
         said = read(SAVES / FILE)[0]
     except FileNotFoundError:
         said = {}
-    return SAVES / ("hosted-survival" if made_of(said | (from_flags(flags) if flags else {})).survival else "hosted")
+    now = made_of(said | (from_flags(flags) if flags else {}))
+    return SAVES / folder_of(now.survival, now.valley)
 
 
 def running() -> Path | None:
     """The folder of the one that runs. Not the one that the file means: somebody may have changed that since."""
-    return next((each for each in (SAVES / "hosted-survival", SAVES / "hosted") if alive(each)), None)
+    return next((each for each in (SAVES / name for name in FOLDERS) if alive(each)), None)
 
 
 def script(python: str, windows: bool = WINDOWS) -> str:

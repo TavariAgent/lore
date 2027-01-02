@@ -8,7 +8,7 @@ Three ways, from the smallest to the most open. In all of them you start it with
 | friends over a VPN | `--admin YourName --bind <the address the VPN gave you>` |
 | everyone | `--survival --admin YourName --public "The name of your server"`, and one of the ways out below |
 
-Stop a server by typing `stop`. Then everything is written down. It lives in `world_saves/hosted` (tutorial) or `world_saves/hosted-survival`: **copy that folder now and then.** In it, `server.key` is what makes this server the one people know. Give it
+Stop a server by typing `stop`. Then everything is written down. It lives in `world_saves/hosted` (tutorial) or `world_saves/hosted-survival`, with `-valley` after it if all begin in the valley: **copy that folder now and then.** In it, `server.key` is what makes this server the one people know. Give it
 to nobody, and do not lose it: with a new one, every name on the server is free for whoever comes first.
 
 `world_saves` lies beside the game. To have it somewhere else, say where in the environment variable `LORE_SAVES`. A world that a newer release has played in is not opened by an older one, so copy it before you update if you may want to go back.
@@ -161,6 +161,7 @@ Each setting is also a flag of the same name. What is yes or no is only named, a
 |---|---|
 | `--survival` | nothing is given |
 | `--peaceful` | players cannot hurt each other. Without it they can, but not within 100 m of a start |
+| `--valley` | everybody begins at one place, by a lake in a valley closed in by mountains, and not at one of six. Homes lie round it, for some 500 people. It is a world of its own: the one from before waits until you turn this off |
 | `--no-homes` | nobody gets land of their own. Without it everybody has a square kilometre near a start that nobody else can change |
 | `--admin NAME` | may type orders in the game. Say it again for more. While it runs: type `admin NAME` |
 | `--password` | asked of everyone |

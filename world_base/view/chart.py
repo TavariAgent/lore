@@ -153,6 +153,9 @@ def _around(seed: int, x: int, y: int, reach_m: int, across: int) -> Image.Image
 
 
 if __name__ == "__main__":  # after the land has changed: python -m world_base.view.chart, and commit what it writes
+    from ..world import valleys
     from ..world.starts import find_starts, keep
     draw_planet(2026).save(_kept(2026))
     keep(2026, find_starts(2026), SHIPPED)
+    if found := valleys.find(2026):
+        keep(2026, (found,), SHIPPED, valleys.KIND, valleys.RULE)

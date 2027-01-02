@@ -2,6 +2,15 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.39
+
+- **A valley to begin in.** With `valley = yes` in `server.properties`, or `--valley`, a server has one start in place of six: on the shore of a lake 64 km across, in a valley some 320 km wide that snow mountains close in on every side. Nearly all of them stand over 10 km above the water, and the lowest way out is 11 km up. No river leaves it.
+- **The first thing to see is the lake.** For 200 m each way from that start no tree stands, and one looks at the water on coming in.
+- **Homes lie round that one start** twice as far out as round one of the six, and there is room for some 500.
+- **It is a world of its own.** It is kept in `hosted-valley` or `hosted-survival-valley`, so a server that had another world before still has it, and gets it back with `valley = no`.
+- **In a world of one's own it is the seventh place to begin,** or `--start 7`. `go valley` brings an admin there. Whoever hosts from the first page can choose it there too.
+- The six starts are as they were.
+
 ## 0.4.38
 
 - **Rivers.** From a pool in the heart of every giant two to eight of them run down the lowest way there is, meet, and end in a sea. They are 700 m wide on the plains at least, and 14 km at most. What stands in their way is cut through, so there are **canyons** with green floors.

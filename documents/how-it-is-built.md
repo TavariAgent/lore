@@ -177,6 +177,10 @@ Nobody but an admin puts anything down there: `crafts.may_build` says so, to the
 seed, and the picture of the planet, come with the game in `world_assets/world_maps`. **After changing the land**, raise `GENERATOR_VERSION` and run
 `python -m world_base.view.chart` to make them again. A test fails until you do.
 
+`valleys.py` finds a single start for everybody, as an offer beside the six (`open_host(valley=True)`). Nothing is changed in the land for it: a valley that is closed by more than 1,200 m ends its rivers in a great lake, so there are many. It looks at the lakes of the countries round the middle of face 0, the nearest first: how high nine tenths of the wall stand, how much of the land round each shore is good for homes, whether there is a way out below 1,000 m over the water (`rivers.drained`, asked from the lake outward, on carved land), and then for the door. That one wants even ground 64 to 190 m from the water, nothing wild within 600 m, and the lowest grass within 2 km. Where there is no such door it may lie farther off. Ours comes with the game as `valley_2026_v9_1.json`. Another world needs up to 40 seconds, and if it has none, its valley is the first of the six.
+
+What is different in such a world goes over in `Welcome`: `rings`, since homes go 16 squares out and not 8, and `cleared`, round which `Ground._cleared` lets no tree stand for 200 m. A client knows from `commons` where people begin (`valleys.told`).
+
 `coasts.py` finds the two. From afar, one spot every 4 km, it lays the shore over itself, moved 28 to 88 km in 24 directions, and keeps what has only sea between. Each end is then gone over closely: a door on grass, at most 7 km from the water, with land for homes on at least 55% round it. A line from door to door has to cross 15 km of open water in one piece. It has to be an ocean: half of all within 48 km of its middle is sea, and nobody gets round it over land in 200 km. If there is no such pair nearby it looks farther out, up to some 14,000 km, eight areas at a time, and without any there is one start on each face, as before. `RULE` goes up when starts are chosen in another way, since they are kept in a file.
 
 `LEVELS` says which levels to come with, for each kind of land. Only the map reads it.
@@ -723,7 +727,7 @@ In `world_base/world`, which never needs a GPU (`world_base/view` does):
 | `biomes.py` | names for the land, and a gentle place to start |
 | `seasons.py` | where it is always spring, autumn or winter |
 | `ruins.py` | where a ruin goes: ground that is kept free, though nothing stands there yet |
-| `starts.py` | the six places to begin, and how hard each land is |
+| `starts.py`, `valleys.py` | the six places to begin and how hard each land is, and the one in a closed valley |
 | `coasts.py` | the two of them that face each other over a sea |
 | `surface.py` | segments, signatures, agreement |
 | `runner.py` | the threading seam: Type Sister's `<I>` pool, or inline for tests |
