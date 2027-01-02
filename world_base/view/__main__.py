@@ -85,6 +85,7 @@ from .console import Console
 from .flood import Flood
 from .glass import Glass as Panes
 from .grass import Grass
+from .hearing import Place, place
 from .heaven import Heaven
 from .fire import CANOPY, Fire, Light, shine
 from .front import Front
@@ -106,7 +107,7 @@ from .keys import KEYS
 from .bluffs import HIGH_M
 from .pages import MEASURED, MEASURING, Menu, low_end, still
 from .scene import FOV, WATER, Scene, aim, view_rows
-from .sound import Sound, place
+from .sound import Sound
 from .sprites import Sprites
 from .people import People
 from .ward import Ward
@@ -216,7 +217,7 @@ class Game:
         self.falling = weather.Sky(0, 0, 0), False  # what is drawn of the weather, and whether as snow
         self.age, self.over, self.open_sky, self.looked_up = 0.0, weather.Sky(0, 0, 0), 1.0, (-9.0, 1.0)
         self.dark = False  # whether they were told how to light a lantern
-        self.snows, self.sickly, self.struck, self.thunder = False, False, -1, list[float]()  # the last lightning, and thunder on its way
+        self.snows, self.sickly, self.struck, self.thunder = False, False, -1, list[tuple[float, float, float]]()  # the last lightning, and thunder on its way: when, how far off, and where
         self.blur = Blur(self.ctx)
         self.ward = Ward(self.ctx)
         self.woods = Woods(self.ctx, self.ground)
@@ -935,7 +936,7 @@ class Game:
         return tuple(min(max(round(part * LOOK), -most), most) for yaw, pitch in picks
                      for part in ((yaw - self.yaw) * level, pitch - self.pitch))
 
-    def _ears(self, at: tuple[int, int, int]) -> tuple[float, float]:
+    def _ears(self, at: tuple[int, int, int]) -> Place:
         x, y, z = self._eye(1.0)
         dx, dy = apart(x, y, *at[:2])
         return place(dx / STEPS_PER_M, dy / STEPS_PER_M, (at[2] - z) / STEPS_PER_M, self.heading)
@@ -1824,7 +1825,7 @@ class Game:
         lit = weather.lightning(self.ground.seed, self.link.age) if self.over.storm else None
         if lit is not None and lit[0] != self.struck:
             self.struck = lit[0]
-            self.thunder = [*self.thunder, self.age + lit[1] * 16 // 3]  # three seconds to a kilometre
+            self.thunder = [*self.thunder, (self.age + lit[1] * 16 // 3, lit[1] * 300.0, lit[0] * 2.4)]  # three seconds to a kilometre
         flash = max(1 - (self.age - self.struck) / 5, 0.0) if lit is not None else 0.0
         self.falling = self.over, self.snows
         if self.measure.weather is not None:
@@ -1832,9 +1833,9 @@ class Game:
             self.heaven.wet, self.heaven.snow = min(self.measure.weather.falls / 256, 1.0), 0.0
         self.heaven.update(eye, self.age, self.falling[0], self.open_sky, passed, self.falling[1], flash)
         self.sound.hum("rain", 0.0 if self.snows else self.over.falls / 256 * (0.12 + 0.88 * self.open_sky) * 0.55)
-        for due in [each for each in self.thunder if each <= self.age]:
+        for due in [each for each in self.thunder if each[0] <= self.age]:
             self.thunder.remove(due)
-            self.sound.play("thunder", (0.3 + 0.7 * self.open_sky) * 1.1)
+            self.sound.play("thunder", (0.3 + 0.7 * self.open_sky) * 1.4, Place(due[1], due[2] - self.heading, 0.7), due=True)
         if self.over.toxic > 40 and not self.sickly:
             self.say("The sky turns green", "Toxic rain is on its way. Find a roof, or a cave. Even a tree helps.")
         self.sickly = self.over.toxic > 20

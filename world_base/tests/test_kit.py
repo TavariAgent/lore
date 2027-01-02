@@ -18,7 +18,8 @@ from world_base.pack import wanted  # noqa: E402
 from world_base.view.hud import _pieces  # noqa: E402
 from world_base.view.kit import BIN, ICONS, SHEETS, SOUNDS, Kit  # noqa: E402
 from world_base.view.made import made  # noqa: E402
-from world_base.view.sound import HEARD, MOST, RATE, Mixer, Sound, Voice, place, read  # noqa: E402
+from world_base.view.hearing import BOOM, CARRIES, HEARD, ROUND, gains, late, near, place  # noqa: E402
+from world_base.view.sound import MOST, RATE, Mixer, Sound, Voice, below, rain, read, speakers  # noqa: E402
 
 NOTHING = Kit(Path("no such file"))
 NOWHERE = Path("no such folder")
@@ -101,7 +102,7 @@ def test_one_may_choose_between_both(tmp_path):
 
 def test_a_page_is_told_which_and_how(monkeypatch):
     told, page = [], SimpleNamespace(learn=lambda name, wave_: told.append((name, len(wave_))), play=lambda *said: told.append(said),
-                                     hum=lambda *said: told.append(said), hush=lambda: told.append("hush"))
+                                     hum=lambda *said: told.append(said), hush=lambda: told.append("hush"), ways=lambda: 6)
     monkeypatch.setitem(sys.modules, "js", SimpleNamespace(lore=SimpleNamespace(sound=page)))
     monkeypatch.setitem(sys.modules, "pyodide", SimpleNamespace())
     monkeypatch.setitem(sys.modules, "pyodide.ffi", SimpleNamespace(to_js=lambda wave_: wave_))
@@ -110,26 +111,104 @@ def test_a_page_is_told_which_and_how(monkeypatch):
     sound = Sound(NOTHING, where=NOWHERE)
     assert {name for name, _ in told} == {f"{name} {turn}" for name in SOUNDS for turn in range(len(made(name)))} | {"thunder 0", "rain 0"}
     told.clear()
-    sound.play("stone", 0.5, (1.0, 0.2))
     sound.play("stone", 0.5, pitch=12)
-    assert told[0][:3] == ("stone 0", pytest.approx(0.175), pytest.approx(0.035)) and 0.94 <= told[0][3] <= 1.06
-    assert told[1][0] == "stone 1" and told[1][3] == 2
+    sound.play("explode", 1.0, place(-100, 0, 0, 0.0))  # a hundred metres to the left
+    (name, each, pace, most, wait, boom), (far, sides, _, dulled, later, deep) = told
+    assert (name, each, pace, most, wait, boom) == ("stone 0", pytest.approx([0.175, 0.175, 0, 0, 0, 0]), 2, 0, 0, 0)
+    assert far == "explode 0" and len(sides) == 6 and max(sides) == sides[4] > 4 * sides[1] and 2000 < dulled < 8000 and later == pytest.approx(100 / 343) and deep > 0
     told.clear()
-    for loud in (0.0, 0.5, 0.5, 0.5, 0.0, 0.0):  # it is asked in every frame, and only passes on what is new
+    sound.two = True
+    sound.play("explode", 1.0, place(-100, 0, 0, 0.0))
+    assert len(told[0][1]) == 2 and told[0][1][0] > 2 * told[0][1][1] and told[0][5] == 0
+    told.clear()
+    for loud, two in ((0.0, True), (0.5, True), (0.5, True), (0.5, False), (0.0, False), (0.0, False)):  # it is asked in every frame, and only passes on what is new
+        sound.two = two
         sound.hum("rain", loud)
-    assert told == [("rain 0", pytest.approx(0.175)), ("rain 0", 0.0)]
+    assert told == [("rain 0", pytest.approx(0.175), 2), ("rain 0", pytest.approx(0.175), 6), ("rain 0", 0.0, 6)]
     sound.on = False
     sound.play("stone")
     sound.close()
-    assert told[2:] == ["hush"] and not sound.mixer._voices
+    assert told[3:] == ["hush"] and not sound.mixer._voices
     sys.modules.pop("world_base.browser.speaker", None)
 
 
 def test_near_is_louder_and_right_is_right():
-    left, right = place(5, 0, 0, 0.0)  # east of us, and we look north
+    left, right = gains(place(5, 0, 0, 0.0), 2)  # east of us, and we look north
     assert right > 2 * left > 0
-    assert place(5, 0, 0, math.pi)[0] == pytest.approx(right)  # and it is on the left if we turn about
-    assert sum(place(0, 2, 0, 0)) > sum(place(0, 20, 0, 0)) > 0 == sum(place(0, HEARD, 0, 0))
+    assert gains(place(5, 0, 0, math.pi), 2)[0] == pytest.approx(right)  # and it is on the left if we turn about
+    assert near("cut", 0) == 1 and near("cut", 2) > near("cut", 20) > 0 == near("cut", HEARD) == near("explode", CARRIES["explode"])
+
+
+def test_each_sound_carries_as_far_as_it_should():
+    assert set(CARRIES) <= {*SOUNDS, "thunder"}
+    for name, far in CARRIES.items():
+        assert near(name, far * 0.99) > 0 == near(name, far * 1.01)
+    assert near("swing", 30) == 0 < near("blocked", 30) < near("explode", 30)
+    sound = Sound(NOTHING, device=False, where=NOWHERE)
+    sound.play("swing", 1.0, place(0, 30, 0, 0))
+    assert not sound.mixer._voices
+    sound.play("explode", 1.0, place(0, 200, 0, 0))  # seen at once, and heard more than half a second later
+    wait = round(late(200) * RATE)
+    assert not sound.mixer.mix(wait).any() and np.abs(sound.mixer.mix(6000)).max() > 200
+    sound.play("thunder", 1.0, place(0, 1200, 0, 0), due=True)  # the game has waited for it already
+    sound._slow.join()
+    assert sound.mixer.mix(6000).any()
+
+
+@pytest.mark.parametrize("ways", [6, 8])
+def test_every_speaker_has_its_own_side_and_all_together_are_as_loud(ways):
+    for which, turn in ROUND[ways]:  # right where one stands, it alone is heard
+        each = gains(place(50 * math.sin(math.radians(turn)), 50 * math.cos(math.radians(turn)), 0, 0.0), ways)
+        assert each[which] == pytest.approx(math.sqrt(2)) and sum(each) == pytest.approx(math.sqrt(2), abs=1e-6), (which, turn)
+    last = None
+    for turn in range(0, 721, 2):  # all the way round, without a hole or a jump
+        each = np.array(gains(place(50 * math.sin(math.radians(turn)), 50 * math.cos(math.radians(turn)), 0, 0.7), ways))
+        assert (each ** 2).sum() == pytest.approx(2) and each[BOOM] == 0
+        assert last is None or np.abs(each - last).max() < 0.16
+        last = each
+    above = gains(place(0, 0, 10, 0.0), ways)
+    assert np.ptp([loud for which, loud in enumerate(above) if which != BOOM]) < 1e-9 and np.square(above).sum() == pytest.approx(2)
+    assert gains(None, ways) == [1, 1] + [0] * (ways - 2)
+
+
+def test_seven_speakers_and_a_deep_one():
+    sound = Sound(NOTHING, device=False, where=NOWHERE)
+    sound._most = 8
+    sound.mixer.spread(8)
+    sound.play("explode", 1.0, place(0, -10, 0, 0.0))  # behind us
+    out = np.abs(sound.mixer.mix(20_000).astype(float)).mean(axis=0)
+    assert out.shape == (8,) and out[4] == pytest.approx(out[5]) and out[4] > 20 * max(out[0], out[1], out[2], 0.01) and out[BOOM] > 20
+    sound.mixer.spread(8)
+    sound.play("stone", 1.0, place(3, 0, 0, 0.0))
+    assert not sound.mixer.mix(5000)[:, BOOM].any()  # a step has nothing to give it
+    sound.hum("rain", 1.0)
+    for _ in range(30):
+        out = sound.mixer.mix(4000).astype(float)
+    sides = [which for which in range(8) if which != BOOM]
+    assert not out[:, BOOM].any() and np.ptp(np.abs(out[:, sides]).mean(axis=0)) < 0.2 * np.abs(out[:, sides]).mean()
+    assert all(abs(np.corrcoef(out[:, a], out[:, b])[0, 1]) < 0.3 for a in sides for b in sides if a < b)  # drops all round, not one rain in our head
+
+
+def test_two_speakers_may_be_chosen_and_it_stays_so(tmp_path):
+    sound = Sound(NOTHING, device=False, where=tmp_path)
+    sound._most = 8
+    assert sound.ways == 8
+    sound.spread(True)
+    assert sound.ways == 2 and sound.most == 8 and Sound(NOTHING, device=False, where=tmp_path).two
+    sound.spread(False)
+    assert sound.ways == 8 and not Sound(NOTHING, device=False, where=tmp_path).two
+
+
+def test_a_device_that_says_nothing_gets_two():
+    assert speakers(SimpleNamespace()) == 2
+
+
+def test_far_sounds_are_dull():
+    knock = below(np.ones(4000, dtype=np.float32), 300)
+    assert abs(knock[0]) < 0.01 and np.abs(np.diff(knock)).max() < 0.05 and knock[2000] == pytest.approx(1, abs=0.01)  # the hardest one there is, and no click
+    at = np.arange(RATE) / RATE
+    low, high = (np.sin(2 * np.pi * waves * at).astype(np.float32) for waves in (100, 8000))
+    assert np.abs(below(low, 1000)).max() > 0.95 and np.abs(below(high, 1000)).max() < 0.07 and len(below(rain(), 500)) == 5 * RATE
 
 
 def test_the_mixer_never_clips_and_never_grows():
@@ -138,17 +217,20 @@ def test_the_mixer_never_clips_and_never_grows():
 
     def feed():
         while not done.is_set():
-            assert mixer.mix(512).shape == (512, 2)
+            assert mixer.mix(512).shape in ((512, 2), (512, 8))
 
     ear = threading.Thread(target=feed)
     ear.start()
-    for _ in range(3000):
-        mixer.start(Voice(np.full(dice.randint(1, 4000), 1.0, dtype=np.float32), 1.0, 1.0))
+    for n in range(3000):
+        mixer.start(Voice(np.full(dice.randint(1, 4000), 1.0, dtype=np.float32), np.ones(mixer.ways, dtype=np.float32), dice.randint(-3000, 0)))
         assert len(mixer._voices) <= MOST
+        if n % 500 == 499:
+            mixer.spread(8 if mixer.ways == 2 else 2)  # somebody changes it meanwhile
+    mixer.spread(2)
     done.set()
     ear.join()
     mixer.mix(4000)
-    mixer.start(Voice(np.ones(100, dtype=np.float32), 9.0, -9.0))
+    mixer.start(Voice(np.ones(100, dtype=np.float32), np.array((9, -9), dtype=np.float32)))
     out = mixer.mix(200)
     assert 31000 < out[0, 0] <= 32000 and out[0, 1] < -31000 and not out[150].any()
 

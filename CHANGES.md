@@ -2,6 +2,13 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.34
+
+- **Sound comes from all round.** With a 5.1 or 7.1 device one hears what is behind, and bangs and thunder go to the deep speaker as well. Nothing has to be set. The Settings page can go back to two speakers. A browser does up to 5.1.
+- **Every sound carries as far as it should.** A sword is heard for 25 m, a clash of metal for 110 m, an explosion for 380 m. All of them ended at 45 m before.
+- **What is far off sounds far off:** duller, and later. An explosion 200 m away is heard more than half a second after one sees it.
+- Thunder comes from one side, and is fainter and deeper the farther the lightning was. Rain falls all round.
+
 ## 0.4.33
 
 - **The whole world has new textures, and they are our own:** grass with separate blades, rippled sand, crusted snow, slabs of slate on cliffs, bark, planks, stone blocks and thatch. Each has true heights, so light falls into its cracks and joints.

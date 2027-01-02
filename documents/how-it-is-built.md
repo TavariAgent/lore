@@ -645,12 +645,15 @@ for the stricter language of browsers: a test puts every one of them into it. Th
 
 ### Sound
 
-`view/sound.py` mixes in NumPy and plays through miniaudio, which leaves the GIL off.
+`view/sound.py` mixes in NumPy and plays through miniaudio, which leaves the GIL off. It asks the device how many speakers it has, and mixes for 2, 6 (5.1) or 8 (7.1). The Settings page can hold it to two.
+
+`view/hearing.py` says what distance and side do to a sound. `CARRIES` has how many metres each is heard: to change that, change the number. All fade in the same way over that. Beyond 15 m a sound is duller, and it comes at 343 m a second.
+All round, a sound is shared by the two speakers it lies between, as loud altogether as it would be from two. What is right above comes from everywhere. `DEEP` names those that the deep speaker, the .1, has a share of.
 
 `view/made.py` has a sound of our own for every name in `SOUNDS`: sums of sines and sifted noise, made in half a second at the start, the same every time. They play wherever the bought
 file is missing, and wherever a player has chosen them on the Settings page (`Sound.choose`, kept in `world_saves/sound.json`). To change one, change its function. The last number in `_EACH` is how loud it is over its loudest twentieth of a second. A new name in `SOUNDS` needs one here too, and a test says so.
 
-In a browser the page mixes. `browser/speaker.py` hands every sound to `site/sound.js` once, and after that only says which one, how loud in each ear and how fast. So a slow frame never makes it
+In a browser the page mixes. `browser/speaker.py` hands every sound to `site/sound.js` once, and after that only says which one, how loud in each speaker, how fast, how dull and how late. It goes up to 5.1 there: browsers have no order for eight that all agree on. So a slow frame never makes it
 stutter. Browsers are silent until somebody clicks, and pressing Play is that click. A tab nobody looks at is silent too.
 
 ## Collision

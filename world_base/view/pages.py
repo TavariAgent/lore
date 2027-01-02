@@ -830,6 +830,8 @@ class Menu:
         sounds = [Entry("On" if sound.on else "Off", KEYS.spell("sound"), do=self._hush, on=sound.on)]
         if sound.both:
             sounds += [Entry("The HoaKit sounds", do=partial(sound.choose, False), on=not sound.own), Entry("Our own, simple ones", do=partial(sound.choose, True), on=sound.own)]
+        if sound.most > 2:
+            sounds += [Entry("All round, 7.1" if sound.most == 8 else "All round, 5.1", do=partial(sound.spread, False), on=not sound.two), Entry("Two speakers, or plain headphones", do=partial(sound.spread, True), on=sound.two)]
         still = self.game.still
         sounds += [Entry(""), Entry("A blow to the head", ink=GOLD, size=17), Entry("Sways the view", do=partial(self.game.keep_still, False), on=not still),
                    Entry("Darkens the edges instead", do=partial(self.game.keep_still, True), on=still)]

@@ -109,7 +109,7 @@ def test_every_page_can_be_painted(tmp_path):
     game = SimpleNamespace(me=who, kit=Kit(tmp_path / "none"), name="Ann", breeze=lambda: "3 m/s to the N", hud=SimpleNamespace(plain=lambda words: words), ground=who.ground,
                            link=who.link, body=who.body, over=weather.Sky(200, 60, 80), snows=False,
                            body_colours=lambda: [(0.5, 0.5, 0.5)] * 8, plan=lambda kind: None, leave=lambda: None,
-                           sound=SimpleNamespace(play=lambda *_, **__: said.append(1), on=True, both=True, own=False, choose=lambda own: None), shut=lambda: None,
+                           sound=SimpleNamespace(play=lambda *_, **__: said.append(1), on=True, both=True, own=False, choose=lambda own: None, most=8, two=False, spread=lambda two: None), shut=lambda: None,
                            measure=SimpleNamespace(cells=lambda: [("Rain", "16.7", "8.0", "3.0", "+1.0", "2", "25,400")], text=lambda: "all of it", about=("A card", "In a window"), told=("Nothing.",), rows=()),
                            gauge=lambda: said.append("gauged"), still=False, keep_still=lambda on: said.append(on), low_end=False, keep_low_end=lambda on: said.append(("low end", on)), copy=lambda words: words == "all of it", riding=None)
     menu = Menu(game)

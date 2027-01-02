@@ -15,19 +15,25 @@ from pyodide.ffi import to_js  # type: ignore[import-not-found]
 class Speaker:
     def __init__(self, waves: Mapping[str, list[npt.NDArray[np.float32]]]) -> None:
         self._page: Any = js.lore.sound
-        self._hums: dict[str, float] = {}
+        self._hums: dict[str, tuple[float, int]] = {}
         for name, all_ in waves.items():
             for turn, wave in enumerate(all_):
                 self._page.learn(f"{name} {turn}", to_js(wave))
 
-    def play(self, name: str, turn: int, left: float, right: float, pace: float) -> None:
-        self._page.play(f"{name} {turn}", left, right, pace)
+    def ways(self) -> int:
+        """How many speakers. Before the first click nobody knows, and it says 2."""
+        return int(self._page.ways())
 
-    def hum(self, name: str, loud: float) -> None:
+    def play(self, name: str, turn: int, each: list[float], pace: float, most: float, wait: float, boom: float) -> None:
+        """`each`: how loud in every speaker. `most`: waves a second that still come through, or 0. `wait` in seconds, and `boom` for the deep speaker."""
+        self._page.play(f"{name} {turn}", to_js(each), pace, most, wait, boom)
+
+    def hum(self, name: str, loud: float, ways: int) -> None:
         """It is told in every frame, and says it on only if something has changed."""
-        if abs(self._hums.get(name, 0.0) - loud) > 0.002 or (loud == 0.0) != (self._hums.get(name, 0.0) == 0.0):
-            self._hums[name] = loud
-            self._page.hum(f"{name} 0", loud)
+        was, by = self._hums.get(name, (0.0, ways))
+        if abs(was - loud) > 0.002 or (loud == 0.0) != (was == 0.0) or by != ways:
+            self._hums[name] = loud, ways
+            self._page.hum(f"{name} 0", loud, ways)
 
     def close(self) -> None:
         self._hums.clear()
