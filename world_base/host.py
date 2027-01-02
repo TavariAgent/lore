@@ -35,7 +35,7 @@ from .world.confirm import Server
 from .world.creatures import Wild
 from .world.fluids import quickest
 from .world.ground import Ground
-from .world import pia
+from .world import bluffs, pia
 from .world.lists import Directory, Teller
 from .world.net import PORT, VERSION, Host
 from .world.nests import Cell
@@ -55,6 +55,7 @@ OURS: Final = "# where this server is now"  # ends our line on a signpost
 def open_host(seed: int = SEED, bind: str = "", port: int = PORT, password: str = "", admins: tuple[str, ...] = (), most: int = 32,
               keep: bool = True, dev: bool = False, survival: bool = False, pvp: bool = True, warp: bool = False, homes: bool = True) -> Host:
     store = Store(seed, SAVES / ("hosted-survival" if survival else "hosted") if keep else None)
+    bluffs.ready()
     land = Ground(seed, hewers=SisterRunner[Hewn]("rock"))
     places = starts(seed, SAVES)
 

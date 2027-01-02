@@ -32,7 +32,7 @@ from engine_tools.type_sis.cleanup import cleanup
 
 from ..world.actions import (BALM_MANA, BLAST_MOST, DIG, FIRE_FOCUS, FIRE_MANA, balm, blast, counter, dig, flame_blast, hold_back, kindle, loom, lower, meeting,
                              sit, spirit_fire, still_water, strike, summon, swing, to_hand, touch, walk, wield)
-from ..world import admin, heavens, injuries, mods, needs, orbs, skills, spirits, totems, wagons
+from ..world import admin, bluffs, heavens, injuries, mods, needs, orbs, skills, spirits, totems, wagons
 from ..world.bluffs import Hewn
 from ..world.bars import BARS, FOCUS, HEALTH, MANA, SPIRIT, STAMINA
 from ..world.biomes import Biome, nearest
@@ -165,6 +165,7 @@ class Game:
         self.kit = Kit()
         self.scene = Scene(self.ctx, kit=self.kit, seed=SEED)
 
+        bluffs.ready()
         self.ground = arrived[0] if arrived else Ground(SEED, SisterRunner[Job]("cut"), Caves(SEED, SisterRunner[Find]("caves")), SisterRunner[Hewn]("rock"))
         self.streamer = Streamer(SEED, SisterRunner[tuple[Patch, U64]]("generate"), None)
         self.bedrock: bool | None = None  # whether the card lays the base of the land. Not known yet

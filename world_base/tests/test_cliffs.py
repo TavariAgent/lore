@@ -14,7 +14,7 @@ from world_base.view import bluffs as drawn
 from world_base.view import gl, shaders
 from world_base.view.shaders import GROUND_FRAGMENT
 from world_base.view.woods import Woods
-from world_base.world import bluffs, edges, plants, terrain, things
+from world_base.world import bluffs, edges, kernels, plants, terrain, things
 from world_base.world.body import Body, Intent, advance
 from world_base.world.crafts import gather
 from world_base.world.ground import Ground
@@ -427,3 +427,33 @@ def test_each_point_of_a_wall_is_made_once_and_only_where_there_is_one():
     assert (np.unique(faces) == np.arange(len(points))).all()  # none is made for nothing
     nothing = edges.stitched(np.ones((5, 5, 5), dtype=bool), np.full((4, 4, 4), 60), 256)
     assert not len(nothing[0]) and not len(nothing[1]) and edges.wall(np.zeros((5, 5, 5), dtype=bool), np.full((4, 4, 4), 60), 256).shape == (0, 3, 3)
+
+
+@pytest.mark.skipif(not kernels.there, reason="Numba is not installed")
+def test_compiled_or_not_it_is_the_same_rock():
+    """One may play with Numba and the other without, or in a browser. Both have to stand on the same, to the last bit."""
+    ground, many = Ground(SEED), 0
+    for size in range(bluffs.SIZES):
+        shift = bluffs.WIDE_BITS[size] - CELL_BITS
+        for across, along in (RAVINE, MOUNTAIN):
+            for i, j in ((3, 5), (8, 8), (12, 6)):
+                square = size, (across * 16 + i) >> shift, (along * 16 + j) >> shift
+                told = ground.told((square[1] << shift) - bluffs.AROUND, (square[2] << shift) - bluffs.AROUND, (1 << shift) + 2 * bluffs.AROUND)
+                made = []
+                for kernels.on[0] in (True, False):
+                    made.append(bluffs.build(SEED, square, told))
+                kernels.on[0] = True
+                one, other = made
+                assert one.base == other.base and np.array_equal(one.corners, other.corners) and np.array_equal(one.faces, other.faces)
+                assert (one.shell is None) == (other.shell is None) and (one.shell is None or np.array_equal(one.shell.bits, other.shell.bits))
+                many += len(one.faces) > 0
+    assert many > 12
+
+
+def test_a_square_takes_its_land_from_the_tile_it_lies_on():
+    x, y = STEEP[0] << QUAD_BITS, STEEP[1] << QUAD_BITS
+    small, large = (bluffs._Land(SEED, x >> bits << bits, y >> bits << bits, 1 << bits) for bits in (bluffs.WIDE_BITS[0], bluffs.WIDE_BITS[-1]))
+    assert np.shares_memory(small.heights, large.heights) and not small.heights.flags.writeable
+    at = np.array([x + 700]), np.array([y + 2900])
+    assert small.high(*at) == large.high(*at) == Ground(SEED).height(int(at[0][0]), int(at[1][0]))
+    assert (small.lean(*at) == large.lean(*at)).all() and small.climate(*at) == large.climate(*at)

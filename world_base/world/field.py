@@ -19,14 +19,14 @@ from typing import Final
 import numpy as np
 import numpy.typing as npt
 
-from . import terrain
+from . import kernels, terrain
 from .biomes import COLD_BITS, pack
 from .cells import (CELL, CELL_BITS, CHUNK, CHUNK_BITS, FACE_CHUNKS, SIDE, Bools, Chunk, Removal,
                     carve)
 from .caves import Caves
 from .changes import Changes
 from .edges import wall
-from .noise import lattice
+from .noise import key_of, lattice
 from .planet import JOINS, face_of, home, past_a_corner, seen_from, sun_at
 from .ring import FACE_STEPS, I64, QUAD_BITS, STEPS_PER_M
 from .runner import Runner, job
@@ -177,6 +177,9 @@ def _gone(seed: int, column: Column, floors: range, stack: Stack) -> Bools:
 
 def lumps(seed: int, x: I64, y: I64, z: I64) -> I64:
     """A gentle push in three directions, the same for everyone who asks about a point."""
+    if kernels.on[0] and x.ndim == 1:
+        out: I64 = kernels.lumps(key_of(seed, 51), x, y, z, _LUMP, _ROUGH)
+        return out
     cells = [(at // _LUMP, ((at % _LUMP) << 8) // _LUMP) for at in (x, y, z)]
     total = np.zeros((*x.shape, 3), dtype=np.int64)
     for corner in range(8):

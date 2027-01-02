@@ -10,17 +10,18 @@ cells everyone asks who walks there, servers too, so what one sees close by is w
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
-from functools import cache
+from functools import cache, lru_cache
+from threading import Thread
 from typing import Final, NamedTuple
 
 import numpy as np
 import numpy.typing as npt
 
-from . import terrain
+from . import kernels, terrain
 from .biomes import pack
 from .edges import stitched
 from .field import lumps
-from .noise import lattice
+from .noise import key_of, lattice
 from .plants import CELL_BITS as PATCH_BITS
 from .plants import KINDS, turned
 from .ring import I64, QUAD_BITS, STEPS_PER_M
@@ -52,6 +53,7 @@ _STEEP: Final = (0.60, 0.92)  # climbs: on the gentler one there is nothing, fro
 _ORE: Final = 7 * M // 5  # nothing large this near to ore, or nobody would find it
 _SALT: Final = 96
 _SIGNS: Final = [(a, b, c) for a in (-1, 1) for b in (-1, 1) for c in (-1, 1)]
+_WAYS: Final = np.array(_SIGNS, dtype=np.int64)
 _DEEP: Final = 5 * M // 2  # no cut is larger
 _BARE: Final = M // 2, 2 * M  # so far round a cut nothing small grows, and so far out of the cliff from there
 _STEPS: Final = [np.array([(a, b, c) for a in range(n) for b in range(n - a) for c in range(n - a - b)], dtype=np.int64).reshape(-1, 3) for n in range(_DEEP // (1 << FINEST) + 1)]
@@ -70,35 +72,50 @@ class Crust:
     shell: "Shell | None"  # of the smallest size, for whoever walks there
 
 
+_TILE: Final = 32  # quads to a side of a tile, 128 m: as much as what grows comes in, and two of the largest squares
+_BEFORE, _AFTER = 3, 5  # and so many more round a square, and so round a tile
+
+
+@lru_cache(maxsize=256)
+def _tile(seed: int, across: int, along: int) -> tuple[I64, F64, I64]:
+    """How high a tile of land is, how much it climbs, and its climate. Kept once, and every square that lies on it takes its piece as it is: nothing is copied."""
+    many = _TILE + _BEFORE + _AFTER + 2  # one more all round, so that a place climbs the same whoever asks
+    x, y = (at * _TILE - _BEFORE - 1 + np.arange(many) for at in (across, along))
+    land = terrain.grow(seed, *np.meshgrid(x, y, indexing="ij"), wet=False)
+    high, climate = land.height.reshape(many, many), pack(land).reshape(many, many)
+    lean: F64 = np.stack(np.gradient(high / (1 << QUAD_BITS)), axis=-1)
+    for each in (high, lean, climate):
+        each.flags.writeable = False  # many threads read it
+    return high, lean, climate
+
+
 class _Land:
-    """The land under a square and a little round it."""
+    """The land under a square and a little round it: a piece of a tile."""
 
     def __init__(self, seed: int, x: int, y: int, wide: int) -> None:
-        self._x, self._y = (x >> QUAD_BITS) - 3, (y >> QUAD_BITS) - 3
-        many = (wide >> QUAD_BITS) + 8
-        land = terrain.grow(seed, *np.meshgrid(self._x + np.arange(many), self._y + np.arange(many), indexing="ij"), wet=False)
-        self._high = land.height.reshape(many, many)
-        self._climate = pack(land).reshape(many, many)
-        self._lean = np.stack(np.gradient(self._high / (1 << QUAD_BITS)), axis=-1)
+        x, y, many = x >> QUAD_BITS, y >> QUAD_BITS, (wide >> QUAD_BITS) + _BEFORE + _AFTER
+        self.x, self.y = x - _BEFORE, y - _BEFORE  # of its first corner, in quads
+        piece = tuple(slice(at % _TILE + 1, at % _TILE + 1 + many) for at in (x, y))
+        self.heights, self.leans, self._climate = (each[piece] for each in _tile(seed, x // _TILE, y // _TILE))
 
     def high(self, x: I64, y: I64) -> I64:
         """As ground.py has it."""
-        a, b, u, v = (x >> QUAD_BITS) - self._x, (y >> QUAD_BITS) - self._y, x & (1 << QUAD_BITS) - 1, y & (1 << QUAD_BITS) - 1
-        h = self._high
+        a, b, u, v = (x >> QUAD_BITS) - self.x, (y >> QUAD_BITS) - self.y, x & (1 << QUAD_BITS) - 1, y & (1 << QUAD_BITS) - 1
+        h = self.heights
         h00, h10, h01, h11 = h[a, b], h[a + 1, b], h[a, b + 1], h[a + 1, b + 1]
         rise: I64 = np.where(u >= v, (h10 - h00) * u + (h11 - h10) * v, (h01 - h00) * v + (h11 - h01) * u)
         return h00 + (rise >> QUAD_BITS)
 
     def lean(self, x: I64, y: I64) -> F64:
         """How much it climbs, east and north."""
-        a, b = (x >> QUAD_BITS) - self._x, (y >> QUAD_BITS) - self._y
+        a, b = (x >> QUAD_BITS) - self.x, (y >> QUAD_BITS) - self.y
         u, v = ((at & (1 << QUAD_BITS) - 1)[..., None] / (1 << QUAD_BITS) for at in (x, y))
-        g = self._lean
+        g = self.leans
         out: F64 = (g[a, b] * (1 - u) + g[a + 1, b] * u) * (1 - v) + (g[a, b + 1] * (1 - u) + g[a + 1, b + 1] * u) * v
         return out
 
     def climate(self, x: I64, y: I64) -> I64:
-        out: I64 = self._climate[(x + (1 << QUAD_BITS - 1) >> QUAD_BITS) - self._x, (y + (1 << QUAD_BITS - 1) >> QUAD_BITS) - self._y] & 0xFFFFFF
+        out: I64 = self._climate[(x + (1 << QUAD_BITS - 1) >> QUAD_BITS) - self.x, (y + (1 << QUAD_BITS - 1) >> QUAD_BITS) - self.y] & 0xFFFFFF
         return out
 
 
@@ -131,6 +148,11 @@ def _blocks(seed: int, land: _Land, size: int, layer: tuple[int, int, int, int],
     Where three sides of one meet in the open its corner is cut off. Each of those cuts is told too: the corner in cells, which way it points, and how long the edges of the pyramid are, in steps."""
     wide, share, least, most = layer
     cell = 1 << FINEST + size
+    if kernels.on[0]:
+        made = np.zeros(many, dtype=np.bool_)
+        cut: I64 = kernels.blocks(key_of(seed, _SALT + wide.bit_length()), land.heights, land.leans, land.x, land.y, cell, layer, low, patches, corner, PATCH_BITS, ores,
+                                  1 if wide < M else 2 + sum(_BARE) // wide, (float(BEYOND[0]), float(BEYOND[1])), _STEEP, _ORE, _WAYS, made)
+        return made, cut
     at = [(start + np.arange(n)) * cell // wide for start, n in zip(low, many, strict=True)]
     first = [int(each[0]) for each in at]
     more = 1 if wide < M else 2 + sum(_BARE) // wide  # all round, to know which corners are free, and what is cut close by
@@ -183,6 +205,8 @@ def _each(cuts: I64, cell: int, steps: Callable[[int], I64]) -> Iterator[tuple[I
 
 def _cut(solid: Bools, cuts: I64, cell: int, mark: bool = False, steps: Callable[[int], I64] = _STEPS.__getitem__, off: int = 0) -> None:
     """Take the cells of pyramids away. What is left of them in steps `_flatten` makes a plane."""
+    if kernels.on[0] and steps == _STEPS.__getitem__ and not off:
+        return kernels.cut(solid, cuts, cell, mark)
     for whose, in_, up in _each(cuts, cell, steps):
         at = whose[:, :3] - np.where(up, in_ + 1, -in_)
         at[:, :2] += off
@@ -337,7 +361,10 @@ def _cells(seed: int, square: Square, land: _Land, told: Told) -> _Cells:
         cuts.append(cut)
     cuts.append(_rocks(large, rocks, size, low))
     every = np.concatenate(cuts)
-    small &= ~_bare(every, cell, shape, land.lean(*middles))
+    if kernels.on[0]:
+        kernels.bare(small, every, cell, *(max(each // cell, 1) for each in _BARE), land.lean(*middles))
+    else:
+        small &= ~_bare(every, cell, shape, land.lean(*middles))
     return _Cells(low, solid | small | large, every)
 
 
@@ -487,3 +514,11 @@ def hew(seed: int, patch: tuple[int, int], key: bytes, told: Told) -> Hewn:
 def crust(seed: int, square: Square, told: Told, number: int) -> tuple[int, Crust]:
     """Runs elsewhere. `number` comes back with it, so whoever asked can tell whether it is still what they want."""
     return number, build(seed, square, told)
+
+
+def ready() -> Thread | None:
+    """Have the kernels compiled, before anybody stands before a cliff."""
+    def once() -> None:
+        whole = np.full((1 + 2 * AROUND, 1 + 2 * AROUND), STANDS, dtype=np.int64)
+        build(0, (0, 1 << 16, 1 << 16), (whole, np.zeros((0, 2), dtype=np.int64), np.zeros((0, 6), dtype=np.int64)))
+    return kernels.warm(once)

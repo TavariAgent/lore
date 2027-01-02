@@ -2,6 +2,12 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.29
+
+- **The rock of cliffs is compiled, with Numba.** It comes in about twice as fast again, and processor cores no longer hold each other up over it. The first start takes some seconds longer to do so, aside from everything else. Later ones find it on disk.
+- **It needs one more package:** `pip install -r requirements.txt`. Without it, and in a browser, the same rock comes out of NumPy.
+- The land under cliffs is worked out once for each 128 m, and all sizes of blocks share it.
+
 ## 0.4.28
 
 - **Cliffs come in sooner, and hold the picture up less,** when one walks or runs over a mountain. Their rock takes about half the time to be worked out, and far less memory. It is the very same rock.

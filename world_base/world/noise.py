@@ -58,9 +58,18 @@ def sine(turn: I64) -> I64:
     return np.where(turn & 0x8000, -value, value)
 
 
+def key_of(seed: int, salt: int) -> np.uint64:
+    return np.uint64(((seed * 0x94D049BB133111EB) ^ (salt * 0xD6E8FEB86659FD93)) & _MASK)
+
+
+def hash_numbers() -> tuple[np.uint64, np.uint64, np.uint64, np.uint64, np.uint64]:
+    """What `lattice` multiplies and shifts by, for kernels.py."""
+    return _KX, _KY, _KM, _S32, _S29
+
+
 def lattice(seed: int, salt: int, ix: I64, iy: I64) -> U64:
     """64 random bits for a lattice point."""
-    key = np.uint64(((seed * 0x94D049BB133111EB) ^ (salt * 0xD6E8FEB86659FD93)) & _MASK)
+    key = key_of(seed, salt)
     h = (ix.astype(np.uint64) * _KX) ^ (iy.astype(np.uint64) * _KY) ^ key
     h = (h ^ (h >> _S32)) * _KM
     h = (h ^ (h >> _S29)) * _KX
