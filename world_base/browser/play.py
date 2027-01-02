@@ -13,6 +13,7 @@ from . import window
 sys.modules["glfw"] = window  # so that nothing that draws has to know
 
 from ..view.__main__ import SEED, Game, open_window
+from ..world import rivers, waters
 from ..world.caves import Caves
 from ..world.ground import Ground
 from ..world.net import FROM_SERVERS, NoEntry, Pipe, entering, own_key
@@ -47,6 +48,15 @@ def _play(name: str, password: str, place: int) -> Generator[None]:
     pipe = Pipe(Line(), FROM_SERVERS)
     SAVES.mkdir(parents=True, exist_ok=True)
     me, link = yield from entering(pipe, name, own_key(SAVES), ground, password, 0, place)
+    js.lore.say("Looking for the rivers ...")
+    yield
+    for name_ in waters.near(SEED, (me.body.x, me.body.y)):
+        while not rivers.held(name_):
+            try:
+                rivers.country(*name_)
+            except RuntimeError:  # the server is still at it
+                pass
+            yield
     js.lore.say("Growing the land ...")
     yield
     game = Game(name=name, window=open_window(), arrived=(ground, me, link))

@@ -344,6 +344,7 @@ class Host:
         self.per_place = PER_PLACE
         self._called: dict[str, deque[float]] = {}  # when each address came knocking
         self._read: dict[str, deque[float]] = {}  # asked for a page
+        self._looked = -9.0  # when we last had the rivers found round everybody
         self.site: web.Site | None = None  # what browsers are shown
         self._began: dict[str, deque[float]] = {}  # and when it began a new name
         self._told: set[str] = set()  # addresses we have complained about
@@ -419,6 +420,9 @@ class Host:
             self.server.live()
         except Exception as why:  # one thing in it that goes wrong must not end the world for everybody
             self._complain("the world", why)
+        if now - self._looked > 1:  # where they are going, before they get there
+            self._looked = now
+            self.server.look_ahead()
         if self.list:
             self.list.step()
         known: Known = {}  # what several of them are told is packed once
@@ -598,7 +602,8 @@ class Host:
         row = self.row()
         news = {"name": row.name, "about": row.about, "players": row.players, "most": row.most, "survival": row.survival, "pvp": row.pvp, "locked": row.locked, "version": row.version,
                 "key": row.key, "release": self.release, "world": self.server.sums()}
-        each.pipe.out += self.site.tell(asked, news) if self.site else web.answer("404 Not Found", b"A server of lore. It has no pages.")
+        plays = any(other.number in self.server.guests and other.place == each.place for other in self.visitors)
+        each.pipe.out += self.site.tell(asked, news, plays) if self.site else web.answer("404 Not Found", b"A server of lore. It has no pages.")
         each.over, each.since = True, now + 5 * PATIENCE  # some lines are slow
 
     def row(self) -> Row:

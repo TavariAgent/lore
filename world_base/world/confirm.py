@@ -58,7 +58,7 @@ from .ring import FACE_STEPS, STEPS_PER_M
 from .runner import crew
 from .spirits import NEAR, Deal, Harmony, next_rate
 from .store import Store
-from . import blows, duelists, fiends, gems, guardians, herds, lots, mods, points, runes, tallies, things, totems, wards
+from . import blows, duelists, fiends, gems, guardians, herds, lots, mods, points, runes, tallies, things, totems, wards, waters
 from .runes import Sheet
 from .text import words
 from .things import BURNS, in_arms
@@ -1393,6 +1393,11 @@ class Server:
         """Tell somebody of something that is on its way to them."""
         guest.person.warn(guest.next, coming)
         guest.hear(coming)
+
+    def look_ahead(self) -> None:
+        """Have the rivers found where somebody may be going."""
+        for guest in self.guests.values():
+            waters.ahead(self._ground.seed, guest.person.body.x, guest.person.body.y)
 
     def _in_haven(self, x: int, y: int) -> bool:
         return any(max(map(abs, apart(*each, x, y))) < HAVEN for each in self.haven)

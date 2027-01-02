@@ -17,8 +17,9 @@ from .coasts import facing
 from .noise import ONE, lattice
 from .planet import FACES
 from .ring import FACE_QUADS, I64, QUAD_BITS, STEPS_PER_M
+from .rivers import beside
 from .surface import GENERATOR_VERSION
-from .terrain import ARID, DRY, FROZEN, MILD, POLE_SEA, SHELVES, WET, Land, from_the_pole, giants, grow
+from .terrain import ARID, DRY, FROZEN, MILD, POLE_SEA, SHELVES, WET, Land, from_the_pole, giants, grow, seed_of
 
 M: Final = STEPS_PER_M
 SHIPPED: Final = Path(__file__).parents[2] / "world_assets" / "world_maps"
@@ -96,6 +97,21 @@ def _on(seed: int, face: int) -> tuple[int, int]:
     raise RuntimeError(f"seed {seed} has no grass on face {face}")
 
 
+def _out_of_the_way(seed: int, x: int, y: int) -> tuple[int, int]:
+    """The same place, in steps, or the nearest grass beside it if a river comes through there. The land was looked at without them."""
+    face = ((x >> QUAD_BITS) + FACE_QUADS // 2) // (2 * FACE_QUADS)
+    left, own = 2 * FACE_QUADS * face, seed_of(seed, face)
+    for far in range(0, 20_000, 1000):  # quads
+        for dx, dy in ((1, 0), (0, 1), (-1, 0), (0, -1)) if far else ((0, 0),):
+            qx, qy = (x >> QUAD_BITS) + dx * far, (y >> QUAD_BITS) + dy * far
+            if beside(own, face, qx - left, qy, 500):
+                continue
+            land = grow(seed, np.array([[qx]]), np.array([[qy]]))
+            if not far or land.height[0, 0] > max(int(land.water[0, 0]), 2 * M) and kinds(land)[0, 0] == _OF["Grassland"]:
+                return x + (dx * far << QUAD_BITS), y + (dy * far << QUAD_BITS)
+    return x, y
+
+
 def find_starts(seed: int) -> tuple[Start, ...]:
     """All six: the two that face each other over a sea, and then the mildest first. Where whoever says nothing begins is the first. Takes a while: see `starts`.
 
@@ -106,7 +122,7 @@ def find_starts(seed: int) -> tuple[Start, ...]:
         others = [hands.submit(_on, seed, face) for face in range(1, FACES)]
         coasts = facing(seed, FACE_QUADS // 2, FACE_QUADS // 2) or (find_home(seed),)
         places = *coasts, *(each.result() for each in others)
-    for n, (x, y) in enumerate(places):
+    for n, (x, y) in enumerate(_out_of_the_way(seed, *each) for each in places):
         found.append(Start(_NAMES[order[n]], x, y, _rings(seed, x, y)))
 
     def mild(each: Start) -> tuple[tuple[int, ...], int]:

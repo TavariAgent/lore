@@ -39,6 +39,8 @@ from .planet import FACES, beyond
 from .ring import FACE_QUADS, I64, QUAD_BITS, QUAD_M, STEPS_PER_M
 
 M: Final = STEPS_PER_M
+WHOLE: Final = 1  # what `wet` may be besides False: with all its water
+CUT: Final = 2  # or with rivers and no lakes. That is enough for whoever asks where the ground lies, and costs far less
 SEA_LEVEL: Final = 0
 HIGHEST_M: Final = 90_000  # nothing on the planet stands above this
 ORDINARY_M: Final = 7500  # and nothing but a giant above this
@@ -695,17 +697,20 @@ def ordinary(face: int, x: int, y: int, wide: int) -> bool:
     return min(aside, below) >= SEAM and not (aside < BASIN[1] and below < BASIN[1])
 
 
-def _face(seed: int, face: int, x: I64, y: I64, stride: int, wet: bool) -> Land:
+def _face(seed: int, face: int, x: I64, y: I64, stride: int, wet: int) -> Land:
     """One face's own land, in quads from its corner. It goes on past the edges."""
     seed ^= face * _FACE_SALT
 
     land = _dry(seed, face, x, y, stride)
-    if wet:
-        land.water[:] = lakes.fill(seed, x, y, land.height, stride, partial(_natural, seed, face), SEAM, BASIN[1])
+    if wet == WHOLE:
+        land.water[:] = lakes.fill(seed, x, y, land.height, stride, partial(_natural, seed, face), SEAM, BASIN[1], partial(_by_a_river, seed, face))
         if face == NORTH:  # and what stands in the crater is no water, but it stands as level
             each = volcano(seed ^ NORTH * _FACE_SALT)
             inside = (x - (each.x - 2 * FACE_QUADS * NORTH)) ** 2 + (y - each.y) ** 2 < RIM * RIM
             land.water[inside] = each.lava
+    if wet and stride <= 240:
+        from .rivers import carve  # which reads this file
+        carve(seed, face, x, y, stride, land.height, land.humidity, land.mountain, land.ravine, land.water)
     return land
 
 
@@ -713,11 +718,24 @@ def _natural(seed: int, face: int, x: I64, y: I64) -> Land:
     return shaped(_dry(seed, face, x.ravel(), y.ravel(), 1), x.shape)
 
 
+def current(seed: int, x: int, y: int) -> tuple[int, int]:
+    """How fast water runs at a place in quads, east and north in steps a second. Ask only where it does: there its level is odd."""
+    from .rivers import current as runs  # which reads this file
+    face = (x + FACE_QUADS // 2) // (2 * FACE_QUADS)
+    return runs(seed_of(seed, face), face, x - 2 * FACE_QUADS * face, y)
+
+
+def _by_a_river(own: int, face: int, lake: Lake) -> bool:
+    """Then it is not there: its water would run out into the valley."""
+    from .rivers import beside  # which reads this file
+    return beside(own, face, lake.x, lake.y, lake.reach)
+
+
 def lakes_near(seed: int, x: int, y: int, reach: int) -> list[Lake]:
     """Every lake with its middle this near a place, all in quads, named by the face of that place."""
     face = (x + FACE_QUADS // 2) // (2 * FACE_QUADS)
     left, own = 2 * FACE_QUADS * face, seed ^ face * _FACE_SALT
-    found = lakes.near(own, x - left, y, reach, partial(_natural, own, face), SEAM, BASIN[1])
+    found = [each for each in lakes.near(own, x - left, y, reach, partial(_natural, own, face), SEAM, BASIN[1]) if not _by_a_river(own, face, each)]
     return [replace(each, x=each.x + left) for each in found]
 
 
@@ -725,7 +743,7 @@ def shaped(land: Land, shape: tuple[int, ...]) -> Land:
     return Land(*(part.reshape(shape) for part in (land.height, land.humidity, land.mountain, land.ravine, land.water, land.cold)))
 
 
-def _joined(seed: int, face: int, x: I64, y: I64, stride: int, wet: bool) -> Land:
+def _joined(seed: int, face: int, x: I64, y: I64, stride: int, wet: int) -> Land:
     """One face's land, sharing with its neighbours along the edges and sunk at the corners."""
     land = _face(seed, face, x, y, stride, wet)
     size = FACE_QUADS
@@ -770,7 +788,7 @@ def _joined(seed: int, face: int, x: I64, y: I64, stride: int, wet: bool) -> Lan
     return Land(parts[0], parts[1], parts[2], parts[3], land.water, land.cold)  # lakes keep clear of the edges, so there is nothing to mix
 
 
-def grow(seed: int, cx: I64, cy: I64, stride: int = 1, wet: bool = True) -> Land:
+def grow(seed: int, cx: I64, cy: I64, stride: int = 1, wet: int = True) -> Land:
     """The land at quad corners, named as in planet.py. Any shape of arrays.
 
     `stride` is how many quads apart the corners are. Grain finer than that could only

@@ -108,7 +108,7 @@ def spot(ground: "Ground", start: int, across: int, along: int) -> tuple[int, in
     reach = (SIDE // 2 - ROAD >> QUAD_BITS) // step
     row = np.arange(-reach, reach + 1, dtype=np.int64) * step
     qx, qy = np.meshgrid(middle[0] + row, middle[1] + row)
-    height = terrain.grow(ground.seed, qx, qy, step, wet=False).height
+    height = terrain.grow(ground.seed, qx, qy, step, wet=terrain.CUT).height
     wide = 2 * (YARD >> QUAD_BITS) // step + 1
     seen = np.lib.stride_tricks.sliding_window_view(height, (wide, wide))
     low, uneven = seen.min((2, 3)), np.ptp(seen, axis=(2, 3))

@@ -242,10 +242,11 @@ def _float(who: Person, east: int, north: int, fast: bool) -> None:
     most = BOAT_FAST if fast else BOAT_PACE
     life.drift_x = _toward(life.drift_x, east * most // UNIT, 56)
     life.drift_y = _toward(life.drift_y, north * most // UNIT, 56)
-    dx, dy = _whole(life.drift_x), _whole(life.drift_y)
+    east, north = ground.current(body.x, body.y)
+    dx, dy = _whole(life.drift_x) + east // TICKS, _whole(life.drift_y) + north // TICKS
     level = ground.water(body.x, body.y) + _FLOOR
     for x, y in ((body.x + dx, body.y + dy), (body.x + dx, body.y), (body.x, body.y + dy)):
-        if afloat(ground, x, y) and ground.water(x, y) + _FLOOR == level and ground.barred(x, y, level) is None:
+        if afloat(ground, x, y) and abs(ground.water(x, y) + _FLOOR - level) <= (M if ground.runs(x, y) else 0) and ground.barred(x, y, level) is None:
             if x == body.x:
                 life.drift_x = 0
             if y == body.y:
@@ -254,7 +255,7 @@ def _float(who: Person, east: int, north: int, fast: bool) -> None:
             break
     else:
         life.drift_x = life.drift_y = 0
-    _settle_on(who, level)
+    _settle_on(who, ground.water(body.x, body.y) + _FLOOR)
 
 
 def _settle_on(who: Person, z: int) -> None:

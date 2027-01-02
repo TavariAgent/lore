@@ -74,7 +74,7 @@ from ..world.surface import U64, Patch
 from ..world.wards import PILE, near_heaps
 from ..world.works import PIECES
 from ..world.winds import wind
-from ..world import terrain, things, weather
+from ..world import rivers, terrain, things, waters, weather
 from .bedrock import Bedrock
 from .blur import Blur
 from .bodies import Bodies
@@ -110,6 +110,7 @@ from .bluffs import HIGH_M
 from .pages import MEASURED, MEASURING, Menu, low_end, still
 from .scene import FOV, WATER, Scene, aim, view_rows
 from .sound import Sound
+from .waiting import wait
 from .sprites import Sprites
 from .people import People
 from .ward import Ward
@@ -157,6 +158,8 @@ class Game:
                  arrived: "tuple[Ground, Person, Link] | None" = None) -> None:
         """`arrived`: whoever has gone through the door of a server already, and what they stand on."""
         self.window: Any = window or open_window()
+        rivers.FOLDER[0] = rivers.FOLDER[0] or (None if BROWSER else SAVES / "rivers")
+        self.sought = -9.0  # when we last had the rivers ahead of us found
         self.name, self.place = name, place
         glfw.set_input_mode(self.window, glfw.CURSOR, glfw.CURSOR_DISABLED)
         glfw.set_key_callback(self.window, self._on_key)
@@ -179,14 +182,21 @@ class Game:
         elif join:
             kind = next((i for i, each in enumerate(SPECIES) if each.name == species), 0)
             self.me, self.link = visit(join, name, own_key(SAVES), self.ground, password, kind, place, key)
+            self._await((self.me.body.x, self.me.body.y))
         else:
             self._begin(at, throwaway, species, dev, lag, survival)
         self.body = start = self.me.body
         self._ready(start, at)
 
+    def _await(self, *places: tuple[int, int]) -> None:
+        """Have the rivers round these, behind a page that says so."""
+        wait(self.window, self.ctx, self.kit, waters.near(SEED, *places))
+
     def _begin(self, at: str | None, throwaway: bool, species: str | None, dev: bool, lag: float, survival: bool) -> None:
         """A world of our own. The server is in here with us, but only packets pass between the two."""
         store = Store(SEED, None if throwaway else own_world(survival))
+        begin = starts(SEED, SAVES)[self.place]
+        self._await((begin.x, begin.y))
         start = self._start(at or "home")
         known = store.find("player")
         if at or species:  # asked to be somewhere, or someone, else
@@ -196,6 +206,7 @@ class Game:
                 life.species = next(i for i, each in enumerate(SPECIES) if each.name == species)
                 life.heal_fully()
             store.leave("player", start if at else body, life)
+        self._await(*([(known[0].x, known[0].y)] if known and not at else []), (start.x, start.y))
         land = self.ground.twin(SisterRunner[Hewn]("rock"))
         self.server = Server(land, store=store, wild=Wild(land, scouts=SisterRunner[Cell]("scout"), paths=SisterRunner[None]("path")), dev=dev, survival=survival)
         self.me, self.link = enter(self.server, start, self.ground, lag)
@@ -2101,6 +2112,9 @@ class Game:
             self.scene.apply(change)
             if change.props or change.retired:
                 self.woods.resettled()
+            if not BROWSER and now - self.sought > 1:
+                self.sought = now
+                waters.ahead(SEED, x, y)
             if clearance < CAVES_AHEAD and (speed := self._speed()) < 1000:  # so that they are known before anybody is down there, or stands before them
                 self.ground.known(x, y, round(min(max(speed, 320.0), 480.0)) * STEPS_PER_M)
             if clearance < CAVES_SEEN:
@@ -2198,6 +2212,7 @@ def main() -> None:
     if not options.dev and not options.join and (options.at or options.species or options.fresh):
         asked.error("--at, --species and --fresh are for an admin: add --dev")
     window = open_window()
+    bluffs.ready(sorting)  # while they read the first page
     straight = len(sys.argv) > 1  # whoever gives flags knows where they are going
     sorry = ""
     try:

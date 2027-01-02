@@ -2,6 +2,15 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.38
+
+- **Rivers.** From a pool in the heart of every giant two to eight of them run down the lowest way there is, meet, and end in a sea. They are 700 m wide on the plains at least, and 14 km at most. What stands in their way is cut through, so there are **canyons** with green floors.
+- **Great lakes.** A river that reaches no sea makes one: up to 72 km across and 150 to 700 m deep. Their water is black over the deeps, and down there it gets dark and one sees only a few metres.
+- **The water runs,** at 1 to 6 m a second, by how much of it has to pass and how much room it has. It carries swimmers and boats. It is white where it falls, and never freezes.
+- **A loading page** shows while rivers look for their way. The first start of a new version takes some 10 seconds longer for it, and half a minute if the game has to compile itself as well. They are kept on disk after that, and what lies ahead of somebody is found before they get there.
+- The land is another one wherever a river comes through, and small lakes near one are gone. None of the six starts is near enough to change.
+- No oak or pine stands inside a great mushroom any more where an autumn forest meets another.
+
 ## 0.4.37
 
 - **Mountains with caves are smooth.** Over a mountain full of them 95 pictures of 100 take less than 14 ms now. It was 47 ms. One in eight took more than 20 ms, and now it is one in a hundred.

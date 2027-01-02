@@ -24,6 +24,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import Any, Final
 
@@ -35,7 +36,7 @@ from .world.confirm import Server
 from .world.creatures import Wild
 from .world.fluids import quickest
 from .world.ground import Ground
-from .world import bluffs, pia
+from .world import bluffs, pia, rivers, waters
 from .world.lists import Directory, Teller
 from .world.net import PORT, VERSION, Host
 from .world.nests import Cell
@@ -54,6 +55,7 @@ OURS: Final = "# where this server is now"  # ends our line on a signpost
 
 def open_host(seed: int = SEED, bind: str = "", port: int = PORT, password: str = "", admins: tuple[str, ...] = (), most: int = 32,
               keep: bool = True, dev: bool = False, survival: bool = False, pvp: bool = True, warp: bool = False, homes: bool = True) -> Host:
+    rivers.FOLDER[0] = rivers.FOLDER[0] or SAVES / "rivers"
     store = Store(seed, SAVES / ("hosted-survival" if survival else "hosted") if keep else None)
     bluffs.ready()
     land = Ground(seed, hewers=SisterRunner[Hewn]("rock"))
@@ -220,10 +222,13 @@ def main() -> None:
     if where and not where.exists() and not flags:
         change(where, {})
         print(f"[lore] Its settings are in {where}")
+    print("[lore] The rivers look for their way. The first start of a release takes about half a minute, later ones do not", flush=True)
+    waters.prepare(waters.near(SEED, *host.server.haven), lambda done, many: print(f"[lore] {done} of {many} countries", flush=True))
     host.per_place = now.per_address
     host.about = replace(host.about, name=now.public or "A server", about=now.about, address=known_as)
     if now.site:
         host.site = Site()
+        host.site.rivers = partial(waters.handed, SEED)
         host.site.front(known_as.removeprefix("wss://"), installer=page_of(host.release))
         host.site.pack(Path(__file__).parents[1])
     if now.list:

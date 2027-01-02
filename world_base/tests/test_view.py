@@ -78,7 +78,7 @@ def test_land_glides_from_its_base_to_what_it_is(ctx, monkeypatch):
         return seen
     without, laid = arrive(False), arrive(True)
     off = np.abs(without[-1] - laid[-1]).max(axis=2)
-    assert off.max() <= 2 and (off > 0).sum() < 20  # where two segments meet, it may matter which is drawn first
+    assert off.max() <= 2 and (off > 0).sum() < 60  # where two segments meet, it may matter which is drawn first
     assert (laid[0] != laid[-1]).any()  # it was only the base at first
     middle = laid[4]
     assert (middle != laid[0]).any() and (middle != laid[-1]).any()

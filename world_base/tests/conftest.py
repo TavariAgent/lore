@@ -1,8 +1,14 @@
 """What holds for every test."""
 
+import tempfile
+from pathlib import Path
+
 import pytest
 
+from world_base.world import rivers
 from world_base.world.confirm import Server
+
+rivers.FOLDER[0] = Path(tempfile.gettempdir()) / "lore-rivers"  # a second each, and many tests need the same ones. Their names change with the rules
 
 
 def pytest_configure(config):

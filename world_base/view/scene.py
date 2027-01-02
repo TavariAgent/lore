@@ -58,7 +58,7 @@ def aim(program: gl.Program, target: gl.Framebuffer, x: int, y: int, z: int, yaw
     # GLSL reads matrices by column, so rows go in transposed.
     program["view"] = view_rows(yaw, pitch).T.tobytes()
     program["lens"] = (focal * target.height / target.width, focal)
-    for name, value in (("planet_radius", RADIUS_M), ("altitude", (z - WATER[0] if z < WATER[0] else max(z, 0)) / STEPS_PER_M), ("sun", sun_at(x, y)), *DAYLIGHT.items()):
+    for name, value in (("planet_radius", RADIUS_M), ("fresh", float(WATER[0] > 0)), ("altitude", (z - WATER[0] if z < WATER[0] else max(z, 0)) / STEPS_PER_M), ("sun", sun_at(x, y)), *DAYLIGHT.items()):
         if name in program:  # a shader keeps only what it uses
             program[name] = value
 
@@ -257,7 +257,7 @@ class Scene:
                     self._based.discard(was)
                 else:
                     self._drop(was)
-            ice = ((prop.water >= FROZEN_FROM[prop.climate & 255]) | (prop.climate >> COLD_BITS >= FROZEN)).astype(np.int32) << 25
+            ice = ((prop.water >= FROZEN_FROM[prop.climate & 255]) & (prop.water % 2 == 0) | (prop.climate >> COLD_BITS >= FROZEN) & (prop.water % 2 == 0)).astype(np.int32) << 25
             corners = np.stack([prop.heights, prop.climate | ice, prop.water], axis=-1)
             if prop.key[0] == 0:
                 self._sharp[prop.key] = corners

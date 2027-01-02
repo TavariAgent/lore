@@ -259,7 +259,7 @@ def shaped(keys: Any, across: Any, along: Any, stride: int, giants: Any, walls: 
         out[0, n], out[1, n], out[2, n], out[3, n] = height, humidity, mountain, ravine
 
 
-def _plain(each: I64) -> I64:
+def plain(each: I64) -> I64:
     """The one kind of array that the loops are compiled for."""
     flat = np.ascontiguousarray(each, dtype=np.int64)
     return flat if flat.flags.writeable else flat.copy()
@@ -268,14 +268,14 @@ def _plain(each: I64) -> I64:
 def shape(seed: int, x: I64, y: I64, stride: int) -> I64:
     """Height, humidity, mountain and ravine, a row of each. `seed` is the face's own."""
     out = np.empty((4, len(x)), dtype=np.int64)
-    shaped(keys_of(seed), _plain(x), _plain(y), stride, *raised(seed, tuple(lakes.squares_of(x, y, GIANTS))), out)
+    shaped(keys_of(seed), plain(x), plain(y), stride, *raised(seed, tuple(lakes.squares_of(x, y, GIANTS))), out)
     return out
 
 
 def lay(seed: int, lake: lakes.Lake, sort: lakes.Sort, x: I64, y: I64, height: I64, water: I64) -> None:
     """One lake. Changes `height` and `water`."""
     laid(key_of(seed, sort.salt + 10), key_of(seed, sort.salt + 20), np.array((lake.x, lake.y, lake.wide, lake.reach, lake.level, lake.deep), dtype=np.int64),
-         np.array((sort.ravine, sort.lean, *lakes.SHORES), dtype=np.int64), _plain(x), _plain(y), height, water)
+         np.array((sort.ravine, sort.lean, *lakes.SHORES), dtype=np.int64), plain(x), plain(y), height, water)
 
 
 @_compiled()

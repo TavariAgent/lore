@@ -14,6 +14,7 @@ import io
 import json
 import socket
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from hashlib import sha1
 from pathlib import Path
@@ -183,6 +184,7 @@ class Site:
 
     def __init__(self, folder: Path = SITE) -> None:
         self.pages: dict[str, Page] = {}
+        self.rivers: Callable[[str, bool], bytes | None] = lambda _file, _plays: None  # a country of them by the name of its file (waters.py)
         self.fronts: frozenset[str] = frozenset()  # names that lead to the first page, and not to the game
         for each in sorted(folder.rglob("*")) if folder.is_dir() else ():
             if each.is_file() and each.suffix in _KINDS and not each.is_symlink():
@@ -218,10 +220,15 @@ class Site:
     def put(self, path: str, body: bytes, suffix: str) -> None:
         self.pages[path] = Page(body, _KINDS[suffix], '"' + sha1(body).hexdigest()[:20] + '"')
 
-    def tell(self, asked: Question, news: dict[str, Any]) -> bytes:
+    def tell(self, asked: Question, news: dict[str, Any], plays: bool = False) -> bytes:
+        """`plays`: whoever asks is in the game as well."""
         bare = asked.verb == "HEAD"
         if asked.path == "/status.json":
             return answer("200 OK", json.dumps(news).encode(), _KINDS[".json"], "Cache-Control: no-store", bare=bare)
+        if asked.path.startswith("/rivers/") and (held := self.rivers(asked.path.removeprefix("/rivers/"), plays)) is not None:
+            if not held:
+                return answer("202 Accepted", b"", _KINDS[".json"], "Cache-Control: no-store", bare=bare)  # ask again soon
+            return answer("200 OK", held, _KINDS[".whl"], "Cache-Control: max-age=31536000, immutable", bare=bare)  # its name says which release it is of
         first = asked.path in ("/", "/index.html") and asked.heads.get("host", "").lower() in self.fronts
         page = self.pages.get("/home/" if first else asked.path)
         if page is None:

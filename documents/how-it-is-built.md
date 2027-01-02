@@ -120,7 +120,7 @@ Trees come from `_TREES_IN` in `plants.py`, and where two meet they stand mixed.
 
 ### Compiled
 
-The dearest of it runs as loops compiled by Numba: noise and cliffs in `kernels.py`, the shaping of the land and lakes in `shaping.py`, caves and digging in `hewing.py`, and which plants
+The dearest of it runs as loops compiled by Numba: noise and cliffs in `kernels.py`, the shaping of the land and lakes in `shaping.py`, rivers in `rivers.py`, caves and digging in `hewing.py`, and which plants
 are drawn in `view/gather.py`. Beside each stands the same with NumPy, for browsers and for whoever has no Numba. Both have to say the very same, to the bit, or people fall through the
 ground, and `test_kernels.py` holds them to it. So whoever changes a rule of the land changes it in both. Only light and shade in caves may differ in the last place of a float.
 
@@ -143,6 +143,23 @@ asks about water asks `ground.water(x, y)`: swimming, boats, flames, fluids, wha
   for it, so whoever only glances asks `grow(..., wet=False)`.
 
 The land's own mesh draws the water a second time, at the height each corner says, so the shore is the ground's at every distance.
+
+### Rivers
+
+`rivers.py`. A face is laid out in countries of 1,856 km, four giants wide. All rivers of a country are found together, from the seed alone, and none comes near its border. So a place asks one
+country, and there is no seam.
+
+- **The way** is found backward, on a net of 2 km: from every sea up, always the lowest spot next. So each spot knows its way down, over the lowest gaps. Inside a giant each river has a slice to itself, from the pool to the foot.
+- No river cuts deeper than 1,200 m through what closes a valley. It ends there instead, in a great lake, so closed valleys stay closed.
+- **The flow** is what the giants give, added up where rivers meet, and the width, the depth and the current come from it.
+- **The level** only ever falls, and is under the ground on both sides. Where the ground is lower all the same, a bank is raised.
+- **Carving** (`carved`) is done for each place of a piece of land: the bed, a flat floor, walls. It is the last step of `terrain._face`. Land coarser than 960 m from corner to corner has none, so from very far away rivers do not show yet.
+- The level of running water is odd, in steps, and that of still water even. That is how everybody knows which it is: `ground.runs`, the ice, the shader.
+- `grow(..., wet=CUT)` is the land with its rivers and without lakes, for whoever asks where the ground lies. With `wet=False` there are no rivers either, and a canyon may be 10 km deep. So only whoever looks over whole countries may do that.
+- Every machine has to find the same ones: no sine, no `hypot`, only what IEEE 754 fixes.
+
+`waters.py` has them ready. A country takes 1 to 3 seconds, and then lies in `world_saves/rivers`, under a name that changes with the rules of the land. Games and servers ask for those within 200 km of whoever plays.
+Those needed at once are found behind a page (`view/waiting.py`). A browser cannot compile, and would take minutes: it gets the files from its server at `/rivers/`. That looks for one it has not got only if whoever asks is in the game, and answers 202 until it is there.
 
 ### Ground for ruins
 
@@ -702,6 +719,7 @@ In `world_base/world`, which never needs a GPU (`world_base/view` does):
 | `noise.py` | integer sine, Perlin and scattered points |
 | `terrain.py` | the layers of the land |
 | `lakes.py` | water above the sea |
+| `rivers.py`, `waters.py` | rivers, their lakes and currents, and having them in time |
 | `biomes.py` | names for the land, and a gentle place to start |
 | `seasons.py` | where it is always spring, autumn or winter |
 | `ruins.py` | where a ruin goes: ground that is kept free, though nothing stands there yet |

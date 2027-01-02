@@ -152,7 +152,8 @@ def _swims(body: Body, intent: Intent, ground: Ground) -> bool:
 def _swim(body: Body, intent: Intent, ground: Ground) -> None:
     """Under water one goes any way there is, and drifts up by doing nothing."""
     speed = SWIM * (2 if intent.fast else 1) * intent.pace // 100
-    for x, y in _slides(body, _travel(intent.east, speed), _travel(intent.north, speed)):
+    east, north = ground.current(body.x, body.y)
+    for x, y in _slides(body, _travel(intent.east, speed) + east // TICKS, _travel(intent.north, speed) + north // TICKS):
         if ground.barred(x, y, body.z) is None and ground.footing(x, y, body.z) - body.z <= STEP_UP and ground.fits(x, y, body.z):
             body.x, body.y = x, y
             break
@@ -174,12 +175,16 @@ def _walk(body: Body, intent: Intent, ground: Ground) -> None:
         _swim(body, intent, ground)
         return
     speed = SPRINT if intent.fast else WALK
-    if body.grounded and body.z == ground.water(body.x, body.y) + AFLOAT:
+    swims = body.grounded and body.z == ground.water(body.x, body.y) + AFLOAT
+    if swims:
         speed = SWIM * (2 if intent.fast else 1)
     if intent.glide and not body.grounded:
         speed = GLIDE
     speed, treads = speed * intent.pace // 100, intent.treads and intent.up >= 0
     dx, dy = _travel(intent.east, speed), _travel(intent.north, speed)
+    if swims and not ground.frozen(body.x, body.y):
+        east, north = ground.current(body.x, body.y)
+        dx, dy = dx + east // TICKS, dy + north // TICKS
     reach = max(abs(dx), abs(dy))  # climb no steeper than about 45 degrees
     # Blocked by a wall? Try sliding along it, one axis at a time.
     stuck = ground.barred(body.x, body.y, body.z) is not None  # grown or put into something: then anywhere is better

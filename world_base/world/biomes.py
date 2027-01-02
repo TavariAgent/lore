@@ -17,7 +17,7 @@ from .noise import ONE
 from .planet import home_all
 from .ring import FACE_QUADS, I64, QUAD_BITS, STEPS_PER_M
 from .seasons import NAMES, shares
-from .terrain import ARID, DRY, FROZEN, MILD, ORDINARY_M, SEA_LEVEL, WET, Land, giants, grow, lakes_near
+from .terrain import ARID, CUT, DRY, FROZEN, MILD, ORDINARY_M, SEA_LEVEL, WET, Land, giants, grow, lakes_near
 
 M: Final = STEPS_PER_M
 
@@ -69,6 +69,8 @@ def biome_at(height: int, humidity: int) -> Biome:
 def name_at(height: int, climate: int, water: int = SEA_LEVEL) -> str:
     """The full name, such as "Jungle Mountains", from a corner's packed climate and how high water stands there."""
     humidity, mountain, ravine = (climate >> shift & 0xFF for shift in (0, 8, 16))
+    if water & 1 and height < water:  # it runs: see rivers.py
+        return "River"
     if climate >> COLD_BITS >= FROZEN:
         return f"Polar {'Lake' if water > SEA_LEVEL else 'Sea'}" if height < water else (
             f"Polar {'Ravine' if ravine > 127 else 'Snow' if mountain <= 127 else 'Mountains' if height < ORDINARY_M * M else 'Giant'}")
@@ -166,7 +168,7 @@ def nearest(seed: int, x: int, y: int, name: str) -> tuple[int, int] | None:
         along = np.arange(-150, 151, dtype=np.int64) * apart
         dx, dy = (axis.ravel() for axis in np.meshgrid(along, along))
         qx, qy = home_all(here_x + dx, here_y + dy, FACE_QUADS)
-        land = grow(seed, qx, qy, wet=False)
+        land = grow(seed, qx, qy, wet=CUT if apart < 2500 else False)  # a river changes what it comes through, but over whole countries they would take minutes to find
         climate = pack(land)
         sought: tuple[str, ...] = (name,)
         fits = np.ones(len(qx), dtype=np.bool_)

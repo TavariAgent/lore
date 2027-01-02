@@ -150,7 +150,7 @@ def test_deep_rock_has_gems_in_it_and_shallow_rock_has_none():
 
 def mine():
     ground = Ground(2026)
-    return ground, ground.field.caves.nearest_mine(31083741184, 29053329408)  # one with a level way in: in many the floor lies some metres under the doorway
+    return ground, ground.field.caves.nearest_mine(31082482688, 29048101888)  # one with a level way in: in many the floor lies some metres under the doorway
 
 
 def test_a_mine_can_be_walked_into_and_all_that_was_laid_bare_is_there():

@@ -11,12 +11,13 @@ from world_base.world.body import AFLOAT, TICKS, UNIT, Body, Intent, advance
 from world_base.world.ground import Ground
 from world_base.world.lakes import SORTS
 from world_base.world.plants import PLOT_BITS
+from world_base.world.starts import starts
 from world_base.world.ring import QUAD_BITS
 from world_base.world.ring import STEPS_PER_M as M
 
 SEED = 2026
 HOME = find_home(SEED)
-QX, QY = (at >> QUAD_BITS for at in HOME)
+QX, QY = (at >> QUAD_BITS for at in (starts(SEED)[2].x, starts(SEED)[2].y))  # home has a river, and small lakes give way to that
 NEAR = terrain.lakes_near(SEED, QX, QY, 8000)
 
 
@@ -25,7 +26,7 @@ def _round(lake, reach=None, stride=1):
     return np.meshgrid(lake.x + along, lake.y + along)
 
 
-def test_there_are_lakes_of_every_sort_near_home():
+def test_there_are_lakes_of_every_sort_near_a_start():
     assert {lake.sort for lake in NEAR} == set(range(len(SORTS)))
     assert not Ground(SEED).water(*HOME)  # but none over the door
 

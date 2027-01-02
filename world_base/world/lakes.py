@@ -143,6 +143,7 @@ def _look(seed: int, squares: list[tuple[int, int]], number: int, natural: Natur
     else:
         level = middle + deep * M
         good = (rim.height > level[:, None] + M).sum(axis=1) >= 15  # walls on both sides
+    level &= -2  # where water stands still that is even, and odd where it runs: rivers.py
     good &= level > LEAST
     found: dict[tuple[int, int], Lake] = {}
     for fine, i, *rest in np.column_stack([good, left, cx, cy, wide, deep, level]).tolist():
@@ -223,15 +224,15 @@ def squares_of(x: I64, y: I64, size: int) -> list[tuple[int, int]]:
     return [(at >> 32, (at & 0xFFFFFFFF) - (1 << 31)) for at in sorted(set(new.tolist()))]
 
 
-def fill(seed: int, x: I64, y: I64, height: I64, stride: int, natural: Natural, clear: int, corner: int) -> I64:
+def fill(seed: int, x: I64, y: I64, height: I64, stride: int, natural: Natural, clear: int, corner: int, gone: Callable[[Lake], bool]) -> I64:
     """Lay every lake that reaches these places. Changes `height`, and gives back how high water stands there:
-    0, the sea's own level, away from any lake."""
+    0, the sea's own level, away from any lake. `gone`: says of a lake that something greater has its place."""
     water = np.zeros_like(height)
     for number, sort in enumerate(SORTS):
         if sort.wide[1] < 2 * stride:
             continue  # too small to show on land this coarse
         for lake in _in(seed, number, set(squares_of(x, y, sort.square)), natural, clear, corner):
-            if lake.wide < 2 * stride:
+            if lake.wide < 2 * stride or gone(lake):
                 continue
             if kernels.on[0]:
                 from .shaping import lay  # which reads this file

@@ -83,7 +83,7 @@ def _tile(seed: int, across: int, along: int) -> tuple[I64, F64, I64]:
     """How high a tile of land is, how much it climbs, and its climate. Kept once, and every square that lies on it takes its piece as it is: nothing is copied."""
     many = _TILE + _BEFORE + _AFTER + 2  # one more all round, so that a place climbs the same whoever asks
     x, y = (at * _TILE - _BEFORE - 1 + np.arange(many) for at in (across, along))
-    land = terrain.grow(seed, *np.meshgrid(x, y, indexing="ij"), wet=False)
+    land = terrain.grow(seed, *np.meshgrid(x, y, indexing="ij"), wet=terrain.CUT)
     high, climate = land.height.reshape(many, many), pack(land).reshape(many, many)
     east, north = np.gradient(high / (1 << QUAD_BITS))
     lean: F64 = np.stack([east, north], axis=-1)
@@ -546,10 +546,12 @@ def ready(*more: Callable[[], object]) -> Thread | None:
         build(0, (0, 0, 0), (whole, np.zeros((0, 2), dtype=np.int64), np.zeros((0, 6), dtype=np.int64)), _Slope())
         _cut(np.zeros((8, 8, 8), dtype=np.bool_), np.array([[4, 4, 4, 1, 1, 1, 1 << 11]], dtype=np.int64), 1 << FINEST)  # of a boulder, and here is none
         from .shaping import lay  # which reads terrain.py
+        from .rivers import warm
+        warm()
         here = np.meshgrid(at, at, indexing="ij")
-        terrain.grow(0, *here)
+        terrain.grow(0, *here, wet=False)  # with water it would look for the rivers of a world that nobody plays
         lay(0, lakes.Lake(0, 0, 0, 9, 1, 0), lakes.SORTS[0], at, at, at.copy(), at.copy())
-        deep = int(terrain.grow(0, *here).height[0, 0]) - 3 * CHUNK
+        deep = int(terrain.grow(0, *here, wet=False).height[0, 0]) - 3 * CHUNK
         hole: Stack = {(0, 0, deep >> CHUNK_BITS): (Removal(CHUNK // 2, CHUNK // 2, deep, 2 * STEPS_PER_M),)}
         hollow(0, (0, 0), range((deep >> CHUNK_BITS) - 1, (deep >> CHUNK_BITS) + 2), hole, {})
         for each in more:

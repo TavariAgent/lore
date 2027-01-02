@@ -92,6 +92,7 @@ class Ground:
         self.seed = seed
         self.field = Field(seed, walls, caves)
         self._tile = lru_cache(maxsize=1024)(self._read)
+        self._current = lru_cache(maxsize=4096)(partial(terrain.current, seed))
         self._glance = lru_cache(maxsize=4096)(self._look_down)
         self._plot: Kept[tuple[int, int], Plot] = Kept(lambda at: plot(seed, *at), 1024)
         self._veins: Kept[tuple[int, int], Plot] = Kept(lambda at: veins.plot(seed, self.field, self.height, *at), 512)
@@ -184,11 +185,30 @@ class Ground:
         if water is None:
             return SEA_LEVEL
         at = _corner(x, y)
-        return max(water[at], water[at + 1], water[at + _SIDE], water[at + _SIDE + 1])
+        corners = water[at], water[at + 1], water[at + _SIDE], water[at + _SIDE + 1]
+        return max(corners) if corners[0] == corners[3] or not all(corners) else on_triangles(corners, x & _LOCAL, y & _LOCAL)  # a river slopes
+
+    def runs(self, x: int, y: int) -> bool:
+        """Is that water of a river?"""
+        x, y, _ = home(x, y)
+        _, _, water = self._tile(x >> LOCAL_BITS, y >> LOCAL_BITS)
+        if water is None:
+            return False
+        at = _corner(x, y)
+        return max(water[at], water[at + 1], water[at + _SIDE], water[at + _SIDE + 1]) % 2 == 1
+
+    def current(self, x: int, y: int) -> tuple[int, int]:
+        """Where the water here carries one, in steps a second."""
+        if not self.runs(x, y):
+            return 0, 0
+        x, y, _ = home(x, y)
+        return self._current(x >> QUAD_BITS, y >> QUAD_BITS)
 
     def frozen(self, x: int, y: int) -> bool:
         """Is this water ice? Lakes go by how warm their place usually is, so everyone agrees on it and nobody has to be told."""
         level = self.water(x, y)
+        if level > SEA_LEVEL and self.runs(x, y):
+            return False
         climate = self._climate(x, y)
         if climate >> COLD_BITS and self.ashen(x, y):
             return False
@@ -617,7 +637,7 @@ class Ground:
     def _look_down(self, across: int, along: int) -> int:
         """About how high the land is on half a kilometre of it."""
         x, y = (np.array(at, dtype=np.int64) << _WIDELY - QUAD_BITS for at in ((across, across + 1) * 2, (along, along, along + 1, along + 1)))
-        return max(int(terrain.grow(self.seed, x, y, wet=False).height.max()), SEA_LEVEL)
+        return max(int(terrain.grow(self.seed, x, y, wet=terrain.CUT).height.max()), SEA_LEVEL)
 
     def biome(self, x: int, y: int) -> str:
         """What this place is called."""

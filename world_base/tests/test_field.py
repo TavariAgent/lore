@@ -129,7 +129,7 @@ def test_caves_and_digging_are_one_hole_and_come_apart_again():
 def test_a_hole_yields_what_it_removed_and_only_once(radius):
     ground = Ground(SEED, InlineRunner())
     x, y = HOME
-    ball = Removal(x, y, ground.height(x, y) - 20 * M, radius * M)
+    ball = Removal(x, y, ground.height(x, y) // M * M - 41 * M // 2, radius * M)
     first, again = strike(ground, ball, ball)
     assert first.soil == 0 and first.rock == pytest.approx(4 / 3 * np.pi * radius**3, rel=0.12)
     assert again.soil == again.rock == 0

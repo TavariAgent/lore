@@ -29,10 +29,11 @@ const float AIR_SCALE = 16000.0;    // the air thins by e every 16 km
 const float AIR_CLEAR = 110000.0;   // haze length at sea level
 const float AIR_DARK = 70000.0;     // and the sky darkens this slowly
 
+uniform float fresh = 0.0;  // 1 in a lake or a river: there it gets dark on the way down, and one sees less far
 const vec3 MURK = vec3(0.02, 0.17, 0.23);     // below the sea, water is the air
 
 vec3 haze_colour() {
-    if (altitude < 0.0) return MURK;
+    if (altitude < 0.0) return MURK * mix(1.0, 0.2 + 0.8 * exp(altitude / 90.0), fresh);
     float thin = exp(-altitude / AIR_DARK);
     return mix(vec3(0.10, 0.20, 0.42), vec3(0.66, 0.77, 0.86), thin) * airlight;
 }
@@ -41,7 +42,7 @@ vec3 blue() { return vec3(0.24, 0.45, 0.74) * airlight; }       // straight up, 
 
 // How much of a straight line of sight the air swallows.
 float haze(float dist, float height_here, float height_there) {
-    if (height_here < 0.0) return 1.0 - exp(-dist / 40.0);
+    if (height_here < 0.0) return 1.0 - exp(-dist / mix(40.0, max(40.0 * exp(height_here / 110.0), 7.0), fresh));
     float a = exp(-max(height_here, 0.0) / AIR_SCALE);
     float b = exp(-max(height_there, 0.0) / AIR_SCALE);
     float climb = (height_there - height_here) / AIR_SCALE;
@@ -694,6 +695,7 @@ flat out float v_least; // no part of this segment is nearer than this
 centroid out vec3 v_shade;       // sky, sun, corner
 centroid out float v_under;      // metres below the untouched surface
 centroid out float v_ice;        // whether the water here is frozen
+centroid out float v_fresh;      // and whether it is no sea
 centroid out float v_polar;      // how much of a pole this is
 
 const int SIDE = 32;
@@ -780,7 +782,8 @@ void main() {
     v_quad = vec2(corner) * in_place.z / 4.0;
     v_first = in_segment.zw;
     v_level = level;
-    if (water && here.z > 0 && v_polar < 0.25 && seasons(v_first, v_quad, v_climate.x).z >= 0.5) v_ice = 1.0;      // lakes of an everlasting winter
+    v_fresh = here.z > 0 ? 1.0 : 0.0;
+    if (water && here.z > 0 && (here.z & 1) == 0 && v_polar < 0.25 && seasons(v_first, v_quad, v_climate.x).z >= 0.5) v_ice = 1.0;      // lakes of an everlasting winter
     v_slot = in_segment.x;
     v_cut = 0;
     v_turn = turn;
@@ -941,6 +944,7 @@ centroid in float v_height;      // of the bed, from the water
 flat in float v_least;
 flat in ivec2 v_first;
 centroid in float v_ice;
+centroid in float v_fresh;
 out vec4 colour;
 
 // Ice, seen from above: lines where it cracked, and how much snow lies on it. By the metre.
@@ -988,6 +992,7 @@ void main() {
     vec3 normal = normalize(vec3(-tilt * calm, 1.0));
 
     vec3 body = mix(vec3(0.16, 0.52, 0.54), vec3(0.02, 0.13, 0.27), 1.0 - exp(-depth / 45.0));
+    body = mix(body, vec3(0.006, 0.028, 0.060), v_fresh * (1.0 - exp(-max(depth - 25.0, 0.0) / 90.0)));       // a great lake is black over its deeps
     body *= 0.55 * dome + 0.5 * key * max(sun.z, 0.0);
     float glance = 0.03 + 0.97 * pow(1.0 - clamp(abs(dot(look, normal)), 0.0, 1.0), 5.0);
     glance *= 0.75;
@@ -1014,6 +1019,10 @@ void main() {
     }
     float foam = smoothstep(0.55 + 0.25 * sin(time * 0.9 + 0.02 * dot(at, vec2(97, 41))), 0.0, depth) * calm;
     lit = mix(lit, vec3(0.92) * (0.5 * dome + 0.5 * key), foam * 0.7);
+    vec3 lies = normalize(cross(dFdx(v_flat), dFdy(v_flat)));       // and white where it falls
+    float falls = v_fresh * smoothstep(0.03, 0.35, length(lies.xy)) * (0.75 + 0.25 * sin(time * 5.0 + dot(at, vec2(1.9, 2.3))));
+    lit = mix(lit, vec3(0.92) * (0.5 * dome + 0.5 * key), falls * 0.85);
+    foam = max(foam, falls);
 
     float solid = max(max(0.30 + 0.68 * (1.0 - exp(-depth / 7.0)), glance), foam);
     float air = haze(length(v_flat), altitude, 0.0);
@@ -1757,7 +1766,7 @@ vec4 moon(vec3 ray, vec4 at, vec3 hue, float own) {
 }
 
 void main() {
-    if (altitude < 0.0) { colour = vec4(MURK * (0.35 + 0.65 * daylight), 1.0); return; }
+    if (altitude < 0.0) { colour = vec4(haze_colour() * (0.35 + 0.65 * daylight), 1.0); return; }
     vec3 ray = normalize(v_ray);
     float up = max(altitude, 0.0);
     float dip = atan(sqrt(up * (2.0 * planet_radius + up)) / planet_radius);

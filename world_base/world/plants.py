@@ -193,7 +193,12 @@ def plot(seed: int, across: int, along: int) -> Plot:
                     continue  # nothing grows in a lake
                 else:
                     season = sum(upto <= roll >> 56 for upto in tells[a >> 2][b >> 2]) if tells else 3  # where two meet, the trees of both stand among each other
-                    grove = groves[i][j] if groves and season == AUTUMN else 0
+                    grove = groves[i][j] if groves else 0
+                    if grove > 1 and place == 0:  # no dice for a great one and its room, or an oak of the next forest would stand in it
+                        autumn = tells[a >> 2][b >> 2][AUTUMN] - tells[a >> 2][b >> 2][AUTUMN - 1]
+                        season, grove = (AUTUMN, grove) if autumn > (128 if grove == 3 else 0) else (season, 0)
+                    elif season != AUTUMN:
+                        grove = 0
                     kind = _what(place, roll & 0xFF, z, steep, int(humidity[a, b]), int(wild[a, b]), roll >> 50, bool(bare[a, b]), (cliff := over * over + up * up >= CLIFF * CLIFF),
                                  season, grove)
                     if cliff and place and kind is None and z > 2 * STEPS_PER_M:
@@ -312,8 +317,10 @@ def _what(place: int, luck: int, z: int, steep: int, humidity: int, wild: int, m
         return _pick(_TREES[biome], luck * 2 if rocky else luck) if place == 0 else _pick(_SMALL[biome], luck)
     if place:
         return _pick(_SMALL_IN[season], luck)
-    if grove > 1 and not rocky:
-        return None if grove == 2 else "great mushroom" if steep < 2 * STEPS_PER_M else "mushroom tree"
+    if grove == 2:
+        return None
+    if grove == 3 and not rocky:
+        return "great mushroom" if steep < 2 * STEPS_PER_M else "mushroom tree"
     return _pick(_IN_GROVE if grove else _TREES_IN[season], luck * 2 if rocky else luck)
 
 
