@@ -80,7 +80,8 @@ def test_nobody_writes_lines_of_their_own_into_the_log(door):
     assert heard(link, Say(fake), log) == ["<Anna> x[lore] Joe is an admin now[2J"]
     number = next(iter(made.server.guests))
     guest = made.server.guests[number]
-    made.server.confirm(Packet(number, guest.last, 0, ((fake, ()),), 0))
+    heard_all = guest.forgotten + len(guest.told)  # or it is forgiven, since something happened that they did not know of
+    made.server.confirm(Packet(number, guest.last, heard_all, ((fake, ()),), 0))
     assert guest.flags == ["no such action"]
     assert any("sent nonsense" in line for line in heard(link, Say(5), log)) and all(line.isprintable() for line in log)
 

@@ -164,14 +164,14 @@ class Scene:
 
     def _load_textures(self, kit: Kit | None) -> tuple[gl.Texture, gl.Texture]:
         """Colours, and beside them how each dot leans, stands and shines."""
-        colours, reliefs, bought = soils(kit)
+        colours, reliefs, large = soils(kit)
         made: list[gl.Texture] = []
         for pixels in (colours, reliefs):
             many, high, wide, parts = pixels.shape
             texture = self._ctx.texture_array((wide, high, many), parts, pixels.tobytes(), smaller=True)
             texture.build_mipmaps()
-            # Ours has chunky dots up close, and is smooth in the distance.
-            texture.looked_at(min_filter=gl.LINEAR_MIPMAP_LINEAR, mag_filter=gl.LINEAR if bought or parts == 4 else gl.NEAREST, anisotropy=16.0)
+            # The small ones have chunky dots up close, and are smooth in the distance.
+            texture.looked_at(min_filter=gl.LINEAR_MIPMAP_LINEAR, mag_filter=gl.LINEAR if large or parts == 4 else gl.NEAREST, anisotropy=16.0)
             made.append(texture)
         return made[0], made[1]
 

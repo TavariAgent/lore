@@ -1,6 +1,8 @@
 # Bought textures and sounds. They may be built into the installer, but they do not go in the repository. Without them the game uses our own, which are in here.
 world_assets/*.bin
 HoaKit*/
+# Sheets as an image AI made them. What the game uses of them is mended first, and is in world_textures/sheets.
+world_assets/sheets_as_made/
 *.zip
 
 # What people did in their own worlds, and everything secret: whoever has these keys is that player, that server, or that tunnel.

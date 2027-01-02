@@ -1,8 +1,8 @@
 """The look of what grows and of what is made: small pictures, painted here from numbers, and how deep each of them is.
 
 Each covers a metre with 32 by 32 dots. They are ours, so they can go anywhere the code goes. To change one, change its row in
-`SKINS`: a colour, how much it varies, and the way its grain runs. If the bought HoaKit textures are packed (kit.py), those of
-`BOUGHT` take their place, drawn toward our own colours, and with the heights that came with them.
+`SKINS`: a colour, how much it varies, and the way its grain runs. Those in `LARGE` have a large picture, from our own sheets (sheets.py) or
+from the bought HoaKit textures (kit.py), drawn toward our own colours.
 """
 
 from typing import Final, NamedTuple
@@ -11,6 +11,7 @@ import numpy as np
 import numpy.typing as npt
 from PIL import Image
 
+from . import sheets
 from .kit import Kit
 
 SIDE: Final = 32
@@ -73,10 +74,10 @@ FORMS: Final[dict[str, Form]] = {
     "sapphire": Form(0.01, 1.0, 0.30), "emerald": Form(0.01, 1.0, 0.26), "lamp": Form(0.0, 0.0, 0.55), "sulfur": Form(0.05, 0.5, 0.04),
     "amber": Form(0.05, 1.0, 0.10), "quartz": Form(0.01, 1.0, 0.16), "void": Form(0.01, 1.0, 0.30), "iron plate": Form(0.02, 0.6), "steel plate": Form(0.02, 0.9),
     "coral": Form(0.02, 0.3), "sun coral": Form(0.02, 0.3), "sea fan": Form(0.02, 0.3), "brain coral": Form(0.03, 0.25), "table coral": Form(0.02, 0.3), "tube sponge": Form(0.02, 0.2), "driftwood": Form(0.02, 0.1), "marked": Form(0.0, 0.0, 0.45), "barred": Form(0.0, 0.0, 0.30), "held": Form(0.0, 0.0, 0.55)}
-BOUGHT: Final = {  # by skin: which of the pack's it is, and over how many metres one goes. Names are those of kit.TILES
+LARGE: Final = {  # by skin: which it is, and over how many metres one goes. Names are those of kit.TILES and of sheets.py
     "bark": ("bark", 1.5), "stone": ("granite", 2.0), "crag": ("strata", 5.0), "wood": ("planks", 1.5), "brick": ("blocks", 2.0), "thatch": ("thatch", 1.5), "metal": ("hammered", 1.0),
     "earth": ("pebbles", 2.0), "basalt": ("cooled", 2.0), **{ore: ("granite", 2.0) for ore in ("coal", "copper", "tin", "iron", "mithril", "sulfur", "amber")}}
-KEEPS: Final = 0.85  # how far a bought picture is drawn to our own colour
+KEEPS: Final = 0.85  # how far a large picture is drawn to our own colour
 
 
 def _smooth(dice: np.random.Generator, across: int, along: int) -> Dots:
@@ -186,14 +187,14 @@ def pages(kit: Kit | None = None) -> tuple[bytes, bytes, bytes]:
         own, high, spots = _painted(name)
         form, metres = FORMS.get(name, Form(0.0, 0.0)), 1.0
         flecked = form is _ORE or name == "mithril"
-        which, over = BOUGHT.get(name, ("", 1.0))
-        found = kit.soil(which) if kit and which else None
+        which, over = LARGE.get(name, ("", 1.0))
+        found = sheets.look(which, kit) if which else None
         if found is not None:
             metres = over
             theirs, tall = (np.asarray(each.resize((FINE, FINE), Image.Resampling.BOX), dtype=np.float64) for each in found)
             whole = np.array(SKINS[name][0] if flecked else own[..., :3].mean(axis=(0, 1)), dtype=np.float64)
             page = theirs * (1 + KEEPS * (whole / theirs.mean(axis=(0, 1)) - 1))
-            if name not in ("bark", "earth"):  # and as even in colour as ours: the pack's are far more so than a tree or a wall of cells wants
+            if name not in ("bark", "earth"):  # and as even in colour as ours: these vary far more than a tree or a wall of cells wants
                 grey = theirs.mean(axis=2, keepdims=True) / theirs.mean()
                 page = page * 0.45 + whole * grey * 0.55
             least, most = np.percentile(tall, (0.5, 99.5))

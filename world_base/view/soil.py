@@ -1,7 +1,8 @@
 """What the ground is covered with: seven pictures that repeat, how high every dot of them stands, and how it shines.
 
-If the bought HoaKit textures are packed (kit.py), those are used, with the heights that came with them. Otherwise it is our own
-from `world_assets/world_textures`, and their heights are read off how bright they are. Either way the slopes come from the heights, here.
+They come from our own sheets (sheets.py) or, if they are packed, from the bought HoaKit textures (kit.py), whichever is better. Those have
+heights of their own, and ours are read off how bright they are. Either way the slopes come from the heights, here. The small pictures in
+`tile_textures` say what colour each is meant to have, and are all there is if the sheets are missing.
 """
 
 from pathlib import Path
@@ -11,6 +12,7 @@ import numpy as np
 import numpy.typing as npt
 from PIL import Image
 
+from . import sheets
 from .kit import Kit
 
 OURS: Final = Path(__file__).parents[2] / "world_assets" / "world_textures" / "tile_textures"
@@ -21,7 +23,7 @@ SOILS: Final[dict[str, tuple[float, int, float, float]]] = {
     "grass": (0.10, 1, 0.05, 0.30), "dry_grass": (0.09, 1, 0.05, 0.22), "dirt": (0.02, 1, 0.10, 0.18), "rock": (0.20, 2, 0.15, 0.45),
     "sand": (0.12, 2, 0.12, 0.25), "snow": (0.14, 2, 0.35, 0.65), "strata": (0.22, 2, 0.12, 0.35),
 }
-KEEPS: Final = 0.7  # how far a bought picture is drawn to the colour of our own
+KEEPS: Final = 0.7  # how far a large picture is drawn to the colour of our small one
 type Dots = npt.NDArray[np.uint8]
 type Heights = npt.NDArray[np.float32]
 
@@ -60,18 +62,19 @@ def slopes(high: Heights, name: str) -> Dots:
 
 
 def soils(kit: Kit | None) -> tuple[Dots, Dots, bool]:
-    """Every colour and every relief, layer by layer, and whether they are the bought ones."""
-    found = [kit.soil(name) if kit else None for name in SOILS]
-    bought = all(found)
+    """Every colour and every relief, layer by layer, and whether they are the large ones."""
+    found = [sheets.look(name, kit) for name in SOILS]
+    large = all(found)
+    side = max((pair[0].width for pair in found if pair), default=0)  # they lie in one stack, so all are as large as the largest
     colours: list[Dots] = []
     reliefs: list[Dots] = []
     for name, pair in zip(SOILS, found, strict=True):
-        if bought and pair:
-            theirs, high = np.asarray(pair[0], dtype=np.float32), np.asarray(pair[1], dtype=np.float32)
+        if large and pair:
+            theirs, high = (np.asarray(each.resize((side, side), Image.Resampling.BICUBIC), dtype=np.float32) for each in pair)
             towards = _ours(name)[0].mean(axis=(0, 1)) / theirs.mean(axis=(0, 1))  # the trees and all the rest are painted to go with ours
             colour = np.clip(theirs * (1 + KEEPS * (towards - 1)), 0, 255).astype(np.uint8)
         else:
             colour, high = _ours(name)
         colours.append(colour)
         reliefs.append(slopes(high, name))
-    return np.stack(colours), np.stack(reliefs), bought
+    return np.stack(colours), np.stack(reliefs), large

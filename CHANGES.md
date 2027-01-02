@@ -2,6 +2,12 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.32
+
+- **Trees have new bark, with deep ridges,** and the beds of rock in ravines and cliffs are new, too. They are from a sheet of our own. Grass, sand and all the rest stay as they are.
+- **Without the bought textures, and in a browser, the ground is much richer:** grass, sand, rock, planks, blocks and thatch come from that sheet, four times as many dots as before.
+- `python -m world_base.view.sheets` takes a sheet as an image AI made it, and mends it: it finds the lines, cuts off what neighbours left at the edges, evens out the light and makes each tile repeat. One tile can be changed on its own.
+
 ## 0.4.31
 
 - **The noise that makes the land is compiled too,** and so are the cut edges and triangles of rock, for cliffs, caves and whatever is dug. Land comes in nearly three times as fast. It is the very same land, to the last step.

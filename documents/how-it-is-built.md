@@ -239,12 +239,14 @@ wheel set how hard, and L shows the LODs (colour per level, thin lines per quad,
 - The shader wraps the flat land over the ball, so the horizon is already the true one.
   Collision stays on the flat face; the bend is far below 1 mm within 100 m.
 - **The ground** has seven coverings: grass, dry grass, dirt, rock, sand, snow, and rock in beds for ravines and the walls of holes. `view/soil.py` has a row for each: how tall its relief is, how often
-  it repeats, how it shines. If `hoakit.bin` holds the bought ones, those are used, with their heights. Otherwise it is ours, from
-  `world_assets/world_textures/tile_textures`, and their heights are read off their brightness. Replace the PNGs freely.
+  it repeats, how it shines. Each comes from our own sheet or, if `hoakit.bin` holds them, from the bought ones, which have heights of their own.
+  The heights of ours are read off their brightness. `FIRST` in `view/sheets.py` names those that are ours either way. The small PNGs in `world_assets/world_textures/tile_textures` say what colour each is drawn to, and are used if the sheet is missing.
+- **Sheets of pictures,** `view/sheets.py`: 16 tiles in one file, painted by an image AI. Those never come out quite right, so `python -m world_base.view.sheets ground picture.png` mends one and keeps it in `world_textures/sheets`.
+  It finds the lines, cuts off what a neighbour left at the edges, evens out the light, and sews each tile to itself where that shows least. With names after it, it changes only those tiles: the best of several tries can be mixed. The pictures as they came stay out of the repository.
 - **Its relief** is worked out from the heights: which way each dot leans, for light on one side of it, and within 34 m the look is followed down into it (parallax occlusion), so blades, ripples and
   cracks have depth. **Farther off the pictures grow:** four times as wide for every four times the distance from 26 m on, one size melting into the next, so a plain never shows its tiles. Where one covering meets another, what stands higher comes through first. A shore is dark and shines, because it is wet. **O** turns the depth off.
-- **What grows and is built** has pictures and relief of its own, `view/skins.py`: ours are painted from a row of numbers each, and their heights with them. If the bought ones are packed, those of `BOUGHT` take
-  their place, drawn to our colours. `FORMS` says how tall each stands, how it shines and whether it glows. Relief is followed down within 16 m.
+- **What grows and is built** has pictures and relief of its own, `view/skins.py`: ours are painted from a row of numbers each, and their heights with them. Those in `LARGE` have a
+  large picture instead, from our sheet or the bought ones, drawn to our colours. `FORMS` says how tall each stands, how it shines and whether it glows. Relief is followed down within 16 m.
 - **Frozen lakes** are a bit in each corner of the land (`FROZEN_FROM` in `ground.py`), so what looks like ice is what carries you.
 - **What is let go of.** Things on the graphics card are released by hand. Under that is a net (`gl._net`): what nobody holds any more is found by Type Sister's `cleanup()` and
   released between two frames, on the thread that draws. L prints what the net had to catch, and each of those is something to put right. Python's own search for rings of things that hold
