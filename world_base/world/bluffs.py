@@ -18,7 +18,7 @@ import numpy.typing as npt
 
 from . import terrain
 from .biomes import pack
-from .edges import wall
+from .edges import stitched
 from .field import lumps
 from .noise import lattice
 from .plants import CELL_BITS as PATCH_BITS
@@ -152,7 +152,9 @@ def _blocks(seed: int, land: _Land, size: int, layer: tuple[int, int, int, int],
     slant = np.sqrt(1 + climb * climb)
     top = high + slant * (far[whose].transpose(2, 0, 1) * here - (1.0 - here) * wide - wide / 2)  # how high up the middle of a block may be
     stands = (bz * wide + wide // 2 < top.transpose(1, 2, 0)) & ((lucks & 0xFF) < share)[whose] & (here[..., None] > 0)
-    picked: Bools = stands[np.ix_(*(each - start + more for each, start in zip(at, first, strict=True)))]
+    picked = stands
+    for axis, (each, start) in enumerate(zip(at, first, strict=True)):  # one after the other takes a third of the time
+        picked = picked.take(each - start + more, axis=axis)
     if wide < M or wide // cell < 4:
         return picked, np.zeros((0, 7), dtype=np.int64)
     inner = slice(1, -1)
@@ -219,11 +221,11 @@ def _bare(cuts: I64, cell: int, shape: tuple[int, int, int], lean: F64) -> Bools
     return bare
 
 
-def _flatten(solid: Bools, cuts: I64, cell: int) -> tuple[I64, Bools]:
+def _flatten(solid: Bools, cuts: I64, cell: int) -> tuple[npt.NDArray[np.int32], Bools]:
     """How far each grid corner has to go, so that every cut is one flat face, and which of them lie in one. Seen from straight before it the steps left over by cubes cover the
     plane once, so nothing folds and nothing tears."""
     shape = solid.shape[0] - 1, solid.shape[1] - 1, solid.shape[2] - 1
-    shift, flat = np.zeros((*shape, 3), dtype=np.int64), np.zeros(shape, dtype=np.bool_)
+    shift, flat = np.zeros((*shape, 3), dtype=np.int32), np.zeros(shape, dtype=np.bool_)
     for whose, steps, up in _each(cuts, cell, _RIMS.__getitem__):
         signs = whose[:, 3:6]
         at = whose[:, :3] - 1 - signs * steps  # grid corners count from the first inner cell, and cells from the one outside of it
@@ -238,7 +240,7 @@ def _flatten(solid: Bools, cuts: I64, cell: int) -> tuple[I64, Bools]:
     return shift, flat
 
 
-def _plain(solid: Bools, cell: int, shift: I64) -> I64:
+def _plain(solid: Bools, cell: int, shift: npt.NDArray[np.int32]) -> tuple[I64, I64]:
     """The same wall with edges as they are: two triangles for each side. Far off nobody sees more."""
     made: list[I64] = []
     for axis in range(3):
@@ -252,9 +254,10 @@ def _plain(solid: Bools, cell: int, shift: I64) -> I64:
         corners[:, 2:, c] += 1
         corners[~up] = corners[~up][:, ::-1]
         made.append(corners[:, [0, 1, 2, 0, 2, 3]].reshape(-1, 3, 3))
-    at = np.concatenate(made)
-    out: I64 = at * cell + shift[at[..., 0], at[..., 1], at[..., 2]]
-    return out
+    at = np.concatenate(made).reshape(-1, 3)
+    _, first, whose = np.unique(at[:, 0] + (at[:, 1] << 20) + (at[:, 2] << 40), return_index=True, return_inverse=True)
+    at = at[first]
+    return at * cell + shift[at[:, 0], at[:, 1], at[:, 2]], whose.reshape(-1, 3)
 
 
 @cache
@@ -430,12 +433,13 @@ def build(seed: int, square: Square, told: Told) -> Crust:
     walked = _shell(cells) if not size else None
     shift, flat = _flatten(solid, cuts, cell)
 
-    along_ = np.arange(CELLS + 1, dtype=np.int64)
-    gx, gy, gz = np.meshgrid(low[0] + 1 + along_, low[1] + 1 + along_, floor + 1 + np.arange(many - 1, dtype=np.int64), indexing="ij")
-    luck = lattice(seed, _SALT, gx, gy * 0x100001 + gz).view(np.int64) & 0xFF
-    bevel = np.where(flat, 0, cell * (110 + luck * 120 // 256) // 512)
-    at = (wall(solid, bevel, cell, shift=shift) if size < PLAIN else _plain(solid, cell, shift)).reshape(-1, 3)
-    if not len(at):
+    def bevel(at: I64) -> I64:
+        gx, gy, gz = at.T
+        luck = lattice(seed, _SALT, low[0] + 1 + gx, (low[1] + 1 + gy) * 0x100001 + floor + 1 + gz).view(np.int64) & 0xFF
+        return np.where(flat[gx, gy, gz], 0, cell * (110 + luck * 120 // 256) // 512)
+
+    at, faces = stitched(solid, bevel, cell, shift=shift) if size < PLAIN else _plain(solid, cell, shift)
+    if not len(faces):
         return replace(empty, shell=walked)
     base = (floor + 1) * cell
     at += 1 << 12  # an edge that is cut may lean out of the square
@@ -446,7 +450,8 @@ def build(seed: int, square: Square, told: Told) -> Crust:
     push = lumps(seed, x, y, z)
     x, y, z = x + push[:, 0], y + push[:, 1], z + push[:, 2]
     above = z - land.high(x, y)
-    faces = whose.reshape(-1, 3)
+    faces = whose[faces]
+    faces = faces[(faces != faces[:, [1, 2, 0]]).all(axis=1)]  # two corners in one place. Three in a line stay, for whoever bends that line later would tear it open
     faces = faces[(above[faces] > 0).any(axis=1)]  # the rest lies in the hill
     if not len(faces):
         return replace(empty, shell=walked)
@@ -454,8 +459,10 @@ def build(seed: int, square: Square, told: Told) -> Crust:
     x, y, z, above, near = x[used], y[used], z[used], above[used], near[used]
 
     # How much rock there is round each corner: seven cells of eight in a notch, and one at the end of an edge.
-    full = np.pad(solid.astype(np.int64), 1, mode="edge").cumsum(axis=0).cumsum(axis=1).cumsum(axis=2)
-    full = np.pad(full, ((1, 0), (1, 0), (1, 0)))
+    full = np.zeros([n + 3 for n in solid.shape], dtype=np.int32)
+    full[1:, 1:, 1:] = np.pad(solid, 1, mode="edge")
+    for axis in range(3):
+        np.cumsum(full, axis=axis, out=full)
     a, b = near, near + 4  # two cells to either side
     count = sum((-1) ** (i + j + k + 1) * full[(b if i else a)[:, 0], (b if j else a)[:, 1], np.minimum((b if k else a)[:, 2], full.shape[2] - 1)] for i in (0, 1) for j in (0, 1) for k in (0, 1))
     open_ = np.clip((1.0 - count / 64) * 2.0 + 0.2, 0.45, 1.5)  # what sticks out sees more of the sky than flat ground does

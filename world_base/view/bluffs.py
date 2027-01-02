@@ -19,7 +19,7 @@ from . import gl
 
 REACHES: Final = (7.0, 26.0, 105.0, 258.0)  # metres: nearer than this, squares of that size
 HIGH_M: Final = 400.0  # from up there nobody sees any of it
-_AT_ONCE: Final = 10
+_AT_ONCE: Final = 5  # more only hold each other up, and the thread that draws with them
 _LOOKS: Final = 12  # in one frame so many squares look up what they are made of, or a step would show
 _TAKES: Final = 2  # and so many go to the card
 _STEP: Final = 2 * STEPS_PER_M  # one has to go so far before the sizes are chosen anew

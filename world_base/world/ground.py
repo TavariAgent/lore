@@ -50,7 +50,7 @@ _FROM: Final[list[int]] = FROZEN_FROM.tolist()
 _WIDELY: Final = 19  # 512 m
 _ORES: Final = {name for name, *_ in ORES}
 _SHELLS: Final = 1024  # patches of a cliff whose rock is kept. Each takes some 16 KB
-_AHEAD: Final = 6  # of them are asked for at once
+_AHEAD: Final = 2  # of them are asked for at once. Saying what one is made of takes most of a millisecond, often on the thread that draws
 _AIRY: Final = 60 * STEPS_PER_M  # and for nobody this far over the land
 _ROUND: Final = sorted(((a, b) for a in range(-2, 3) for b in range(-2, 3)), key=lambda at: at[0] ** 2 + at[1] ** 2)
 _FELT: Final = AROUND + 2  # so many patches off something that changes may still matter to one

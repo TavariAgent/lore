@@ -410,3 +410,20 @@ def test_a_cliff_is_drawn_from_where_nothing_stands_any_more():
     first, half = (math.degrees(math.acos(1 - each)) for each in (begins - frayed / 2, (begins + whole) / 2))
     assert 44.5 < first < 46 and 46.5 < half < 49
     assert plants.CLIFF == 4 * STEPS_PER_M == 1 << QUAD_BITS
+
+
+def test_each_point_of_a_wall_is_made_once_and_only_where_there_is_one():
+    dice = np.random.default_rng(4)
+    solid, bevel, asked = dice.random((9, 10, 11)) < 0.4, dice.integers(60, 129, (8, 9, 10)), list[int]()
+
+    def told(at):
+        asked.append(len(at))
+        return bevel[at[:, 0], at[:, 1], at[:, 2]]
+    points, faces = edges.stitched(solid, told, 256)
+    there, same = edges.stitched(solid, bevel, 256)
+    assert (points == there).all() and (faces == same).all()
+    full = sum(solid[i : i + 8, j : j + 9, k : k + 10].astype(int) for i in (0, 1) for j in (0, 1) for k in (0, 1))
+    assert asked == [((full > 0) & (full < 8)).sum()]  # only corners with both rock and air round them
+    assert (np.unique(faces) == np.arange(len(points))).all()  # none is made for nothing
+    nothing = edges.stitched(np.ones((5, 5, 5), dtype=bool), np.full((4, 4, 4), 60), 256)
+    assert not len(nothing[0]) and not len(nothing[1]) and edges.wall(np.zeros((5, 5, 5), dtype=bool), np.full((4, 4, 4), 60), 256).shape == (0, 3, 3)

@@ -399,8 +399,9 @@ class Woods:
         plot = np.repeat(np.arange(len(self._plots), dtype=np.int64), [len(rows) for rows in parts])
         far = np.hypot(dx, dy)
         seen = (all_of[:, 6] > 0) & (far < REACHES[all_of[:, 5]]) & ~np.isin(all_of[:, 3] // SHAPES, _CLIFFS)
-        level = _land_under(all_of, live)
-        seen &= level < np.where(all_of[:, 5] > 0, LEVELS, 1)
+        all_of, dx, dy, far, plot = all_of[seen], dx[seen], dy[seen], far[seen], plot[seen]
+        level = _land_under(all_of, live)  # of these alone: looking up the land is the dearest part of it
+        seen = level < np.where(all_of[:, 5] > 0, LEVELS, 1)
         all_of, dx, dy, far, level, plot = all_of[seen], dx[seen], dy[seen], far[seen], level[seen], plot[seen]
         foot = np.choose(level, [all_of[:, 2], *(all_of[:, STANDS + each] for each in range(1, LEVELS))])
         self._shade(all_of[far < SHADE_M / 2 + 12], x, y)

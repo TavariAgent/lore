@@ -13,6 +13,7 @@ Everything about a corner follows from which of its eight cells are solid, so al
 cases are worked out once, below.
 """
 
+from collections.abc import Callable
 from typing import Final
 
 import numpy as np
@@ -137,95 +138,111 @@ FANS: Final[list[list[tuple[int, int, int]]]] = _FANS
 
 
 type Pair = tuple[bool, bool]
+type Bevel = I64 | Callable[[I64], I64]
+
+# The same fans in one table: how many triangles a corner of each case has, and which three points each of them joins.
+_MANY: Final = np.array([len(fan) for fan in FANS], dtype=np.int64)
+_JOINED: Final = np.array([fan + [(0, 0, 0)] * (int(_MANY.max()) - len(fan)) for fan in FANS], dtype=np.int64)
+# A point is pulled one way, the other or not at all along each axis. So it has one of 27 numbers, and 13 is one that stays where it is.
+_PULLS: Final = (PULL + 1) @ np.array([9, 3, 1])
+_GUESTS: Final = (GUEST + 1) @ np.array([9, 3, 1])
+_WAYS: Final = np.stack(np.unravel_index(np.arange(27), (3, 3, 3)), axis=1).astype(np.int64) - 1
 
 
-def wall(solid: Bools, bevel: I64, cell: int, low: Pair = (True, True), high: Pair = (False, False), shift: I64 | None = None) -> I64:
-    """Triangles between solid and empty cells, as (n, 3, 3) points in steps.
+def stitched(solid: Bools, bevel: Bevel, cell: int, low: Pair = (True, True), high: Pair = (False, False), shift: npt.NDArray[np.integer] | None = None) -> tuple[I64, I64]:
+    """What lies between solid and empty cells: points in steps, and triangles, as three numbers of points each.
 
     `solid` has one extra cell on every side; the origin is the first inner cell's low
     corner. `bevel` is the pull-back at each inner grid corner, (nx + 1, ny + 1, nz + 1),
-    and at most half a cell.
+    and at most half a cell. Or it is what tells it of the corners it is asked about, (n, 3).
 
     What stands exactly on a side shared with the next block belongs to only one of them:
     to us on our low sides and not on our high ones, unless `low` and `high`, for x and y,
     say otherwise. `shift` moves whole grid corners, in steps, and whatever hangs on them comes along.
+
+    Only corners with both rock and air round them are worked with, and each point once. Those are few, and large arrays are dear:
+    they come as new memory from the system, and while it hands that out every other thread of the game has to wait.
     """
     nx, ny, nz = (n - 2 for n in solid.shape)
     planes = [range(0 if low[0] else 1, nx + high[0]), range(0 if low[1] else 1, ny + high[1]), range(nz)]
-    case = np.zeros((nx + 1, ny + 1, nz + 1), dtype=np.int64)
+    grid = np.zeros((nx + 1, ny + 1, nz + 1), dtype=np.uint8)
+    cells = solid.view(np.uint8)
     for octant in range(8):
         i, j, k = octant & 1, octant >> 1 & 1, octant >> 2 & 1
-        case |= solid[i : nx + 1 + i, j : ny + 1 + j, k : nz + 1 + k].astype(np.int64) << octant
-
-    def point(at: I64, move: I64) -> I64:
-        """Grid corners pulled by a table entry."""
-        wide: I64 = bevel[at[:, 0], at[:, 1], at[:, 2]]
-        out: I64 = at * cell + move * wide[:, None]
-        return out if shift is None else out + shift[at[:, 0], at[:, 1], at[:, 2]]
-
-    def case_at(at: I64) -> I64:
-        out: I64 = case[at[:, 0], at[:, 1], at[:, 2]]
-        return out
-
-    triangles: list[I64] = []
-    mixed = np.argwhere((case != 0) & (case != 255))
-    if not len(mixed):
-        return np.zeros((0, 3, 3), dtype=np.int64)
+        grid |= cells[i : nx + 1 + i, j : ny + 1 + j, k : nz + 1 + k] << octant
+    spots = np.flatnonzero(grid.ravel() - np.uint8(1) < 254)  # neither 0 nor 255, for 0 goes round to 255
+    case = grid.ravel()[spots]
+    mixed = np.stack(np.unravel_index(spots, grid.shape), axis=1).astype(np.int64)
+    number = np.zeros(grid.size, dtype=np.int32)  # which of them stands at a grid corner
+    number[spots] = np.arange(len(spots), dtype=np.int32)
+    on = ((ny + 1) * (nz + 1), nz + 1, 1)  # so far it is from one grid corner to the next, along each axis
     ours = np.stack([(mixed[:, a] >= planes[a].start) & (mixed[:, a] < planes[a].stop) for a in range(3)])
 
-    # Corners.
-    live = mixed[ours.all(axis=0)]
-    cases = case_at(live)
-    for one in sorted({int(c) for c in np.unique(cases)}):
-        at = live[cases == one]
-        for p, q, r in FANS[one]:
-            triangles.append(np.stack([point(at, PULL[one, corner]) for corner in (p, q, r)], axis=1))
+    # Every point is named by 27 times its corner and the way it is pulled.
+    live = np.flatnonzero(ours.all(axis=0))
+    many = _MANY[case[live]]
+    who = np.repeat(live, many)
+    joined = _JOINED[case[who], np.arange(len(who)) - np.repeat(many.cumsum() - many, many)]
+    faces: list[I64] = [27 * who[:, None] + _PULLS[case[who][:, None], joined]]  # corners
 
+    rims: list[I64] = []
+    ups: list[Bools] = []
     for axis in range(3):
         b, c = _OTHERS[axis]
-        step = np.zeros((3, 3), dtype=np.int64)
-        step[(0, 1, 2), (0, 1, 2)] = 1
 
         # Edges: the stitch between the two faces that meet there.
-        live = mixed[ours[b] & ours[c] & (mixed[:, axis] < (nx, ny, nz)[axis])]
-        cases = case_at(live)
+        live = np.flatnonzero(ours[b] & ours[c] & (mixed[:, axis] < (nx, ny, nz)[axis]))
+        flip = np.array([_ID[n, -sb if _OTHERS[n][0] == axis else sb, -sc if _OTHERS[n][1] == axis else sc]
+                         for n, sb, sc in QUARTERS])
         for slot in range(2):
-            pair = LINKS[cases, axis, slot]
+            pair = LINKS[case[live], axis, slot]
             has = pair[:, 0] >= 0
             at, (f, g) = live[has], pair[has].T
-            far = at + step[axis]
-            near_case, far_case = case_at(at), case_at(far)
-            flip = np.array([_ID[n, -sb if _OTHERS[n][0] == axis else sb, -sc if _OTHERS[n][1] == axis else sc]
-                             for n, sb, sc in QUARTERS])
-            near_f, near_g = point(at, PULL[near_case, f]), point(at, PULL[near_case, g])
-            far_f, far_g = point(far, PULL[far_case, flip[f]]), point(far, PULL[far_case, flip[g]])
-            triangles += [np.stack([near_g, near_f, far_f], axis=1), np.stack([near_g, far_f, far_g], axis=1)]
+            far = number[spots[at] + on[axis]].astype(np.int64)
+            near_f, near_g, far_f, far_g = (27 * which + _PULLS[case[which], side] for which, side in ((at, f), (at, g), (far, flip[f]), (far, flip[g])))
+            faces += [np.stack([near_g, near_f, far_f], axis=1), np.stack([near_g, far_f, far_g], axis=1)]
 
         # Faces: a fan from the middle through every point on the rim.
         start, stop = planes[axis].start, planes[axis].stop
         above = solid[tuple(slice(start + 1, stop + 1) if a == axis else slice(1, -1) for a in range(3))]
         below = solid[tuple(slice(start, stop) if a == axis else slice(1, -1) for a in range(3))]
-        at = np.argwhere(above != below)
-        if not len(at):
-            continue
-        up = below[at[:, 0], at[:, 1], at[:, 2]]  # solid behind, open ahead: faces the + side
-        at = at + start * step[axis]
+        x, y, z = np.nonzero(above != below)
+        ups.append(below[x, y, z])  # solid behind, open ahead: faces the + side
+        first = x * on[0] + y * on[1] + z + start * on[axis]
         rim: list[I64] = []
         for sb, sc, order in ((1, 1, (1, None, 0)), (-1, 1, (0, None, 1)),
                               (-1, -1, (1, None, 0)), (1, -1, (0, None, 1))):
-            corner = at + step[b] * (sb < 0) + step[c] * (sc < 0)
-            here, quarter = case_at(corner), _ID[axis, sb, sc]
-            for which in order:
-                move = PULL[here, quarter] if which is None else GUEST[here, quarter, which]
-                rim.append(point(corner, move))
-        middle = (rim[1] + rim[4] + rim[7] + rim[10]) // 4
-        for i, first in enumerate(rim):
-            second = rim[(i + 1) % len(rim)]
-            a = np.where(up[:, None], first, second)
-            z = np.where(up[:, None], second, first)
-            triangles.append(np.stack([middle, a, z], axis=1))
+            corner = number[first + on[b] * (sb < 0) + on[c] * (sc < 0)].astype(np.int64)
+            here, quarter = case[corner], _ID[axis, sb, sc]
+            rim += [27 * corner + (_PULLS[here, quarter] if side is None else _GUESTS[here, quarter, side]) for side in order]
+        rims.append(np.stack(rim, axis=1))
 
-    every = np.concatenate(triangles)
+    round_, up = np.concatenate(rims), np.concatenate(ups)
+    joined = np.concatenate(faces)
+    named = np.zeros(27 * len(spots), dtype=np.bool_)
+    named[joined.ravel()] = named[round_.ravel()] = True
+    names = np.flatnonzero(named)
+    which = np.zeros(len(named), dtype=np.int64)
+    which[names] = np.arange(len(names))
+    corner, way = names // 27, names % 27
+    x, y, z = mixed.T
+    wide = bevel(mixed) if callable(bevel) else bevel[x, y, z]
+    place = mixed * cell
+    if shift is not None:
+        place += shift[x, y, z]
+    points = place[corner] + _WAYS[way] * wide[corner][:, None]
+    round_ = which[round_]
+    middles = sum((points[round_[:, i]] for i in (4, 7, 10)), points[round_[:, 1]]) // 4
+    after = np.roll(round_, -1, axis=1)
+    middle = np.repeat(len(points) + np.arange(len(round_)), round_.shape[1])
+    fans = np.stack([middle, np.where(up[:, None], round_, after).ravel(), np.where(up[:, None], after, round_).ravel()], axis=1)
+    return np.concatenate([points, middles]), np.concatenate([which[joined], fans])
+
+
+def wall(solid: Bools, bevel: Bevel, cell: int, low: Pair = (True, True), high: Pair = (False, False), shift: npt.NDArray[np.integer] | None = None) -> I64:
+    """The same as (n, 3, 3) points, without the triangles that are none."""
+    points, faces = stitched(solid, bevel, cell, low, high, shift)
+    every = points[faces]
     if shift is not None:  # three corners in a line stay, for whoever bends that line later would tear it open
         whole: I64 = every[(every != every[:, [1, 2, 0]]).any(axis=2).all(axis=1)]
         return whole

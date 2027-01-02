@@ -2,6 +2,10 @@
 
 A server and everyone on it need the same release. Worlds carry over from one to the next, unless it says otherwise.
 
+## 0.4.28
+
+- **Cliffs come in sooner, and hold the picture up less,** when one walks or runs over a mountain. Their rock takes about half the time to be worked out, and far less memory. It is the very same rock.
+
 ## 0.4.27
 
 - **What stands under water is seen from above,** dimmed by the water over it: corals, kelp, what people build, and whoever swims there. Before, the water hid all of it but the tips.
